@@ -82,6 +82,7 @@ import {
 } from "./chatOrchestratorPlan";
 import { createModelTurnRequest, snapshotToolContext } from "./chatOrchestratorRequest";
 import {
+  bindHostSessionForTaskTools,
   bindHostSessionForUpdatePlan,
   createWave3RunForTurn,
   createWave3SessionForTurn,
@@ -647,8 +648,11 @@ export class ChatOrchestrator implements Disposable {
 
           wave3Run.signal = signal;
           wave3Run.goalRev = this.ledger.goalRev();
-          // update_plan 的会话归属由宿主当前会话决定；模型自带 sessionId/session_id 一律剥离。
-          const dispatchCall: AgentToolCall = bindHostSessionForUpdatePlan(call, sessionId);
+          // update_plan 与跟踪任务的会话归属由宿主当前会话决定；模型自带的会话/作用域字段一律剥离。
+          const dispatchCall: AgentToolCall = bindHostSessionForTaskTools(
+            bindHostSessionForUpdatePlan(call, sessionId),
+            sessionId,
+          );
           const receipt = (await this.wave3Host.tool(
             { ...dispatchCall, type: call.type, paths: call.paths ? [...call.paths] : undefined },
             wave3Run,

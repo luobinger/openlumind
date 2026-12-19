@@ -157,8 +157,8 @@ for (const wire of ["chat", "responses", "anthropic"]) {
       assert.equal("advisor" in actual, key === "on");
       assert.equal(result[key][wire + "_auto"], key === "on", key);
     }
-    assert.equal(Object.keys(agent).length, 22);
-    assert.equal(Object.keys(plan).length, 12);
+    assert.equal(Object.keys(agent).length, 26);
+    assert.equal(Object.keys(plan).length, 14);
   });
 
   for (const [mode, tools] of [["agent", agent], ["plan", plan]]) {
@@ -199,11 +199,30 @@ for (const wire of ["chat", "responses", "anthropic"]) {
           bash: ["background", "name", "purpose"], pwsh: ["background", "name", "purpose"],
           terminal: ["keys", "name", "command", "purpose", "timeout_secs", "kind", "limit", "pattern"],
           mcp_server: ["query"], run_subagent: ["wait", "to", "fork", "name"],
+          // 跟踪任务：目录原件带这些参数，但旧版与 Next 只接线 subject/description/status，
+          // 未接线参数不得被声明为已支持。
+          task_create: ["activeForm", "metadata", "scope"],
+          task_update: ["activeForm", "addBlocks", "addBlockedBy", "owner", "metadata"],
         }),
       })) for (const k of keys) assert.ok(!(k in props(name)), name + "." + k);
       assert.deepEqual(Object.keys(props("read_skill")), ["name"], mode + ".read_skill");
       assert.deepEqual(props("read_skill").name, { type: "string" });
       assert.ok(tools.read_skill.parameters.required.includes("name"), mode + ".read_skill.required");
+      if (mode === "agent") {
+        assert.deepEqual(Object.keys(props("task_create")).sort(), ["description", "subject"]);
+        assert.deepEqual(tools.task_create.parameters.required, ["subject", "description"]);
+        assert.deepEqual(Object.keys(props("task_get")), ["taskId"]);
+        assert.deepEqual(tools.task_get.parameters.required, ["taskId"]);
+        assert.deepEqual(props("task_list"), {});
+        assert.deepEqual(tools.task_list.parameters.required, []);
+        assert.deepEqual(Object.keys(props("task_update")).sort(), ["description", "status", "subject", "taskId"]);
+        assert.deepEqual(props("task_update").status.enum, ["pending", "in_progress", "completed", "deleted"]);
+        assert.deepEqual(tools.task_update.parameters.required, ["taskId"]);
+      } else {
+        assert.ok(tools.task_get && tools.task_list, "Plan 只下发只读任务查询");
+        assert.equal(tools.task_create, undefined, "Plan 不下发 task_create");
+        assert.equal(tools.task_update, undefined, "Plan 不下发 task_update");
+      }
       for (const { name, parameters } of catalog) {
         if (!tools[name]) continue;
         const schema = tools[name].parameters;
@@ -304,4 +323,28 @@ test("read_skill 按名读取仍正常；未接线的 args 不参与执行、不
   const canonical = canonicalizeModelToolCall("read_skill", { name: "docx", args: "SENTINEL-ARGS-123" });
   assert.equal(canonical.name, "skill");
   assert.equal(canonical.args.name, "docx");
+});
+
+test("task_* 三协议只声明已接线参数，Plan 仅只读任务查询，旧客户端目录保持原样", () => {
+  for (const wire of ["chat", "responses", "anthropic"]) {
+    const agent = functions("on", wire);
+    assert.deepEqual(Object.keys(agent.task_create.parameters.properties).sort(), ["description", "subject"], wire);
+    assert.deepEqual(agent.task_create.parameters.required, ["subject", "description"], wire);
+    assert.deepEqual(Object.keys(agent.task_get.parameters.properties), ["taskId"], wire);
+    assert.deepEqual(Object.keys(agent.task_list.parameters.properties), [], wire);
+    assert.deepEqual(Object.keys(agent.task_update.parameters.properties).sort(), ["description", "status", "subject", "taskId"], wire);
+    assert.deepEqual(agent.task_update.parameters.properties.status.enum, ["pending", "in_progress", "completed", "deleted"], wire);
+    const plan = functions("plan", wire);
+    assert.ok(plan.task_get && plan.task_list, wire + " plan 只读任务查询");
+    assert.equal("task_create" in plan, false, wire + " plan 不下发 task_create");
+    assert.equal("task_update" in plan, false, wire + " plan 不下发 task_update");
+    assert.equal(Object.keys(functions("ask", wire)).length, 0, wire + " ask 零工具");
+    const legacy = functions("legacy", wire);
+    const originalCreate = catalog.find((fn) => fn.name === "task_create");
+    const originalUpdate = catalog.find((fn) => fn.name === "task_update");
+    assert.deepEqual(legacy.task_create.parameters, originalCreate.parameters, wire + " 旧客户端 task_create 保持目录原样");
+    assert.deepEqual(legacy.task_update.parameters, originalUpdate.parameters, wire + " 旧客户端 task_update 保持目录原样");
+    assert.ok(originalCreate.parameters.properties.metadata && originalCreate.parameters.properties.scope, "目录原件参数未被改动");
+    assert.ok(originalUpdate.parameters.properties.addBlocks && originalUpdate.parameters.properties.owner, "目录原件参数未被改动");
+  }
 });

@@ -15,6 +15,8 @@ import {
 import { isMachineReadOnlyProbeAction } from "./machineTool";
 import { isTermtaskStarting } from "./termtaskState";
 import {
+  AGENT_TASK_READ_TOOL_NAMES,
+  AGENT_TASK_TOOL_NAMES,
   BROWSER_TOOL_NAMES,
   COMMAND_TOOL_TYPES,
   type AgentToolCall,
@@ -224,6 +226,10 @@ export function isWriting(call: AgentToolCall | null | undefined): boolean {
   if (TERMINAL_TASK_TOOL_NAMES.has(type)) {
     return !isTerminalReadCall(call);
   }
+  // 跟踪任务：task_get/task_list 只读，task_create/task_update 写宿主作用域内的应用存储。
+  if (AGENT_TASK_TOOL_NAMES.has(type)) {
+    return !AGENT_TASK_READ_TOOL_NAMES.has(type);
+  }
   // MCP 的只读性只认调用对象上的本地可信声明；普通 mcp_call* 与动态 mcp__* 缺省按会写处理。
   if (isMcpToolType(type)) {
     return !isMcpReadOnlyCall(call);
@@ -312,6 +318,9 @@ export function isReadOnlyQueryCall(call: AgentToolCall | null | undefined): boo
   // 终端按真实动作分类：只有明确的只读查询放行，write/send/未知动作一律 fail-closed。
   if (TERMINAL_TASK_TOOL_NAMES.has(type)) {
     return isTerminalReadCall(call);
+  }
+  if (AGENT_TASK_TOOL_NAMES.has(type)) {
+    return AGENT_TASK_READ_TOOL_NAMES.has(type);
   }
   // MCP 只读性只看调用对象上的本地可信声明（模型参数在 toolLoop 入口已剥离）。
   if (isMcpToolType(type)) {

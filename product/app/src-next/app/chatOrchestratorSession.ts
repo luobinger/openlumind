@@ -8,7 +8,7 @@
  *   `sessionId`/`session_id` 不能把清单写到其他会话。
  */
 
-import type { AgentToolCall } from "../features/agent";
+import { AGENT_TASK_TOOL_NAMES, type AgentToolCall } from "../features/agent";
 import type { ChatExecutionMode } from "../features/chat/engine";
 import type { Wave3RunLike, Wave3SessionLike } from "../features/context";
 
@@ -93,5 +93,26 @@ export function createWave3RunForTurn(params: {
 export function bindHostSessionForUpdatePlan(call: AgentToolCall, sessionId: string): AgentToolCall {
   if (call.type !== "update_plan") return call;
   const { sessionId: _modelSessionId, session_id: _modelSessionIdSnake, ...rest } = call;
+  return { ...rest, sessionId } as AgentToolCall;
+}
+
+/**
+ * 跟踪任务的宿主绑定：剥离模型自带的会话/工作区/项目/profile 字段，写入宿主当前会话。
+ * 与 update_plan 同理，模型参数不能把任务读写指向别的会话；真正的存储键仍由分发器
+ * 从宿主 getSessionId() 取值，不读 call 上的字段。
+ */
+export function bindHostSessionForTaskTools(call: AgentToolCall, sessionId: string): AgentToolCall {
+  if (!call || typeof call !== "object" || !AGENT_TASK_TOOL_NAMES.has(String(call.type ?? "").trim())) {
+    return call;
+  }
+  const {
+    sessionId: _modelSessionId,
+    session_id: _modelSessionIdSnake,
+    workspaceRoot: _modelWorkspaceRoot,
+    workspace_root: _modelWorkspaceRootSnake,
+    project: _modelProject,
+    profile: _modelProfile,
+    ...rest
+  } = call;
   return { ...rest, sessionId } as AgentToolCall;
 }

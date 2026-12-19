@@ -38,6 +38,8 @@ import {
   type DesktopLspIpcPort,
 } from "./priorityToolHandlers";
 import { routeMachineToolCall, type MachineToolCall } from "./machineTool";
+import { createDefaultAgentTaskStoragePort, type AgentTaskStoragePort } from "./agentTaskStore";
+import { handleAgentTaskTool } from "./taskToolHandlers";
 import { resolveDynamicMcpCall } from "./toolContract";
 import { normalizeAgentToolCall, terminalTaskAction } from "./toolClassification";
 import {
@@ -80,6 +82,7 @@ export interface DesktopToolIpcPorts {
   readonly git?: DesktopGitIpcPort;
   readonly checklist?: DesktopChecklistIpcPort;
   readonly lsp?: DesktopLspIpcPort;
+  readonly agentTasks?: AgentTaskStoragePort;
 }
 
 export interface CreateDesktopToolDispatchOptions {
@@ -116,6 +119,8 @@ export function createDefaultDesktopToolIpcPorts(): DesktopToolIpcPorts {
       read: ipc.conversationStore.checklistRead,
       write: ipc.conversationStore.checklistWrite,
     },
+    // 任务存储沿用 Next 既有应用本地存储（按 profile 隔离），键再按宿主会话隔离。
+    agentTasks: createDefaultAgentTaskStoragePort(),
   };
 }
 
@@ -440,6 +445,35 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
             ok: (content, opts) => makeSuccessReceipt(operationId, toolName, call, content, opts),
             fail: (code, message, opts) => makeFailedReceipt(operationId, toolName, call, code, message, opts),
           }, sessionId);
+        }
+
+        case "task_create":
+        case "task_get":
+        case "task_list":
+        case "task_update": {
+          // 跟踪任务作用域只认宿主会话：不回落模型参数里的 sessionId/project/workspaceRoot。
+          const hostSessionId = options.getSessionId?.() ?? null;
+          if (!hostSessionId || !String(hostSessionId).trim()) {
+            return makeFailedReceipt(
+              operationId,
+              toolName,
+              call,
+              "NO_SESSION",
+              "缺少宿主会话 ID，无法确定跟踪任务的作用域。未执行。",
+              { attempted: false },
+            );
+          }
+          return await handleAgentTaskTool(options.ipcPorts.agentTasks, {
+            operationId,
+            toolName,
+            call,
+            raw,
+            workspaceRoot,
+            sessionId: hostSessionId,
+            resolvePath: (rawPath: string | undefined) => resolveWorkspacePath(rawPath, workspaceRoot),
+            ok: (content, opts) => makeSuccessReceipt(operationId, toolName, call, content, opts),
+            fail: (code, message, opts) => makeFailedReceipt(operationId, toolName, call, code, message, opts),
+          });
         }
 
         case "read_file":

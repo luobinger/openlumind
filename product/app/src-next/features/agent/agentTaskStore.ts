@@ -1,0 +1,467 @@
+/**
+ * Agent 跟踪任务（task_create / task_get / task_list / task_update）的持久化与作用域。
+ *
+ * 三种“任务”不是一回事，不能混用存储：
+ * - Rust `tasks.rs` / `task_run_capture` 跟踪的是终端命令捕获；
+ * - `update_plan` 落的是会话步骤清单（conversation_checklist_steps）；
+ * - 本模块是 Agent 自己登记的跟踪任务（subject/description/status）。
+ * 旧 `app/src/main.js` 的 task 分支把任务全局塞进 `localStorage["ol_tasks"]`，并且在写失败
+ * 时退回内存仍返回成功——重启后任务静默消失。Next 不读取也不迁移旧键。
+ *
+ * 持久化沿用 Next 既有 core/storage `StorageLike` 应用存储层，但键按宿主身份隔离：
+ * 运行时 profile（release/next）+ 宿主会话 ID（由宿主绑定，不读取模型参数）。
+ * 任何读异常、JSON 损坏、结构非法、存储不可用或写入失败都抛出显式错误，由调用方生成
+ * 失败回执；绝不回落内存、不覆盖损坏数据、不谎报成功。
+ *
+ * 依赖边界：仅依赖 core/storage、core/gateway/runtimeProfile 与同域 toolClassification。
+ */
+
+import { resolveBrowserStorage, type StorageLike } from "../../core/storage";
+import { readRuntimeProfile } from "../../core/gateway/runtimeProfile";
+import { AGENT_TASK_TOOL_NAMES } from "./toolClassification";
+
+export const AGENT_TASK_STORAGE_PREFIX = "openlumind.agentTasks.v1" as const;
+export const AGENT_TASK_STORAGE_VERSION = 1 as const;
+export const AGENT_TASK_STATUSES = Object.freeze([
+  "pending",
+  "in_progress",
+  "completed",
+  "deleted",
+] as const);
+export type AgentTaskStatus = (typeof AGENT_TASK_STATUSES)[number];
+
+export interface AgentTaskRecord {
+  readonly id: string;
+  readonly subject: string;
+  readonly description: string;
+  readonly status: AgentTaskStatus;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+export type AgentTaskErrorCode =
+  | "NO_SESSION"
+  | "AGENT_TASK_STORAGE_UNAVAILABLE"
+  | "AGENT_TASK_STORE_READ_FAILED"
+  | "AGENT_TASK_STORE_WRITE_FAILED"
+  | "AGENT_TASK_STORE_CORRUPT"
+  | "AGENT_TASK_NOT_FOUND";
+
+export class AgentTaskStoreError extends Error {
+  readonly code: AgentTaskErrorCode;
+
+  constructor(code: AgentTaskErrorCode, message: string) {
+    super(message);
+    this.name = "AgentTaskStoreError";
+    this.code = code;
+  }
+}
+
+/**
+ * 同步读写端口（与 localStorage `StorageLike` 同形）。同步读-改-写让同一进程内
+ * 并发创建/更新天然串行，不会出现 await 间隙导致的丢失更新；失败必须抛错。
+ */
+export interface AgentTaskStoragePort {
+  read(key: string): string | null;
+  write(key: string, value: string): void;
+}
+
+function describeStorageError(error: unknown): string {
+  if (error && typeof error === "object" && "name" in error) {
+    const name = String((error as { name: unknown }).name);
+    if (name === "QuotaExceededError" || name === "NS_ERROR_DOM_QUOTA_REACHED") {
+      return "存储配额已满";
+    }
+    if (name === "SecurityError") {
+      return "当前环境拒绝访问本地存储";
+    }
+  }
+  if (error instanceof Error && error.message) {
+    return error.message;
+  }
+  return String(error || "未知错误");
+}
+
+/**
+ * 把已有 `StorageLike` 适配成任务端口：读写失败显式抛错，绝不回落内存。
+ * 写后用 getItem 回读核对，防止少数 WebView 在配额/权限异常时静默不落盘。
+ */
+export function createStorageAgentTaskPort(
+  resolveStorage: () => StorageLike | null,
+): AgentTaskStoragePort {
+  return {
+    read(key: string): string | null {
+      const storage = resolveStorage();
+      if (!storage) {
+        throw new AgentTaskStoreError(
+          "AGENT_TASK_STORAGE_UNAVAILABLE",
+          "当前环境没有可用的应用本地存储，无法读取任务列表。",
+        );
+      }
+      try {
+        return storage.getItem(key);
+      } catch (error) {
+        throw new AgentTaskStoreError(
+          "AGENT_TASK_STORE_READ_FAILED",
+          `读取任务存储失败：${describeStorageError(error)}。未修改任何任务。`,
+        );
+      }
+    },
+    write(key: string, value: string): void {
+      const storage = resolveStorage();
+      if (!storage) {
+        throw new AgentTaskStoreError(
+          "AGENT_TASK_STORAGE_UNAVAILABLE",
+          "当前环境没有可用的应用本地存储，任务未保存。",
+        );
+      }
+      try {
+        storage.setItem(key, value);
+      } catch (error) {
+        throw new AgentTaskStoreError(
+          "AGENT_TASK_STORE_WRITE_FAILED",
+          `写入任务存储失败：${describeStorageError(error)}。任务未保存。`,
+        );
+      }
+      let persisted: string | null;
+      try {
+        persisted = storage.getItem(key);
+      } catch (error) {
+        throw new AgentTaskStoreError(
+          "AGENT_TASK_STORE_WRITE_FAILED",
+          `任务写入后无法回读确认：${describeStorageError(error)}。任务未确认保存。`,
+        );
+      }
+      if (persisted !== value) {
+        throw new AgentTaskStoreError(
+          "AGENT_TASK_STORE_WRITE_FAILED",
+          "任务存储写入后回读不一致，未确认保存。",
+        );
+      }
+    },
+  };
+}
+
+/** 生产默认端口：每次读写时解析当前 WebView 的 localStorage（按 profile 隔离）。 */
+export function createDefaultAgentTaskStoragePort(): AgentTaskStoragePort {
+  return createStorageAgentTaskPort(() => resolveBrowserStorage());
+}
+
+function validateHostSessionId(sessionId: unknown): string {
+  const value = typeof sessionId === "string" ? sessionId.trim() : "";
+  if (!value) {
+    throw new AgentTaskStoreError(
+      "NO_SESSION",
+      "缺少宿主会话 ID，无法确定跟踪任务的作用域；未执行。",
+    );
+  }
+  if (value.length > 200 || /[\u0000-\u001f\u007f]/.test(value)) {
+    throw new AgentTaskStoreError("NO_SESSION", "宿主会话 ID 非法，无法确定跟踪任务的作用域；未执行。");
+  }
+  return value;
+}
+
+/** 宿主身份 → 存储键。模型参数里的会话/项目/工作区字段不参与这里。 */
+export function agentTaskScopeKey(
+  sessionId: unknown,
+  profile: string = readRuntimeProfile(),
+): string {
+  const sid = validateHostSessionId(sessionId);
+  const normalizedProfile = profile === "next" ? "next" : "release";
+  return `${AGENT_TASK_STORAGE_PREFIX}:${normalizedProfile}:${encodeURIComponent(sid)}`;
+}
+
+function corrupt(message: string): AgentTaskStoreError {
+  return new AgentTaskStoreError(
+    "AGENT_TASK_STORE_CORRUPT",
+    `任务存储数据损坏，已拒绝读取与覆盖（${message}）。`,
+  );
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function parseTaskEnvelope(raw: string | null): AgentTaskRecord[] {
+  if (raw === null) {
+    return [];
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw corrupt("不是合法 JSON");
+  }
+  if (!isPlainRecord(parsed) || parsed.version !== AGENT_TASK_STORAGE_VERSION || !Array.isArray(parsed.tasks)) {
+    throw corrupt("信封版本或 tasks 数组缺失");
+  }
+  const seen = new Set<string>();
+  const tasks: AgentTaskRecord[] = [];
+  for (const item of parsed.tasks) {
+    if (!isPlainRecord(item)) {
+      throw corrupt("任务项不是对象");
+    }
+    const { id, subject, description, status, createdAt, updatedAt } = item;
+    if (
+      typeof id !== "string" ||
+      !id.trim() ||
+      seen.has(id) ||
+      typeof subject !== "string" ||
+      typeof description !== "string" ||
+      typeof status !== "string" ||
+      !(AGENT_TASK_STATUSES as readonly string[]).includes(status) ||
+      typeof createdAt !== "number" ||
+      !Number.isFinite(createdAt) ||
+      typeof updatedAt !== "number" ||
+      !Number.isFinite(updatedAt)
+    ) {
+      throw corrupt("任务项字段非法或 ID 重复");
+    }
+    seen.add(id);
+    tasks.push({
+      id,
+      subject,
+      description,
+      status: status as AgentTaskStatus,
+      createdAt,
+      updatedAt,
+    });
+  }
+  return tasks;
+}
+
+function serializeTaskEnvelope(tasks: readonly AgentTaskRecord[]): string {
+  return JSON.stringify({ version: AGENT_TASK_STORAGE_VERSION, tasks });
+}
+
+function randomSuffix(): string {
+  const cryptoObj = (globalThis as {
+    crypto?: { getRandomValues?: (arr: Uint32Array) => Uint32Array };
+  }).crypto;
+  if (cryptoObj && typeof cryptoObj.getRandomValues === "function") {
+    const arr = new Uint32Array(1);
+    cryptoObj.getRandomValues(arr);
+    return (arr[0]! >>> 0).toString(36).padStart(6, "0").slice(-6);
+  }
+  return Math.random().toString(36).slice(2, 8).padEnd(6, "0");
+}
+
+export interface AgentTaskPatch {
+  readonly subject?: string;
+  readonly description?: string;
+  readonly status?: AgentTaskStatus;
+}
+
+export interface AgentTaskRepository {
+  create(input: { readonly subject: string; readonly description: string }): AgentTaskRecord;
+  get(taskId: string): AgentTaskRecord;
+  list(): readonly AgentTaskRecord[];
+  update(
+    taskId: string,
+    patch: AgentTaskPatch,
+  ): { readonly task: AgentTaskRecord; readonly previous: AgentTaskRecord };
+}
+
+/**
+ * 无内存镜像的仓库：每次操作都从端口读写完整信封。写失败直接抛错，不留下半提交状态。
+ */
+export function createAgentTaskRepository(
+  port: AgentTaskStoragePort,
+  scopeKey: string,
+  now: () => number = Date.now,
+): AgentTaskRepository {
+  const readAll = (): AgentTaskRecord[] => parseTaskEnvelope(port.read(scopeKey));
+  const writeAll = (tasks: readonly AgentTaskRecord[]): void => {
+    port.write(scopeKey, serializeTaskEnvelope(tasks));
+  };
+  const requireTaskId = (taskId: unknown): string => {
+    const value = typeof taskId === "string" ? taskId.trim() : "";
+    if (!value) {
+      throw new AgentTaskStoreError("AGENT_TASK_NOT_FOUND", "缺少任务 ID，无法定位任务。");
+    }
+    return value;
+  };
+
+  return {
+    create(input) {
+      const tasks = readAll();
+      const timestamp = Math.max(0, Math.floor(now()));
+      let id = "";
+      do {
+        id = `task-${timestamp.toString(36)}-${randomSuffix()}`;
+      } while (tasks.some((task) => task.id === id));
+      const task: AgentTaskRecord = {
+        id,
+        subject: input.subject,
+        description: input.description,
+        status: "pending",
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      };
+      writeAll([...tasks, task]);
+      return { ...task };
+    },
+
+    get(taskId) {
+      const id = requireTaskId(taskId);
+      const hit = readAll().find((task) => task.id === id);
+      if (!hit) {
+        throw new AgentTaskStoreError(
+          "AGENT_TASK_NOT_FOUND",
+          `没有 id 为 ${id} 的任务。先 task_list 看现有 id。`,
+        );
+      }
+      return { ...hit };
+    },
+
+    list() {
+      return readAll().map((task) => ({ ...task }));
+    },
+
+    update(taskId, patch) {
+      const id = requireTaskId(taskId);
+      const tasks = readAll();
+      const index = tasks.findIndex((task) => task.id === id);
+      if (index < 0) {
+        throw new AgentTaskStoreError(
+          "AGENT_TASK_NOT_FOUND",
+          `没有 id 为 ${id} 的任务。先 task_list 看现有 id。`,
+        );
+      }
+      const previous = { ...tasks[index]! };
+      const next: AgentTaskRecord = {
+        ...previous,
+        ...(patch.subject !== undefined ? { subject: patch.subject } : {}),
+        ...(patch.description !== undefined ? { description: patch.description } : {}),
+        ...(patch.status !== undefined ? { status: patch.status } : {}),
+        updatedAt: Math.max(0, Math.floor(now())),
+      };
+      const list = tasks.slice();
+      list[index] = next;
+      writeAll(list);
+      return { task: { ...next }, previous };
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 参数校验（能力门禁与处理器共用，确保门禁检查的与执行的是同一组参数）
+// ---------------------------------------------------------------------------
+
+const IDENTITY_ARG_KEYS = new Set([
+  "sessionId",
+  "session_id",
+  "workspaceRoot",
+  "workspace_root",
+  "project",
+  "profile",
+]);
+
+const TASK_UNSUPPORTED_ARG_KEYS: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  task_create: ["activeForm", "metadata", "scope"],
+  task_get: [],
+  task_list: [],
+  task_update: ["activeForm", "addBlocks", "addBlockedBy", "owner", "metadata"],
+});
+
+const TASK_ALLOWED_ARG_KEYS: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  task_create: ["subject", "description"],
+  task_get: ["taskId", "id"],
+  task_list: [],
+  task_update: ["taskId", "id", "subject", "description", "status"],
+});
+
+export type AgentTaskArgsValidation =
+  | { readonly ok: true; readonly action: "create"; readonly subject: string; readonly description: string }
+  | { readonly ok: true; readonly action: "get"; readonly taskId: string }
+  | { readonly ok: true; readonly action: "list" }
+  | {
+      readonly ok: true;
+      readonly action: "update";
+      readonly taskId: string;
+      readonly patch: AgentTaskPatch;
+    }
+  | { readonly ok: false; readonly code: "INVALID_TOOL_ARGUMENTS" | "UNSUPPORTED_TOOL_ARGUMENT" | "UNSUPPORTED_TOOL"; readonly message: string };
+
+function invalid(message: string): AgentTaskArgsValidation {
+  return { ok: false, code: "INVALID_TOOL_ARGUMENTS", message };
+}
+
+function unsupported(message: string): AgentTaskArgsValidation {
+  return { ok: false, code: "UNSUPPORTED_TOOL_ARGUMENT", message };
+}
+
+export function validateAgentTaskArgs(
+  toolName: string,
+  raw: Record<string, unknown>,
+): AgentTaskArgsValidation {
+  const name = String(toolName ?? "").trim();
+  if (!(AGENT_TASK_TOOL_NAMES as ReadonlySet<string>).has(name)) {
+    return { ok: false, code: "UNSUPPORTED_TOOL", message: `工具 "${name || "unknown"}" 不是跟踪任务工具。未执行。` };
+  }
+  const unsupportedKeys = TASK_UNSUPPORTED_ARG_KEYS[name] ?? [];
+  for (const key of unsupportedKeys) {
+    if (raw[key] !== undefined) {
+      return unsupported(`${name} 参数 ${key} 尚未在 Next 接通；未执行。`);
+    }
+  }
+  const allowed = new Set(TASK_ALLOWED_ARG_KEYS[name] ?? []);
+  for (const key of Object.keys(raw)) {
+    if (key === "type" || IDENTITY_ARG_KEYS.has(key) || allowed.has(key) || unsupportedKeys.includes(key)) {
+      continue;
+    }
+    return invalid(`${name} 不接受参数 ${key}。未执行。`);
+  }
+
+  if (name === "task_list") {
+    return { ok: true, action: "list" };
+  }
+
+  if (name === "task_create") {
+    if (typeof raw.subject !== "string" || !raw.subject.trim()) {
+      return invalid("task_create 需要非空字符串 subject。未执行。");
+    }
+    if (typeof raw.description !== "string") {
+      return invalid("task_create 需要字符串 description。未执行。");
+    }
+    return { ok: true, action: "create", subject: raw.subject, description: raw.description };
+  }
+
+  if (raw.taskId !== undefined && typeof raw.taskId !== "string") {
+    return invalid(`${name} 的 taskId 必须是字符串。未执行。`);
+  }
+  if (raw.id !== undefined && typeof raw.id !== "string") {
+    return invalid(`${name} 的 id 必须是字符串。未执行。`);
+  }
+  const rawTaskId = raw.taskId !== undefined ? raw.taskId : raw.id;
+  if (typeof rawTaskId !== "string" || !rawTaskId.trim()) {
+    return invalid(`${name} 需要非空字符串 taskId。未执行。`);
+  }
+  const taskId = rawTaskId.trim();
+
+  if (name === "task_get") {
+    return { ok: true, action: "get", taskId };
+  }
+
+  for (const key of ["subject", "description"] as const) {
+    if (raw[key] !== undefined && typeof raw[key] !== "string") {
+      return invalid(`task_update 的 ${key} 必须是字符串。未执行。`);
+    }
+  }
+  let status: AgentTaskStatus | undefined;
+  if (raw.status !== undefined) {
+    if (typeof raw.status !== "string") {
+      return invalid("task_update 的 status 必须是字符串。未执行。");
+    }
+    const normalized = raw.status.trim().toLowerCase();
+    if (!(AGENT_TASK_STATUSES as readonly string[]).includes(normalized)) {
+      return invalid(`task_update 的 status 必须是 ${AGENT_TASK_STATUSES.join(" / ")} 之一。未执行。`);
+    }
+    status = normalized as AgentTaskStatus;
+  }
+  const patch: { subject?: string; description?: string; status?: AgentTaskStatus } = {};
+  if (typeof raw.subject === "string") patch.subject = raw.subject;
+  if (typeof raw.description === "string") patch.description = raw.description;
+  if (status !== undefined) patch.status = status;
+  return { ok: true, action: "update", taskId, patch };
+}

@@ -139,3 +139,26 @@ export {
   type SubagentRunRequest,
   type SubagentRunResult,
 } from "./subagentRuntime";
+
+export {
+  AGENT_TASK_STORAGE_PREFIX,
+  AGENT_TASK_STATUSES,
+  AGENT_TASK_STORAGE_VERSION,
+  AgentTaskStoreError,
+  agentTaskScopeKey,
+  createAgentTaskRepository,
+  createDefaultAgentTaskStoragePort,
+  createStorageAgentTaskPort,
+  validateAgentTaskArgs,
+  type AgentTaskArgsValidation,
+  type AgentTaskErrorCode,
+  type AgentTaskPatch,
+  type AgentTaskRecord,
+  type AgentTaskRepository,
+  type AgentTaskStatus,
+  type AgentTaskStoragePort,
+} from "./agentTaskStore";
+
+export { handleAgentTaskTool, type DesktopAgentTaskPort } from "./taskToolHandlers";
+
+export { AGENT_TASK_TOOL_NAMES, AGENT_TASK_READ_TOOL_NAMES } from "./toolClassification";
