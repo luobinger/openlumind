@@ -110,6 +110,7 @@ export function useWindowMenuActions(options: UseWindowMenuActionsOptions) {
         case "edit.replace":
           void edit(actionId).catch(error => setSessionError(String(error)));
           break;
+        case "view.explorer":
         case "view.files":
           if (activeMode !== "ide") break;
           setSettingsOpen(false);

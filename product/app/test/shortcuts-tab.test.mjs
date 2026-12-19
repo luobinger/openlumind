@@ -39,14 +39,15 @@ function createMemoryStore(initial = {}) {
 describe("ShortcutsTab real model, persistence and dispatch", () => {
   test("exposes every non-native menu action plus Escape with no fake rows", () => {
     const exposed = buildShortcutActionViews({}, "mac").map((item) => item.actionId);
-    assert.equal(exposed.length, 28);
     assert.equal(new Set(exposed).size, exposed.length);
     const realActions = getAllMenuItems()
       .map((item) => item.id)
       .filter((id) => !id.startsWith("edit."));
+    assert.equal(exposed.length, realActions.length + 1);
     for (const actionId of realActions) {
       assert.ok(exposed.includes(actionId), `real menu action missing from shortcut page: ${actionId}`);
     }
+    assert.ok(exposed.every((id) => id === "ui.escape" || realActions.includes(id)), "fake shortcut row");
     assert.ok(exposed.includes("ui.escape"));
     for (const definition of SHORTCUT_DEFINITIONS) {
       assert.ok(definition.label.trim(), `empty label for ${definition.actionId}`);

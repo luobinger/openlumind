@@ -12,10 +12,13 @@ export type ShortcutPlatform = "mac" | "other";
 
 export type ShortcutActionId =
   | "file.openFolder"
+  | "file.newFile"
+  | "file.connectRemote"
   | "file.newChat"
   | "file.save"
   | "file.closeTab"
   | "file.settings"
+  | "view.files"
   | "view.commands"
   | "view.assistant"
   | "view.focusChat"
@@ -30,6 +33,7 @@ export type ShortcutActionId =
   | "view.toggleTheme"
   | "tools.refreshModels"
   | "tools.openGit"
+  | "tools.runActiveFile"
   | "tools.openWorkflow"
   | "tools.openExtensions"
   | "tools.openRea"
@@ -38,6 +42,7 @@ export type ShortcutActionId =
   | "tools.openProxy"
   | "help.shortcuts"
   | "help.about"
+  | "help.diagnostics"
   | "help.checkUpdates"
   | "ui.escape";
 
@@ -87,12 +92,15 @@ export interface ParsedShortcutCombo {
  */
 export const SHORTCUT_DEFINITIONS: readonly ShortcutDefinition[] = Object.freeze([
   { actionId: "file.openFolder", label: "打开文件夹", defaultCombos: ["mod+o"] },
+  { actionId: "file.newFile", label: "新建文件", defaultCombos: [] },
+  { actionId: "file.connectRemote", label: "连接远程机器", defaultCombos: [] },
   { actionId: "file.newChat", label: "新建对话", defaultCombos: ["mod+n"] },
   { actionId: "file.settings", label: "打开设置", defaultCombos: ["mod+,"] },
   { actionId: "view.toggleTerminal", label: "切换终端", defaultCombos: ["ctrl+`", "mod+j"] },
   { actionId: "view.quickOpen", label: "快速打开", defaultCombos: ["mod+p"] },
   { actionId: "file.save", label: "保存文件", defaultCombos: ["mod+s"] },
   { actionId: "file.closeTab", label: "关闭文件", defaultCombos: ["mod+w"] },
+  { actionId: "view.files", label: "文件管理器", defaultCombos: [] },
   { actionId: "view.toggleSidebar", label: "切换侧栏", defaultCombos: ["mod+b"] },
   { actionId: "view.explorer", label: "显示资源管理器", defaultCombos: ["mod+shift+e"] },
   { actionId: "view.globalSearch", label: "显示搜索", defaultCombos: ["mod+shift+f"] },
@@ -104,6 +112,7 @@ export const SHORTCUT_DEFINITIONS: readonly ShortcutDefinition[] = Object.freeze
   { actionId: "view.editor", label: "返回编辑器", defaultCombos: [] },
   { actionId: "view.focusChat", label: "询问助手", defaultCombos: [] },
   { actionId: "view.toggleRightPanel", label: "切换浏览器预览", defaultCombos: [] },
+  { actionId: "tools.runActiveFile", label: "运行当前文件", defaultCombos: ["mod+r"] },
   { actionId: "tools.openWorkflow", label: "打开 Workflow", defaultCombos: [] },
   { actionId: "tools.openDatabase", label: "打开数据库工具", defaultCombos: [] },
   { actionId: "tools.openRea", label: "打开 REA", defaultCombos: [] },
@@ -112,6 +121,7 @@ export const SHORTCUT_DEFINITIONS: readonly ShortcutDefinition[] = Object.freeze
   { actionId: "tools.refreshModels", label: "刷新模型列表", defaultCombos: [] },
   { actionId: "help.shortcuts", label: "快捷键页面", defaultCombos: [] },
   { actionId: "help.about", label: "关于 OpenLumind", defaultCombos: [] },
+  { actionId: "help.diagnostics", label: "系统诊断", defaultCombos: [] },
   { actionId: "help.checkUpdates", label: "检查更新", defaultCombos: [] },
   { actionId: "tools.openExtensions", label: "打开插件", defaultCombos: ["mod+shift+x"] },
   {
