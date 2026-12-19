@@ -282,7 +282,7 @@ describe("P3-2 debugStore lifecycle and error passthrough", () => {
 });
 
 describe("P3-2 static wiring & visual token guards", () => {
-  test("WindowFrame activates debug and run buttons while keeping db and voice honestly disabled", () => {
+  test("WindowFrame activates debug, run, and db buttons while keeping voice honestly disabled", () => {
     const windowFrameSrc = readFileSync(
       join(APP_ROOT, "src-next", "app", "WindowFrame.tsx"),
       "utf8",
@@ -295,8 +295,10 @@ describe("P3-2 static wiring & visual token guards", () => {
     assert.match(windowFrameSrc, /onToggleDebug\?\.\(\)/);
     assert.match(windowFrameSrc, /onRunActiveFile\?\.\(\)/);
 
-    // Database button remains honestly disabled
-    assert.match(windowFrameSrc, /className="wb-db"\s+disabled\s+title="数据库工具尚未接入"/);
+    // Database button is now activated (P5-1) and no longer hardcoded disabled
+    assert.equal(windowFrameSrc.includes("数据库工具尚未接入"), false);
+    assert.match(windowFrameSrc, /data-ol-action="toggle-database"/);
+    assert.match(windowFrameSrc, /onToggleDatabase\?\.\(\)/);
 
     // Voice button in ChatComposer remains honestly disabled
     const composerSrc = readFileSync(

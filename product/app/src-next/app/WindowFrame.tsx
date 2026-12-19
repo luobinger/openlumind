@@ -21,12 +21,15 @@ export interface WindowFrameProps {
   canRunActiveFile?: boolean;
   runFileTooltip?: string;
   onRunActiveFile?: () => void;
+  databaseOpen?: boolean;
+  onToggleDatabase?: () => void;
 }
 
 export function WindowFrame({
   isMacOs, desktop, assistantOpen, settingsOpen, sidebarOpen, onToggleSidebar, onMenuAction, quickSettings,
   onPopupChange, hasDocument, notifications,
   debugOpen, onToggleDebug, canRunActiveFile, runFileTooltip, onRunActiveFile,
+  databaseOpen, onToggleDatabase,
 }: WindowFrameProps) {
   const [menu, setMenu] = useState<MenuId | "quick" | "notifications" | null>(null);
   const bar = useRef<HTMLElement>(null);
@@ -99,7 +102,15 @@ export function WindowFrame({
           onClick={() => onRunActiveFile?.()}
         ><WorkbenchIcon name="play" size={20} /></button>
       </div>}
-      <button className="wb-db" disabled title="数据库工具尚未接入"><SolarIcon name="lu-database" size={20} /></button>
+      <button
+        type="button"
+        className="wb-db"
+        data-ol-action="toggle-database"
+        aria-label="数据库工具"
+        aria-pressed={Boolean(databaseOpen)}
+        title={onToggleDatabase ? (databaseOpen ? "关闭数据库工具" : "打开数据库工具") : "数据库工具"}
+        onClick={() => onToggleDatabase?.()}
+      ><SolarIcon name="lu-database" size={20} /></button>
       <button title="切换终端 (⌃`)" onClick={() => onMenuAction?.("view.toggleTerminal")}><SolarIcon name="terminal" size={20} /></button>
       <div data-popup className="relative wb-notifications">
         <button title="通知" aria-expanded={menu === "notifications"} onClick={() => setMenu(menu === "notifications" ? null : "notifications")}>
