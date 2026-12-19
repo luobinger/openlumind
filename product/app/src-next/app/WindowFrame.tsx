@@ -1,8 +1,16 @@
-import { useCallback, useSyncExternalStore, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import type { AppModeId, ModeContribution } from "../core/registry/contributions";
 import type { ContributionRegistry } from "../core/registry/registry";
 import { SolarIcon, type SolarIconName } from "../shared/icons";
 import { Button, cn } from "../shared/ui";
+import { WORKSPACE_MENUS, type MenuActionId, type MenuId } from "./menus";
 
 export interface WindowFrameProps {
   /** 微内核 `modes` 注册表，顶栏模式胶囊完全由注册表驱动 */
@@ -27,6 +35,8 @@ export interface WindowFrameProps {
   onToggleTheme?: () => void;
   /** 打开设置页回调 */
   onOpenSettings?: () => void;
+  /** 顶栏下拉菜单项点击回调 */
+  onMenuAction?: (actionId: MenuActionId) => void;
   /** 顶栏右侧 AgentBar 胶囊插槽 */
   agentBarSlot?: ReactNode;
   /** 可选窗口标题或工作区名称 */
@@ -62,10 +72,39 @@ export function WindowFrame({
   resolvedTheme = "light",
   onToggleTheme,
   onOpenSettings,
+  onMenuAction,
   agentBarSlot,
   title = "OpenLumind",
   className,
 }: WindowFrameProps) {
+  const [openMenuId, setOpenMenuId] = useState<MenuId | null>(null);
+  const menuBarRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!openMenuId || typeof window === "undefined") {
+      return;
+    }
+    const handlePointerDown = (event: MouseEvent) => {
+      if (menuBarRef.current && event.target instanceof Node) {
+        if (!menuBarRef.current.contains(event.target)) {
+          setOpenMenuId(null);
+        }
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setOpenMenuId(null);
+      }
+    };
+    window.addEventListener("mousedown", handlePointerDown);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", handlePointerDown);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [openMenuId]);
+
   const subscribe = useCallback(
     (onStoreChange: () => void) => {
       const disposable = modesRegistry.onDidChange(onStoreChange);
@@ -124,19 +163,73 @@ export function WindowFrame({
         </span>
 
         <div
-          className="hidden items-center gap-0.5 md:flex"
+          ref={menuBarRef}
+          className="relative hidden items-center gap-0.5 md:flex"
+          role="menubar"
           aria-label="工作区快捷菜单"
         >
-          {(["文件", "视图", "工具", "帮助"] as const).map((label) => (
-            <Button
-              key={label}
-              variant="ghost"
-              size="sm"
-              className="h-6 px-1.5 text-[12px] font-normal text-[var(--ol-muted)] hover:text-[var(--ol-ink)]"
-            >
-              {label}
-            </Button>
-          ))}
+          {WORKSPACE_MENUS.map((menu) => {
+            const isOpen = openMenuId === menu.id;
+            return (
+              <div key={menu.id} className="relative">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  role="menuitem"
+                  aria-haspopup="menu"
+                  aria-expanded={isOpen}
+                  data-menu-trigger={menu.id}
+                  onClick={() => setOpenMenuId(isOpen ? null : menu.id)}
+                  onMouseEnter={() => {
+                    if (openMenuId !== null && openMenuId !== menu.id) {
+                      setOpenMenuId(menu.id);
+                    }
+                  }}
+                  className={cn(
+                    "h-6 px-1.5 text-[12px] font-normal text-[var(--ol-muted)] hover:text-[var(--ol-ink)]",
+                    isOpen && "bg-[var(--ol-hover)] text-[var(--ol-ink)]",
+                  )}
+                >
+                  {menu.label}
+                </Button>
+
+                {isOpen ? (
+                  <div
+                    role="menu"
+                    aria-label={`${menu.label}菜单`}
+                    data-menu-popup={menu.id}
+                    className="absolute top-[calc(100%+4px)] left-0 z-50 min-w-[208px] rounded-[10px] border border-[var(--ol-line)] bg-[var(--ol-card)] p-1 shadow-[var(--ol-float)]"
+                  >
+                    {menu.items.map((item) => (
+                      <div key={item.id}>
+                        {item.dividerBefore ? (
+                          <div className="my-1 h-px bg-[var(--ol-line)]" role="separator" />
+                        ) : null}
+                        <button
+                          type="button"
+                          role="menuitem"
+                          data-menu-action={item.id}
+                          title={item.hint}
+                          onClick={() => {
+                            setOpenMenuId(null);
+                            onMenuAction?.(item.id);
+                          }}
+                          className="flex w-full cursor-pointer items-center justify-between gap-4 rounded-[7px] px-2.5 py-1.5 text-left text-[12.5px] text-[var(--ol-text)] transition-colors hover:bg-[var(--ol-hover)] hover:text-[var(--ol-ink)] focus-visible:outline-2 focus-visible:outline-[var(--ol-cool)]"
+                        >
+                          <span className="truncate">{item.label}</span>
+                          {item.shortcut ? (
+                            <span className="shrink-0 font-mono text-[11px] text-[var(--ol-muted)]">
+                              {item.shortcut}
+                            </span>
+                          ) : null}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
         </div>
       </div>
 

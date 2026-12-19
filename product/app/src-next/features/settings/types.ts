@@ -3,7 +3,15 @@
  * 依赖边界：仅依赖 core/registry 与 react 类型，严禁导入 features/preferences 或任何其他 features/*。
  */
 
+import type { ReactNode } from "react";
+import type { PermissionStatus, ProxyStatus } from "../../core/ipc";
 import type { SettingsTabContribution } from "../../core/registry";
+import type { StorageLike } from "../../core/storage";
+import type {
+  GeneralSettingsState,
+  SecuritySettingsState,
+  UiLanguage,
+} from "./settingsPrefs";
 
 export const SETTINGS_THEME_MODES = ["system", "light", "dark"] as const;
 export const SETTINGS_RESOLVED_THEMES = ["light", "dark"] as const;
@@ -83,9 +91,37 @@ export interface SettingsAppMetadata {
   readonly platform?: string;
 }
 
+/**
+ * 由 app/ 装配层注入的通用设置端口（全部字段可选，支持单独依赖注入与测试）。
+ */
+export interface GeneralSettingsPort {
+  readonly readUiLanguage?: () => Promise<unknown>;
+  readonly saveUiLanguage?: (language: UiLanguage) => Promise<unknown>;
+  readonly getProxyStatus?: () => Promise<ProxyStatus>;
+  readonly setSystemProxy?: (args: { enable: boolean; port: number }) => Promise<void>;
+  readonly onChange?: (next: GeneralSettingsState) => void;
+}
+
+/**
+ * 由 app/ 装配层注入的安全设置端口（凭据库仅暴露引用名与状态，绝不传递明文）。
+ */
+export interface SecuritySettingsPort {
+  readonly workspaceRoots?: readonly string[];
+  readonly listSecretVault?: () => Promise<unknown>;
+  readonly getPermissionStatus?: () => Promise<PermissionStatus>;
+  readonly isSandboxAvailable?: () => Promise<boolean>;
+  readonly onChange?: (next: SecuritySettingsState) => void;
+}
+
 export interface SettingsTabComponentProps {
   readonly tab: SettingsTabContribution;
   readonly appearancePort?: AppearanceSettingsPort;
+  readonly generalPort?: GeneralSettingsPort;
+  readonly securityPort?: SecuritySettingsPort;
+  readonly mcpSlot?: ReactNode;
+  readonly skillsSlot?: ReactNode;
+  readonly workspaceRoots?: readonly string[];
+  readonly storage?: StorageLike | null;
   readonly appMetadata?: SettingsAppMetadata;
 }
 

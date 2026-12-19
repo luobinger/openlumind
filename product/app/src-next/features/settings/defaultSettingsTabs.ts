@@ -127,12 +127,14 @@ export const DEFAULT_SETTINGS_TAB_SPECS: readonly SettingsTabVisualSpec[] =
     {
       id: "extensions",
       group: "扩展",
-      title: "MCP",
-      description: "微内核可拔插贡献点、MCP 工具与 REA 扩展占位",
+      title: "MCP 与技能",
+      description: "真实 MCP 服务管理与 Skills 技能中心容器（通过 slot 注入）",
       iconName: "plugin",
       order: 50,
       keywords: [
         "MCP",
+        "Skills",
+        "技能",
         "REA",
         "扩展",
         "插件",
@@ -141,6 +143,23 @@ export const DEFAULT_SETTINGS_TAB_SPECS: readonly SettingsTabVisualSpec[] =
         "extensions",
         "plugins",
         "tools",
+      ],
+    },
+    {
+      id: "shortcuts",
+      group: "高级",
+      title: "快捷键",
+      description: "文件、对话、搜索、面板与系统快捷键速查表",
+      iconName: "command",
+      order: 55,
+      keywords: [
+        "快捷键",
+        "键盘",
+        "shortcut",
+        "shortcuts",
+        "keymap",
+        "Cmd",
+        "Esc",
       ],
     },
     {
@@ -174,7 +193,7 @@ export function getSettingsTabVisualSpec(
   return TAB_SPEC_BY_ID.get(id);
 }
 
-function createTabLoader(
+export function createSettingsTabLoader(
   id: string,
 ): () => Promise<{ default: ComponentType<unknown> }> {
   switch (id) {
@@ -182,6 +201,28 @@ function createTabLoader(
       return async () => {
         const mod = await import("./AppearanceTab");
         return { default: mod.AppearanceTab as ComponentType<unknown> };
+      };
+    case "general":
+      return async () => {
+        const mod = await import("./GeneralTab");
+        return { default: mod.GeneralTab as ComponentType<unknown> };
+      };
+    case "security":
+      return async () => {
+        const mod = await import("./SecurityTab");
+        return { default: mod.SecurityTab as ComponentType<unknown> };
+      };
+    case "extensions":
+    case "mcp":
+    case "skills":
+      return async () => {
+        const mod = await import("./ExtensionsTab");
+        return { default: mod.ExtensionsTab as ComponentType<unknown> };
+      };
+    case "shortcuts":
+      return async () => {
+        const mod = await import("./ShortcutsTab");
+        return { default: mod.ShortcutsTab as ComponentType<unknown> };
       };
     case "about":
       return async () => {
@@ -194,6 +235,12 @@ function createTabLoader(
         return { default: mod.PlaceholderTab as ComponentType<unknown> };
       };
   }
+}
+
+function createTabLoader(
+  id: string,
+): () => Promise<{ default: ComponentType<unknown> }> {
+  return createSettingsTabLoader(id);
 }
 
 /**

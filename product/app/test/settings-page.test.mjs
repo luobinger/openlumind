@@ -180,7 +180,7 @@ describe("SettingsPage Pure Logic & Registry (Phase 1-D)", () => {
     const list = registries.settingsTabs.list();
     assert.deepEqual(
       list.map((t) => t.id),
-      ["appearance", "general", "models", "security", "extensions", "about"],
+      ["appearance", "general", "models", "security", "extensions", "shortcuts", "about"],
     );
     for (let i = 1; i < list.length; i += 1) {
       assert.ok((list[i - 1].order ?? 0) <= (list[i].order ?? 0));
@@ -188,7 +188,7 @@ describe("SettingsPage Pure Logic & Registry (Phase 1-D)", () => {
 
     // 重复调用幂等跳过已注册 ID
     const second = registerDefaultSettingsTabs(registries.settingsTabs);
-    assert.equal(registries.settingsTabs.size, 6);
+    assert.equal(registries.settingsTabs.size, 7);
 
     // 热卸载清空默认页签
     disposable.dispose();

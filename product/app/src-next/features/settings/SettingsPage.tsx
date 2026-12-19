@@ -32,6 +32,8 @@ import {
 } from "./settingsModel";
 import type {
   AppearanceSettingsPort,
+  GeneralSettingsPort,
+  SecuritySettingsPort,
   SettingsAppMetadata,
   SettingsTabComponentProps,
 } from "./types";
@@ -39,6 +41,11 @@ import type {
 export interface SettingsPageProps {
   readonly registry: ContributionRegistry<SettingsTabContribution>;
   readonly appearancePort?: AppearanceSettingsPort;
+  readonly generalPort?: GeneralSettingsPort;
+  readonly securityPort?: SecuritySettingsPort;
+  readonly mcpSlot?: ReactNode;
+  readonly skillsSlot?: ReactNode;
+  readonly workspaceRoots?: readonly string[];
   readonly appMetadata?: SettingsAppMetadata;
   readonly initialTabId?: string;
   readonly storage?: StorageLike | null;
@@ -57,6 +64,11 @@ function resolveTabIcon(id: string): SolarIconName {
 export function SettingsPage({
   registry,
   appearancePort,
+  generalPort,
+  securityPort,
+  mcpSlot,
+  skillsSlot,
+  workspaceRoots,
   appMetadata,
   initialTabId = "appearance",
   storage,
@@ -358,6 +370,12 @@ export function SettingsPage({
               <ActiveTabComponent
                 tab={resolvedActiveTab}
                 appearancePort={appearancePort}
+                generalPort={generalPort}
+                securityPort={securityPort}
+                mcpSlot={mcpSlot}
+                skillsSlot={skillsSlot}
+                workspaceRoots={workspaceRoots}
+                storage={storage}
                 appMetadata={appMetadata}
               />
             ) : (
