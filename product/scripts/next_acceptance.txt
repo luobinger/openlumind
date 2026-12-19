@@ -1,0 +1,9 @@
+# OpenLumind Next 正式发布验收状态（install_app.sh build / install 的默认拒绝依据）。
+#
+# 当前正式构建链已切到纯源码 Next 前端（src-next -> dist-next），但尚未完成
+# 真实桌面端闭环验收与用户确认。验收前保持 pending：install_app.sh 的正式
+# build / install（包括直接安装已有产物）会在任何副作用之前拒绝执行。
+# verify / rollback 不依赖本文件。
+#
+# 只有第一条非注释内容精确为 accepted 时，正式 build / install 才会放行。
+pending

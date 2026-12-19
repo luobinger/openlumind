@@ -137,6 +137,12 @@ export default defineConfig(({ mode }) => {
         },
       },
     },
+    // 静态预览与 Tauri dev 的开发服务器分开，避免两者同时运行时抢占同一端口。
+    preview: {
+      host: "127.0.0.1",
+      port: 5176,
+      strictPort: true,
+    },
     build: {
       target: "es2022",
       outDir: distNextOutDir,
