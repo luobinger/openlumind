@@ -122,13 +122,14 @@ function SearchPanelContent({
     <div
       data-testid="search-panel"
       className={cn(
-        "flex h-full min-h-0 flex-col gap-2 bg-[var(--surface-paper)] p-2.5 text-[12px] text-[var(--text-primary)]",
+        "flex h-full min-h-0 min-w-0 flex-col gap-2 overflow-hidden bg-[var(--surface-paper)] p-2.5 text-[12px] text-[var(--text-primary)]",
         className,
       )}
     >
-      {/* 搜索输入与模式开关 */}
-      <div className="flex flex-col gap-1.5">
-        <div className="flex items-center gap-1">
+      {/* 搜索输入与模式开关（两行自适应布局，适配 220px-300px 窄栏） */}
+      <div className="flex min-w-0 flex-col gap-1.5">
+        {/* 第 1 行：展开替换按钮 + 占满宽度的搜索输入框 */}
+        <div className="flex min-w-0 items-center gap-1">
           <button
             type="button"
             title={showReplace ? "收起替换" : "展开替换"}
@@ -137,19 +138,19 @@ function SearchPanelContent({
               setShowReplace((prev) => !prev);
               setConfirmingReplace(false);
             }}
-            className="flex h-7 w-6 shrink-0 cursor-pointer items-center justify-center rounded-[var(--ol-radius)] text-[var(--text-muted)] hover:bg-[var(--surface-soft)] hover:text-[var(--text-primary)]"
+            className="flex h-7 w-6 shrink-0 cursor-pointer items-center justify-center rounded-[var(--ol-radius)] text-[var(--ol-muted)] hover:bg-[var(--ol-hover)] hover:text-[var(--ol-ink)]"
           >
             {showReplace ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
           </button>
 
           <form
-            className="flex min-w-0 flex-1 items-center gap-1 rounded-[var(--ol-radius)] border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2 focus-within:border-[var(--accent)]"
+            className="flex min-w-0 flex-1 items-center gap-1 rounded-[var(--ol-radius)] border border-[var(--ol-line)] bg-[var(--ol-card)] px-2 focus-within:border-[var(--ol-jade)]"
             onSubmit={(e) => {
               e.preventDefault();
               void store.runSearch();
             }}
           >
-            <Search size={13} className="shrink-0 text-[var(--text-muted)]" />
+            <Search size={13} className="shrink-0 text-[var(--ol-muted)]" />
             <input
               type="text"
               aria-label="搜索关键字"
@@ -159,7 +160,7 @@ function SearchPanelContent({
                 setConfirmingReplace(false);
                 store.setQuery(e.target.value);
               }}
-              className="h-7 min-w-0 flex-1 bg-transparent text-[12px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
+              className="h-7 min-w-0 flex-1 bg-transparent text-[12px] text-[var(--ol-ink)] outline-none placeholder:text-[var(--ol-muted)]"
             />
             {snap.query && (
               <button
@@ -170,11 +171,20 @@ function SearchPanelContent({
                   setConfirmingReplace(false);
                   store.clearSearch();
                 }}
-                className="cursor-pointer rounded p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                className="shrink-0 cursor-pointer rounded p-0.5 text-[var(--ol-muted)] hover:text-[var(--ol-ink)]"
               >
                 <X size={12} />
               </button>
             )}
+          </form>
+        </div>
+
+        {/* 第 2 行：紧凑工具栏（左 Aa / ab / .* 标志位，右 文件过滤 切换） */}
+        <div
+          data-testid="search-toolbar"
+          className="flex min-w-0 flex-wrap items-center justify-between gap-1 pl-7"
+        >
+          <div className="flex shrink-0 items-center gap-1">
             <button
               type="button"
               title="区分大小写"
@@ -182,10 +192,10 @@ function SearchPanelContent({
               aria-pressed={snap.caseSensitive}
               onClick={() => store.setCaseSensitive(!snap.caseSensitive, { immediate: true })}
               className={cn(
-                "cursor-pointer rounded p-1 transition-colors",
+                "flex h-6 shrink-0 cursor-pointer items-center justify-center rounded-[var(--ol-radius)] border px-1.5 transition-colors",
                 snap.caseSensitive
-                  ? "bg-[var(--accent-soft)] text-[var(--accent-solid)]"
-                  : "text-[var(--text-muted)] hover:bg-[var(--surface-soft)] hover:text-[var(--text-primary)]",
+                  ? "border-[var(--ol-cool)] bg-[var(--ol-cool-bg)] text-[var(--ol-cool)]"
+                  : "border-transparent text-[var(--ol-muted)] hover:bg-[var(--ol-hover)] hover:text-[var(--ol-ink)]",
               )}
             >
               <CaseSensitive size={13} />
@@ -197,10 +207,10 @@ function SearchPanelContent({
               aria-pressed={snap.mode === "word"}
               onClick={() => toggleMode("word")}
               className={cn(
-                "cursor-pointer rounded p-1 transition-colors",
+                "flex h-6 shrink-0 cursor-pointer items-center justify-center rounded-[var(--ol-radius)] border px-1.5 transition-colors",
                 snap.mode === "word"
-                  ? "bg-[var(--accent-soft)] text-[var(--accent-solid)]"
-                  : "text-[var(--text-muted)] hover:bg-[var(--surface-soft)] hover:text-[var(--text-primary)]",
+                  ? "border-[var(--ol-cool)] bg-[var(--ol-cool-bg)] text-[var(--ol-cool)]"
+                  : "border-transparent text-[var(--ol-muted)] hover:bg-[var(--ol-hover)] hover:text-[var(--ol-ink)]",
               )}
             >
               <WholeWord size={13} />
@@ -212,15 +222,15 @@ function SearchPanelContent({
               aria-pressed={snap.mode === "regex"}
               onClick={() => toggleMode("regex")}
               className={cn(
-                "cursor-pointer rounded p-1 transition-colors",
+                "flex h-6 shrink-0 cursor-pointer items-center justify-center rounded-[var(--ol-radius)] border px-1.5 transition-colors",
                 snap.mode === "regex"
-                  ? "bg-[var(--accent-soft)] text-[var(--accent-solid)]"
-                  : "text-[var(--text-muted)] hover:bg-[var(--surface-soft)] hover:text-[var(--text-primary)]",
+                  ? "border-[var(--ol-cool)] bg-[var(--ol-cool-bg)] text-[var(--ol-cool)]"
+                  : "border-transparent text-[var(--ol-muted)] hover:bg-[var(--ol-hover)] hover:text-[var(--ol-ink)]",
               )}
             >
               <Regex size={13} />
             </button>
-          </form>
+          </div>
 
           <button
             type="button"
@@ -229,19 +239,20 @@ function SearchPanelContent({
             aria-pressed={showFilters}
             onClick={() => setShowFilters((prev) => !prev)}
             className={cn(
-              "flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-[var(--ol-radius)] transition-colors",
+              "flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-[var(--ol-radius)] border px-1.5 text-[11px] whitespace-nowrap transition-colors",
               showFilters || snap.includeGlob || snap.excludeGlob
-                ? "bg-[var(--accent-soft)] text-[var(--accent-solid)]"
-                : "text-[var(--text-muted)] hover:bg-[var(--surface-soft)] hover:text-[var(--text-primary)]",
+                ? "border-[var(--ol-cool)] bg-[var(--ol-cool-bg)] text-[var(--ol-cool)]"
+                : "border-transparent text-[var(--ol-muted)] hover:bg-[var(--ol-hover)] hover:text-[var(--ol-ink)]",
             )}
           >
-            <SlidersHorizontal size={13} />
+            <SlidersHorizontal size={12} />
+            <span>过滤</span>
           </button>
         </div>
 
         {/* 批量替换输入 */}
         {showReplace && (
-          <div className="flex items-center gap-1 pl-7">
+          <div className="flex min-w-0 items-center gap-1 pl-7">
             <input
               type="text"
               aria-label="替换为"
@@ -251,13 +262,14 @@ function SearchPanelContent({
                 setConfirmingReplace(false);
                 store.setReplaceText(e.target.value);
               }}
-              className="h-7 min-w-0 flex-1 rounded-[var(--ol-radius)] border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2 text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)] placeholder:text-[var(--text-muted)]"
+              className="h-7 min-w-0 flex-1 rounded-[var(--ol-radius)] border border-[var(--ol-line)] bg-[var(--ol-card)] px-2 text-[12px] text-[var(--ol-ink)] outline-none focus:border-[var(--ol-jade)] placeholder:text-[var(--ol-muted)]"
             />
             <Button
               size="sm"
               variant={confirmingReplace ? "danger" : "secondary"}
               disabled={!snap.query || !snap.workspaceRoot || snap.replacing || snap.mode !== "plain"}
               onClick={() => void handleReplaceSubmit()}
+              className="shrink-0 whitespace-nowrap"
               title={
                 snap.mode !== "plain"
                   ? "批量替换仅支持纯文本模式"
@@ -274,14 +286,14 @@ function SearchPanelContent({
 
         {/* Glob 过滤 */}
         {showFilters && (
-          <div className="flex flex-col gap-1 pl-7">
+          <div className="flex min-w-0 flex-col gap-1 pl-7">
             <input
               type="text"
               aria-label="包含文件 glob"
               placeholder="包含文件（如 *.ts, src/**）"
               value={snap.includeGlob}
               onChange={(e) => store.setIncludeGlob(e.target.value)}
-              className="h-6 rounded-[var(--ol-radius)] border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2 font-mono text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)] placeholder:text-[var(--text-muted)]"
+              className="h-6 w-full min-w-0 rounded-[var(--ol-radius)] border border-[var(--ol-line)] bg-[var(--ol-card)] px-2 font-mono text-[11px] text-[var(--ol-ink)] outline-none focus:border-[var(--ol-jade)] placeholder:text-[var(--ol-muted)]"
             />
             <input
               type="text"
@@ -289,7 +301,7 @@ function SearchPanelContent({
               placeholder="排除文件（如 *.test.*, dist/**）"
               value={snap.excludeGlob}
               onChange={(e) => store.setExcludeGlob(e.target.value)}
-              className="h-6 rounded-[var(--ol-radius)] border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2 font-mono text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)] placeholder:text-[var(--text-muted)]"
+              className="h-6 w-full min-w-0 rounded-[var(--ol-radius)] border border-[var(--ol-line)] bg-[var(--ol-card)] px-2 font-mono text-[11px] text-[var(--ol-ink)] outline-none focus:border-[var(--ol-jade)] placeholder:text-[var(--ol-muted)]"
             />
           </div>
         )}

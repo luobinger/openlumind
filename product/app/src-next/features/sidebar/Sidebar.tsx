@@ -1,9 +1,10 @@
-import { useMemo, useState, type KeyboardEvent } from "react";
+import { useCallback, useMemo, useState, type KeyboardEvent, type MouseEvent } from "react";
 import type { AppEventMap, TypedEventBus } from "../../core/events";
 import type { StorageLike } from "../../core/storage";
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
 import { SolarIcon } from "../../shared/icons";
 import { Button, cn } from "../../shared/ui";
+import { ContextMenu, type ContextMenuEntry } from "../../shared/ui/ContextMenu";
 import {
   groupSessionsByTime,
   readCollapsedTimeBuckets,
@@ -49,6 +50,43 @@ export interface SidebarProps {
   className?: string;
 }
 
+type SessionContextMenuState = {
+  readonly x: number;
+  readonly y: number;
+  readonly item: SidebarSessionItem;
+};
+
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  try {
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // 剪贴板 API 不可用时继续尝试 execCommand 兜底
+  }
+
+  if (typeof document === "undefined") {
+    return false;
+  }
+
+  try {
+    const textarea = document.createElement("textarea");
+    textarea.value = text;
+    textarea.setAttribute("readonly", "true");
+    textarea.style.position = "fixed";
+    textarea.style.opacity = "0";
+    textarea.style.pointerEvents = "none";
+    document.body.appendChild(textarea);
+    textarea.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(textarea);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 function SidebarContent({
   sessions,
   activeSessionId = null,
@@ -75,6 +113,20 @@ function SidebarContent({
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [contextMenu, setContextMenu] = useState<SessionContextMenuState | null>(null);
+
+  const closeContextMenu = useCallback(() => {
+    setContextMenu(null);
+  }, []);
+
+  const handleSessionContextMenu = useCallback(
+    (event: MouseEvent<HTMLLIElement>, item: SidebarSessionItem) => {
+      event.preventDefault();
+      event.stopPropagation();
+      setContextMenu({ x: event.clientX, y: event.clientY, item });
+    },
+    [],
+  );
 
   const filteredSessions = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -143,6 +195,60 @@ function SidebarContent({
     setConfirmDeleteId(null);
     void onDeleteSession?.(sessionId);
   };
+
+  const contextMenuItems = useMemo<readonly ContextMenuEntry[]>(() => {
+    if (!contextMenu) {
+      return [];
+    }
+    const target = contextMenu.item;
+    const entries: ContextMenuEntry[] = [
+      {
+        id: "open-session",
+        label: "打开对话",
+        icon: <SolarIcon name="chat" size={13} />,
+        onSelect: () => handleSelect(target.id),
+      },
+      { type: "separator", id: "sep-session-edit" },
+      {
+        id: "rename-session",
+        label: "重命名",
+        icon: <SolarIcon name="rename" size={13} />,
+        disabled: !onRenameSession,
+        onSelect: () => startRename(target),
+      },
+    ];
+
+    if (onForkSession) {
+      entries.push({
+        id: "fork-session",
+        label: "分叉",
+        icon: <SolarIcon name="copy" size={13} />,
+        onSelect: () => void onForkSession(target.id),
+      });
+    }
+
+    entries.push({
+      id: "copy-session-id",
+      label: "复制会话 ID",
+      icon: <SolarIcon name="copy" size={13} />,
+      onSelect: () => void copyTextToClipboard(target.id),
+    });
+
+    if (onDeleteSession) {
+      entries.push(
+        { type: "separator", id: "sep-session-danger" },
+        {
+          id: "delete-session",
+          label: "删除",
+          icon: <SolarIcon name="trash" size={13} />,
+          danger: true,
+          onSelect: () => setConfirmDeleteId(target.id),
+        },
+      );
+    }
+
+    return entries;
+  }, [contextMenu, onDeleteSession, onForkSession, onRenameSession]);
 
   const hasRowActions = Boolean(onRenameSession || onForkSession || onDeleteSession);
   const avatarInitial = (accountLabel.trim()[0] ?? "O").toUpperCase();
@@ -255,6 +361,7 @@ function SidebarContent({
                         return (
                           <li
                             key={item.id}
+                            onContextMenu={(event) => handleSessionContextMenu(event, item)}
                             className={cn(
                               "group/sess relative flex items-center rounded-[8px] transition-colors",
                               isSelected
@@ -391,6 +498,15 @@ function SidebarContent({
           <SolarIcon name="gear" size={15} />
         </Button>
       </div>
+
+      <ContextMenu
+        open={contextMenu !== null}
+        x={contextMenu?.x ?? 0}
+        y={contextMenu?.y ?? 0}
+        items={contextMenuItems}
+        onClose={closeContextMenu}
+        ariaLabel="会话操作菜单"
+      />
     </aside>
   );
 }

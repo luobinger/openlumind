@@ -5,12 +5,13 @@
  * - 全部颜色消费 `--ol-*` 语义 CSS 变量（零硬编码十六进制色值）。
  */
 
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type MouseEvent } from "react";
 import {
   AlertCircle,
   Check,
   ChevronDown,
   ChevronRight,
+  Copy,
   File as FileIcon,
   FilePlus,
   Folder,
@@ -23,6 +24,7 @@ import {
 } from "lucide-react";
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
 import { Button, cn } from "../../shared/ui";
+import { ContextMenu, type ContextMenuEntry } from "../../shared/ui/ContextMenu";
 import type { FileTreeNode } from "./types";
 import { createWorkspaceStore, type WorkspaceStore } from "./workspaceStore";
 
@@ -36,6 +38,41 @@ type PendingCreateState = {
   readonly kind: "file" | "dir";
   readonly parentDir: string;
 };
+
+type TreeContextMenuState =
+  | { readonly kind: "node"; readonly x: number; readonly y: number; readonly node: FileTreeNode }
+  | { readonly kind: "blank"; readonly x: number; readonly y: number };
+
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  try {
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // 剪贴板 API 不可用时继续尝试 execCommand 兜底
+  }
+
+  if (typeof document === "undefined") {
+    return false;
+  }
+
+  try {
+    const textarea = document.createElement("textarea");
+    textarea.value = text;
+    textarea.setAttribute("readonly", "true");
+    textarea.style.position = "fixed";
+    textarea.style.opacity = "0";
+    textarea.style.pointerEvents = "none";
+    document.body.appendChild(textarea);
+    textarea.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(textarea);
+    return ok;
+  } catch {
+    return false;
+  }
+}
 
 function FileTreeRow({
   node,
@@ -53,6 +90,7 @@ function FileTreeRow({
   onRequestDelete,
   onConfirmDelete,
   onCancelDelete,
+  onNodeContextMenu,
 }: {
   node: FileTreeNode;
   selectedPath: string | null;
@@ -69,6 +107,7 @@ function FileTreeRow({
   onRequestDelete: (targetPath: string) => void;
   onConfirmDelete: (targetPath: string) => void;
   onCancelDelete: () => void;
+  onNodeContextMenu: (event: MouseEvent<HTMLDivElement>, node: FileTreeNode) => void;
 }) {
   const isSelected = selectedPath === node.path;
   const isRenaming = renamingPath === node.path;
@@ -80,6 +119,7 @@ function FileTreeRow({
       <div
         data-ol-tree-node={node.path}
         style={{ paddingLeft: `${paddingLeft}px` }}
+        onContextMenu={(event) => onNodeContextMenu(event, node)}
         className={cn(
           "group flex min-h-[26px] items-center justify-between gap-1 rounded-[6px] pr-1.5 text-[12px] transition-colors",
           isSelected
@@ -267,6 +307,7 @@ function FileTreeRow({
               onRequestDelete={onRequestDelete}
               onConfirmDelete={onConfirmDelete}
               onCancelDelete={onCancelDelete}
+              onNodeContextMenu={onNodeContextMenu}
             />
           ))}
         </ul>
@@ -292,6 +333,32 @@ function FileTreePanelInner({ store: injectedStore, onOpenFile, className }: Fil
   const [renamingPath, setRenamingPath] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
   const [confirmDeletePath, setConfirmDeletePath] = useState<string | null>(null);
+  const [contextMenu, setContextMenu] = useState<TreeContextMenuState | null>(null);
+
+  const closeContextMenu = useCallback(() => {
+    setContextMenu(null);
+  }, []);
+
+  const handleNodeContextMenu = useCallback(
+    (event: MouseEvent<HTMLDivElement>, node: FileTreeNode) => {
+      event.preventDefault();
+      event.stopPropagation();
+      store.selectPath(node.path);
+      setContextMenu({ kind: "node", x: event.clientX, y: event.clientY, node });
+    },
+    [store],
+  );
+
+  const handleBlankContextMenu = useCallback(
+    (event: MouseEvent<HTMLDivElement>) => {
+      if (!state.rootPath) {
+        return;
+      }
+      event.preventDefault();
+      setContextMenu({ kind: "blank", x: event.clientX, y: event.clientY });
+    },
+    [state.rootPath],
+  );
 
   const handleOpenFolder = () => {
     void store.pickAndOpenWorkspace().catch(() => {});
@@ -355,6 +422,118 @@ function FileTreePanelInner({ store: injectedStore, onOpenFile, className }: Fil
       // 错误已写入 store.state.error
     }
   };
+
+  const contextMenuItems = useMemo<readonly ContextMenuEntry[]>(() => {
+    if (!contextMenu) {
+      return [];
+    }
+
+    if (contextMenu.kind === "blank") {
+      if (!state.rootPath) {
+        return [];
+      }
+      const rootPath = state.rootPath;
+      return [
+        {
+          id: "new-file",
+          label: "新建文件",
+          icon: <FilePlus size={13} />,
+          onSelect: () => handleStartCreate("file", rootPath),
+        },
+        {
+          id: "new-dir",
+          label: "新建文件夹",
+          icon: <FolderPlus size={13} />,
+          onSelect: () => handleStartCreate("dir", rootPath),
+        },
+        { type: "separator", id: "sep-blank-refresh" },
+        {
+          id: "refresh-dir",
+          label: "刷新目录",
+          icon: <RefreshCw size={13} />,
+          onSelect: () => void store.refreshDir(rootPath).catch(() => {}),
+        },
+      ];
+    }
+
+    const target = contextMenu.node;
+    if (target.isDir) {
+      return [
+        {
+          id: "new-file",
+          label: "新建文件",
+          icon: <FilePlus size={13} />,
+          onSelect: () => handleStartCreate("file", target.path),
+        },
+        {
+          id: "new-dir",
+          label: "新建文件夹",
+          icon: <FolderPlus size={13} />,
+          onSelect: () => handleStartCreate("dir", target.path),
+        },
+        { type: "separator", id: "sep-dir-edit" },
+        {
+          id: "rename",
+          label: "重命名",
+          icon: <Pencil size={13} />,
+          onSelect: () => handleStartRename(target),
+        },
+        {
+          id: "copy-path",
+          label: "复制路径",
+          icon: <Copy size={13} />,
+          onSelect: () => void copyTextToClipboard(target.path),
+        },
+        {
+          id: "refresh-dir",
+          label: "刷新目录",
+          icon: <RefreshCw size={13} />,
+          onSelect: () => void store.refreshDir(target.path).catch(() => {}),
+        },
+        { type: "separator", id: "sep-dir-danger" },
+        {
+          id: "delete",
+          label: "删除",
+          icon: <Trash2 size={13} />,
+          danger: true,
+          onSelect: () => setConfirmDeletePath(target.path),
+        },
+      ];
+    }
+
+    return [
+      {
+        id: "open",
+        label: "打开",
+        icon: <FileIcon size={13} />,
+        onSelect: () => {
+          store.selectPath(target.path);
+          onOpenFile?.(target.path);
+        },
+      },
+      { type: "separator", id: "sep-file-edit" },
+      {
+        id: "rename",
+        label: "重命名",
+        icon: <Pencil size={13} />,
+        onSelect: () => handleStartRename(target),
+      },
+      {
+        id: "copy-path",
+        label: "复制路径",
+        icon: <Copy size={13} />,
+        onSelect: () => void copyTextToClipboard(target.path),
+      },
+      { type: "separator", id: "sep-file-danger" },
+      {
+        id: "delete",
+        label: "删除",
+        icon: <Trash2 size={13} />,
+        danger: true,
+        onSelect: () => setConfirmDeletePath(target.path),
+      },
+    ];
+  }, [contextMenu, onOpenFile, state.rootPath, store]);
 
   return (
     <div
@@ -535,7 +714,10 @@ function FileTreePanelInner({ store: injectedStore, onOpenFile, className }: Fil
           ) : null}
         </div>
       ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto px-1.5 py-1.5">
+        <div
+          onContextMenu={handleBlankContextMenu}
+          className="min-h-0 flex-1 overflow-y-auto px-1.5 py-1.5"
+        >
           {state.tree.length === 0 ? (
             <div className="px-2 py-4 text-center text-[11.5px] text-[var(--ol-muted)]">
               目录为空
@@ -563,12 +745,22 @@ function FileTreePanelInner({ store: injectedStore, onOpenFile, className }: Fil
                   onRequestDelete={(targetPath) => setConfirmDeletePath(targetPath)}
                   onConfirmDelete={(targetPath) => void handleConfirmDelete(targetPath)}
                   onCancelDelete={() => setConfirmDeletePath(null)}
+                  onNodeContextMenu={handleNodeContextMenu}
                 />
               ))}
             </ul>
           )}
         </div>
       )}
+
+      <ContextMenu
+        open={contextMenu !== null}
+        x={contextMenu?.x ?? 0}
+        y={contextMenu?.y ?? 0}
+        items={contextMenuItems}
+        onClose={closeContextMenu}
+        ariaLabel="文件树操作菜单"
+      />
     </div>
   );
 }

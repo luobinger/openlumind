@@ -54,7 +54,7 @@ say "building OpenLumind Next.app ($BUILD_MODE, target=$TARGET_DIR)"
   cd "$APP_DIR"
   unset CARGO_BUILD_TARGET
   CI=true CARGO_TARGET_DIR="$TARGET_DIR" APPLE_SIGNING_IDENTITY="$USE_IDENTITY" \
-    npx tauri build --config src-tauri/tauri.next.conf.json "${EXTRA_TAURI_ARGS[@]}" --bundles app -- --locked
+    npx tauri build --config src-tauri/tauri.next.conf.json ${EXTRA_TAURI_ARGS[@]+"${EXTRA_TAURI_ARGS[@]}"} --bundles app -- --locked
 )
 
 [ -d "$BUNDLE" ] || { say "expected bundle missing: $BUNDLE"; exit 3; }
