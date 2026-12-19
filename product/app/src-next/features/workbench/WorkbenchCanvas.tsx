@@ -1,7 +1,8 @@
-import { useState, type ReactNode, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type ReactNode, type PointerEvent as ReactPointerEvent } from "react";
 import type { AppModeId } from "../../core/registry/contributions";
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
 import { SolarIcon } from "../../shared/icons/solarIcons";
+import { ArrowLeft, X } from "lucide-react";
 import { Button, cn } from "../../shared/ui";
 import { WorkbenchIcon } from "../../shared/icons/WorkbenchIcon";
 
@@ -110,22 +111,6 @@ export function formatStatusLanguage(lang: string): string {
   return LANGUAGE_LABELS[key] ?? `${key[0]!.toUpperCase()}${key.slice(1)}`;
 }
 
-function BrandMark() {
-  return (
-    <svg
-      className="wb-brand-mark"
-      viewBox="180 144 654 704"
-      aria-hidden="true"
-    >
-      <path
-        fillRule="evenodd"
-        fill="currentColor"
-        d="M240.0 510a202.0 202.0 0 1 0 404.0 0a202.0 202.0 0 1 0 -404.0 0ZM328.0 510a114.0 114.0 0 1 1 228.0 0a114.0 114.0 0 1 1 -228.0 0ZM696 243.0a39.0 39.0 0 0 1 78 0v506a39.0 39.0 0 0 1 -78 0Z"
-      />
-    </svg>
-  );
-}
-
 function Welcome({
   onQuickAction,
   workspaceName,
@@ -140,66 +125,65 @@ function Welcome({
 
   return (
     <section className="welcome wb-welcome" data-ol-welcome-state={hasWorkspace ? "workspace" : "empty"}>
-      <h1>
-        <BrandMark />
-        <span>{hasWorkspace ? workspaceName : "OpenLumind"}</span>
-      </h1>
-      <p>
-        {hasWorkspace
-          ? "工作区已打开。请从左侧选择文件，或新建文件。"
-          : "一款内置 AI 助手的编辑器。打开文件夹、选择文件，在右侧向 AI 助手提问。"}
-      </p>
-      {hasWorkspace ? (
+      <div className="wb-welcome-scroll">
+        <h1 className="wb-brand-mark">
+          <span>{hasWorkspace ? workspaceName : "OpenLumind"}</span>
+        </h1>
+        <p>
+          {hasWorkspace
+            ? "工作区已打开。请从左侧选择文件，或新建文件。"
+            : "一款内置 AI 助手的编辑器。打开文件夹、选择文件，在右侧向 AI 助手提问。"}
+        </p>
         <div className="wb-welcome-actions">
-          <button
-            type="button"
-            className="wb-primary"
-            onClick={() => (onCreateFileInRoot ? onCreateFileInRoot() : onQuickAction?.("file.newFile"))}
-          >
-            <SolarIcon name="new-file" size={16} />新建文件
-          </button>
-          <button
-            type="button"
-            className="wb-secondary"
-            onClick={() => onQuickAction?.("file.openFolder")}
-          >
-            <SolarIcon name="folder" size={16} />打开项目
-          </button>
+          {hasWorkspace ? (
+            <>
+              <button
+                type="button"
+                className="wb-primary"
+                onClick={() => (onCreateFileInRoot ? onCreateFileInRoot() : onQuickAction?.("file.newFile"))}
+              >
+                <SolarIcon name="new-file" size={16} />新建文件
+              </button>
+              <button
+                type="button"
+                className="wb-secondary"
+                onClick={() => onQuickAction?.("file.openFolder")}
+              >
+                <SolarIcon name="folder" size={16} />打开项目
+              </button>
+            </>
+          ) : (
+            <button type="button" className="wb-primary" onClick={() => onQuickAction?.("file.openFolder")}>
+              <SolarIcon name="folder" size={16} />打开文件夹…
+            </button>
+          )}
         </div>
-      ) : (
-        <button
-          type="button"
-          className="wb-primary"
-          onClick={() => onQuickAction?.("file.openFolder")}
-        >
-          <SolarIcon name="folder" size={16} />打开文件夹…
-        </button>
-      )}
-      {visibleRecents.length > 0 && (
-        <div className="wb-recent" data-ol-recent-workspaces="true">
-          <h3>最近项目</h3>
-          <ul>
-            {visibleRecents.map((item) => (
-              <li key={item.path}>
-                <button
-                  type="button"
-                  title={item.path}
-                  onClick={() => onOpenRecentWorkspace?.(item.path)}
-                >
-                  <span className="wb-recent-name">{item.name}</span>
-                  <span className="wb-recent-path">{item.path}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      <div className="wb-tips">
-        {([["⌘O", "打开文件夹…", "file.openFolder"], ["⇧⌘P", "命令面板…", "view.commands"], ["↩", "询问助手", "view.focusChat"]] as const).map(([keys, label, action]) =>
-          <button key={action} type="button" onClick={() => onQuickAction?.(action)}>
-            {[...keys].map(key => <kbd key={key}>{key}</kbd>)}<span>{label}</span>
-          </button>
+        {visibleRecents.length > 0 && (
+          <div className="wb-recent" data-ol-recent-workspaces="true">
+            <h3>最近项目</h3>
+            <ul>
+              {visibleRecents.map((item) => (
+                <li key={item.path}>
+                  <button
+                    type="button"
+                    title={item.path}
+                    onClick={() => onOpenRecentWorkspace?.(item.path)}
+                  >
+                    <span className="wb-recent-name">{item.name}</span>
+                    <span className="wb-recent-path">{item.path}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
+        <div className="wb-tips">
+          {([["⌘O", "打开文件夹…", "file.openFolder"], ["⇧⌘P", "命令面板…", "view.commands"], ["↩", "询问助手", "view.focusChat"]] as const).map(([keys, label, action]) =>
+            <button key={action} type="button" onClick={() => onQuickAction?.(action)}>
+              {[...keys].map(key => <kbd key={key}>{key}</kbd>)}<span>{label}</span>
+            </button>
+          )}
+        </div>
       </div>
     </section>
   );
@@ -213,7 +197,7 @@ function Sash({ side, width, resize, collapse }: {
   const max = side === "left" ? 460 : 800;
   const sign = side === "left" ? 1 : -1;
   const change = (value: number) => resize(Math.max(min, Math.min(max, value)));
-  const start = (event: PointerEvent<HTMLDivElement>) => {
+  const start = (event: ReactPointerEvent<HTMLDivElement>) => {
     const target = event.currentTarget;
     const initial = target.parentElement!.getBoundingClientRect().width;
     const x = event.clientX;
@@ -240,13 +224,42 @@ export function WorkbenchCanvas(props: WorkbenchCanvasProps) {
   } = props;
   const [leftWidth, setLeftWidth] = useState(250);
   const [chatWidth, setChatWidth] = useState(440);
+  const [showViews, setShowViews] = useState(false);
   const [showProblems, setShowProblems] = useState(false);
+  const problemsRef = useRef<HTMLDivElement>(null);
+  const problemsButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!showProblems) return;
+    const dismiss = (event: PointerEvent) => {
+      if (event.target instanceof Node && !problemsRef.current?.contains(event.target) &&
+          !problemsButton.current?.contains(event.target)) setShowProblems(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setShowProblems(false);
+        problemsButton.current?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [showProblems]);
   const ide = activeMode === "ide";
   const desktop = activeMode === "desktop";
   const solo = !ide || centerTab === "chat";
   const assistant = solo || centerTab === "split";
   const special = centerTab === "workflow" || centerTab === "rea";
-  const setCenterTab = (next: IdeCenterTab) => onCenterTabChange?.(next);
+  const previousView = useRef<IdeCenterTab>("split");
+  useEffect(() => {
+    if (!special) previousView.current = centerTab;
+  }, [centerTab, special]);
+  const setCenterTab = (next: IdeCenterTab) => {
+    setShowViews(false);
+    onCenterTabChange?.(next);
+  };
   const setRightTab = (next: IdeRightTab) => onRightTabChange?.(next);
   const toggleTerminalOpen = () => onTerminalOpenChange?.(!terminalOpen);
   const renderRightBody = () => <div className="flex min-h-0 flex-1 flex-col overflow-auto">
@@ -275,65 +288,77 @@ export function WorkbenchCanvas(props: WorkbenchCanvasProps) {
         {ide && sidebarOpen && <ErrorBoundary scope="workbench-aux">
           <aside aria-label="工作区文件树" data-ol-ide-left-rail="true" style={{ width: leftWidth }}
             className="panel explorer wb-explorer w-[250px]">
-            <div className="wb-tabs" role="tablist" aria-label="左侧栏切换">
-              <button role="tab" aria-selected={leftTab === "files"} onClick={() => onLeftTabChange?.("files")}>
-                <SolarIcon name="files" size={14} />文件
-              </button>
-              {leftTab === "search" && <button role="tab" aria-selected>搜索</button>}
-              <button role="tab" aria-selected={leftTab === "git"} onClick={() => onLeftTabChange?.("git")}>
-                <WorkbenchIcon name="git" size={14} />Git
-              </button>
-              {leftTab === "debug" && <button role="tab" aria-selected>调试</button>}
+            <div className="wb-panel-head">
+              <div className="wb-tabs" role="tablist" aria-label="左侧栏切换">
+                <button role="tab" aria-selected={leftTab === "files"} onClick={() => onLeftTabChange?.("files")}>
+                  <SolarIcon name="files" size={14} />文件
+                </button>
+                <button role="tab" aria-selected={leftTab === "git"} onClick={() => onLeftTabChange?.("git")}>
+                  <WorkbenchIcon name="git" size={14} />Git
+                </button>
+                {(leftTab === "search" || leftTab === "debug") && (
+                  <button role="tab" aria-selected aria-label={leftTab === "search" ? "搜索" : "调试"}
+                    title="返回文件" onClick={() => onLeftTabChange?.("files")}>
+                    {leftTab === "search" ? "搜索" : "调试"} <X size={12} />
+                  </button>
+                )}
+              </div>
+              <button type="button" className="wb-panel-dismiss" aria-label="收起工作区面板"
+                onClick={props.onToggleSidebar}><X size={15} /></button>
             </div>
             {leftTab === "files" ? fileTreeSlot : leftTab === "search" ? searchSlot : leftTab === "debug" ? debugSlot :
-              <div className="min-h-0 flex-1 overflow-auto p-2">{gitSlot}</div>}
+              gitSlot}
             <Sash side="left" width={leftWidth} resize={setLeftWidth} collapse={props.onToggleSidebar} />
           </aside>
         </ErrorBoundary>}
 
         {ide && !solo && <div className="editorwrap wb-center">
-          {(hasDocument || special) && (
-        <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-[var(--ol-line)] bg-[var(--ol-rail)]/50 px-3">
-          <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto" role="tablist" aria-label="IDE 视图切换">
-            {IDE_CENTER_TABS.map((tab) => {
-              const active = centerTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setCenterTab(tab.id)}
-                  className={cn(
-                    "shrink-0 cursor-pointer rounded-[6px] px-2.5 py-1 text-[12px] font-medium whitespace-nowrap transition-colors",
-                    active
-                      ? "bg-[var(--ol-card)] text-[var(--ol-ink)] shadow-[var(--ol-highlight)]"
-                      : "text-[var(--ol-muted)] hover:bg-[var(--ol-hover)] hover:text-[var(--ol-ink)]",
-                  )}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
-          </div>
+          {(special || (hasDocument && showViews)) && (
+            <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-[var(--ol-line)] bg-[var(--ol-rail)]/50 px-3">
+              {special && <button type="button" className="wb-tool-back" aria-label="返回编辑器" title="返回编辑器"
+                onClick={() => setCenterTab(previousView.current === "editor" ? "editor" : "split")}>
+                <ArrowLeft size={16} />
+              </button>}
+              <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto" role="tablist" aria-label="IDE 视图切换">
+                {IDE_CENTER_TABS.map((tab) => {
+                  const active = centerTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setCenterTab(tab.id)}
+                      className={cn(
+                        "shrink-0 cursor-pointer rounded-[6px] px-2.5 py-1 text-[12px] font-medium whitespace-nowrap transition-colors",
+                        active
+                          ? "bg-[var(--ol-card)] text-[var(--ol-ink)] shadow-[var(--ol-highlight)]"
+                          : "text-[var(--ol-muted)] hover:bg-[var(--ol-hover)] hover:text-[var(--ol-ink)]",
+                      )}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
 
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-expanded={terminalOpen}
-            onClick={toggleTerminalOpen}
-            className={cn(
-              "h-7 shrink-0 gap-1.5 px-2 text-[11.5px] whitespace-nowrap",
-              terminalOpen ? "bg-[var(--ol-hover)] text-[var(--ol-ink)]" : "text-[var(--ol-muted)]",
-            )}
-          >
-            <SolarIcon name="terminal" size={14} />
-            <span>{terminalOpen ? "收起终端" : "展开终端"}</span>
-          </Button>
-        </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-expanded={terminalOpen}
+                onClick={toggleTerminalOpen}
+                className={cn(
+                  "h-7 shrink-0 gap-1.5 px-2 text-[11.5px] whitespace-nowrap",
+                  terminalOpen ? "bg-[var(--ol-hover)] text-[var(--ol-ink)]" : "text-[var(--ol-muted)]",
+                )}
+              >
+                <SolarIcon name="terminal" size={14} />
+                <span>{terminalOpen ? "收起终端" : "展开终端"}</span>
+              </Button>
+            </div>
           )}
           <ErrorBoundary scope="workbench-main">
-            {special ? <div className="min-h-0 flex-1 overflow-auto p-3">{centerTab === "workflow" ? workflowSlot : reaSlot}</div>
+            {special ? <div className="wb-tool-body min-h-0 flex-1 overflow-auto">{centerTab === "workflow" ? workflowSlot : reaSlot}</div>
               : hasDocument ? editorSlot : <Welcome {...props} />}
           </ErrorBoundary>
           {terminalOpen && <section aria-label="集成终端区" className="flex h-56 max-h-[60%] shrink-0 flex-col">
@@ -355,13 +380,14 @@ export function WorkbenchCanvas(props: WorkbenchCanvasProps) {
             className="wb-preview flex w-80 xl:w-96 min-w-0 shrink-0 flex-col overflow-hidden border-l border-[var(--ol-line)] bg-[var(--ol-rail)]/65"
           >
             <div className="desk-pane-head flex h-9 shrink-0 items-center justify-between gap-2 border-b border-[var(--ol-line)] px-2.5 text-[12px] font-medium text-[var(--ol-ink)]">
-              <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+              <div role="tablist" aria-label="右侧工具" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
                 {IDE_RIGHT_TABS.map((tab) => {
                   const active = rightTab === tab.id;
                   return (
                     <button
                       key={tab.id}
                       type="button"
+                      role="tab" aria-selected={active}
                       onClick={() => setRightTab(tab.id)}
                       className={cn(
                         "shrink-0 cursor-pointer rounded-[6px] px-2 py-1 text-[11.5px] font-medium whitespace-nowrap transition-colors",
@@ -391,22 +417,29 @@ export function WorkbenchCanvas(props: WorkbenchCanvasProps) {
       </div>
       {ide && <footer data-ol-statusbar="true" className="statusbar wb-status h-[26px]">
         <button type="button" onClick={() => onQuickAction?.("view.commands")} title="命令面板…"><SolarIcon name="command" size={13} />命令</button>
-        <button type="button" aria-expanded={showProblems} aria-label="问题" onClick={() => setShowProblems(!showProblems)}>
-          <WorkbenchIcon name="error" size={13} />{error}<WorkbenchIcon name="warning" size={13} />{warning}
+        <button type="button" ref={problemsButton} data-has-errors={error > 0} aria-expanded={showProblems} aria-label="问题" onClick={() => setShowProblems(!showProblems)}>
+          <span><WorkbenchIcon name="error" size={13} />{error}</span>
+          <span><WorkbenchIcon name="warning" size={13} />{warning}</span>
         </button>
         {props.workspaceName && (
           <button type="button" className="wb-status-branch" onClick={() => onQuickAction?.("tools.openGit")} title="查看 Git">
             <WorkbenchIcon name="git" size={12} />{gitBranch || "无仓库"}
           </button>
         )}
-        {showProblems && <div className="wb-popup absolute bottom-full left-12 p-3" role="status">
+        {showProblems && <div ref={problemsRef} className="wb-popup wb-problems" role="status">
           {hasDocument ? `当前文件 · 错误 ${error}，警告 ${warning}` : "未打开文件"}
         </div>}
-        {props.editorStatus && (
+        {hasDocument && !special && !solo && (
+          <button type="button" aria-expanded={showViews} onClick={() => setShowViews(!showViews)}>
+            视图
+          </button>
+        )}
+        {props.editorStatus && !special && !solo && (
           <div className="wb-status-right" data-ol-editor-status="true">
             <span>{`Ln ${props.editorStatus.line}, Col ${props.editorStatus.col}`}</span>
             <span>{formatStatusLanguage(props.editorStatus.language)}</span>
             <span>{props.editorStatus.eol}</span>
+            <span>UTF-8</span>
           </div>
         )}
       </footer>}

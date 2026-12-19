@@ -5,8 +5,8 @@
  * - 全部颜色消费 `tokens.css` 语义 CSS 变量（零硬编码十六进制色值）。
  */
 
-import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import { AlertCircle, File as FileIcon, RefreshCw, Search } from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useSyncExternalStore } from "react";
+import { AlertCircle, File as FileIcon, RefreshCw } from "lucide-react";
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
 import {
   Badge,
@@ -61,6 +61,7 @@ function QuickOpenDialogContent({
     [externalStore],
   );
   const store = externalStore ?? ownedStore!;
+  const listId = useId();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const listRef = useRef<HTMLUListElement | null>(null);
 
@@ -100,7 +101,7 @@ function QuickOpenDialogContent({
       `[data-quick-open-index="${snap.quickOpenSelectedIndex}"]`,
     );
     activeEl?.scrollIntoView({ block: "nearest" });
-  }, [isOpen, snap.quickOpenSelectedIndex]);
+  }, [isOpen, snap.quickOpenSelectedIndex, snap.quickOpenQuery]);
 
   const handleOpenChange = (nextOpen: boolean) => {
     store.setQuickOpenOpen(nextOpen);
@@ -121,7 +122,7 @@ function QuickOpenDialogContent({
     <Dialog open={isOpen} onOpenChange={handleOpenChange}>
       <DialogContent
         data-testid="quick-open-dialog"
-        className="top-[22%] w-[min(600px,92vw)] translate-y-0 overflow-hidden p-0"
+        className="flex translate-y-0 flex-col overflow-hidden p-0"
       >
         <DialogTitle className="sr-only">快速打开文件</DialogTitle>
         <DialogDescription className="sr-only">
@@ -129,16 +130,21 @@ function QuickOpenDialogContent({
         </DialogDescription>
 
         {/* 搜索输入框 */}
-        <div className="flex items-center gap-2 border-b border-[var(--border-subtle)] px-3.5 py-2.5">
-          <Search size={15} className="shrink-0 text-[var(--text-muted)]" />
+        <div className="flex h-[42px] shrink-0 items-center gap-2 border-b border-[var(--ol-line)] px-3.5">
           <input
             ref={inputRef}
             type="text"
             aria-label="快速打开文件搜索框"
-            placeholder="输入文件名或路径片段快速跳转..."
+            role="combobox"
+            aria-expanded={snap.quickOpenResults.length > 0}
+            aria-autocomplete="list"
+            aria-controls={snap.quickOpenResults.length ? listId : undefined}
+            aria-activedescendant={snap.quickOpenResults.length ? listId + "-" + snap.quickOpenSelectedIndex : undefined}
+            placeholder="输入文件名以打开…"
             value={snap.quickOpenQuery}
             onChange={(e) => store.setQuickOpenQuery(e.target.value)}
             onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return;
               if (e.key === "ArrowDown") {
                 e.preventDefault();
                 store.moveQuickOpenSelection(1);
@@ -153,7 +159,7 @@ function QuickOpenDialogContent({
                 handleOpenChange(false);
               }
             }}
-            className="h-7 min-w-0 flex-1 bg-transparent text-[13.5px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
+            className="h-7 min-w-0 flex-1 bg-transparent text-[14px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
           />
           {snap.workspaceRoot && (
             <button
@@ -170,7 +176,7 @@ function QuickOpenDialogContent({
         </div>
 
         {/* 候选文件列表 */}
-        <div className="max-h-[min(360px,55vh)] overflow-y-auto p-1.5">
+        <div className="min-h-0 overflow-y-auto overscroll-contain p-1">
           {snap.fileIndexError && (
             <div
               role="alert"
@@ -203,22 +209,23 @@ function QuickOpenDialogContent({
             )}
 
           {snap.quickOpenResults.length > 0 && (
-            <ul ref={listRef} role="listbox" aria-label="匹配文件列表" className="m-0 flex list-none flex-col gap-0.5 p-0">
+            <ul id={listId} ref={listRef} role="listbox" aria-label="匹配文件列表" className="m-0 list-none p-0">
               {snap.quickOpenResults.map((entry, idx) => {
                 const selected = idx === snap.quickOpenSelectedIndex;
                 return (
-                  <li key={entry.item.path} role="option" aria-selected={selected}>
+                  <li key={entry.item.path} id={listId + "-" + idx} role="option" aria-selected={selected}>
                     <button
                       type="button"
+                      tabIndex={-1}
                       data-quick-open-index={idx}
-                      onMouseEnter={() => {
+                      onMouseMove={() => {
                         if (idx !== snap.quickOpenSelectedIndex) {
                           store.moveQuickOpenSelection(idx - snap.quickOpenSelectedIndex);
                         }
                       }}
                       onClick={() => confirmSelection(idx)}
                       className={cn(
-                        "flex w-full cursor-pointer items-center gap-2 rounded-[var(--ol-radius)] px-2.5 py-1.5 text-left text-[12.5px] transition-colors",
+                        "flex h-7 w-full cursor-pointer items-center gap-2 rounded-[6px] px-2.5 py-1 text-left text-[13px] transition-colors",
                         selected
                           ? "bg-[var(--surface-selected)] text-[var(--text-primary)]"
                           : "text-[var(--text-secondary)] hover:bg-[var(--surface-soft)]",
@@ -229,7 +236,7 @@ function QuickOpenDialogContent({
                         {renderMatchedText(entry.item.name, entry.nameMatchedIndices)}
                       </span>
                       {entry.item.dir && (
-                        <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-[var(--text-muted)]">
+                        <span className="ml-auto min-w-0 max-w-[48%] truncate text-right text-[13px] text-[var(--text-muted)]">
                           {entry.relMatchedIndices.length > 0
                             ? renderMatchedText(entry.item.rel, entry.relMatchedIndices)
                             : entry.item.dir}
@@ -243,18 +250,11 @@ function QuickOpenDialogContent({
           )}
         </div>
 
-        {/* 底部状态提示 */}
-        <div className="flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[var(--surface-soft)] px-3 py-1.5 text-[11px] text-[var(--text-muted)]">
-          <div className="flex items-center gap-2">
-            <span>↑↓ 选择</span>
-            <span>Enter 打开</span>
-            <span>Esc 关闭</span>
+        {snap.fileIndexTruncated && (
+          <div role="status" className="shrink-0 px-3 py-1.5">
+            <Badge variant="warning">索引已截断 · 已索引 {snap.indexedFiles.length} 个文件</Badge>
           </div>
-          <div className="flex items-center gap-1.5">
-            {snap.indexedFiles.length > 0 && <span>已索引 {snap.indexedFiles.length} 个文件</span>}
-            {snap.fileIndexTruncated && <Badge variant="warning">索引已截断</Badge>}
-          </div>
-        </div>
+        )}
       </DialogContent>
     </Dialog>
   );
