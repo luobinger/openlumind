@@ -40,6 +40,31 @@ function isNonRetryableStreamError(err: unknown): boolean {
   return false;
 }
 
+function isProtocolTerminalEvent(event: SseEvent): boolean {
+  if (event.isDone || event.event === "message_stop") return true;
+  if (
+    !event.data.includes('"message_stop"') &&
+    !event.data.includes('"response.completed"') &&
+    !event.data.includes('"response.incomplete"')
+  ) {
+    return false;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(event.data);
+  } catch {
+    return false;
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return false;
+  const payload = parsed as Record<string, unknown>;
+  if (payload.type === "message_stop" || payload.type === "response.incomplete") return true;
+  if (payload.type !== "response.completed") return false;
+  const response = payload.response;
+  if (!response || typeof response !== "object" || Array.isArray(response)) return false;
+  const responseRecord = response as Record<string, unknown>;
+  return responseRecord.status === "completed" && !responseRecord.error;
+}
+
 /**
  * Coordinates an initial SSE stream and seamlessly resumes via `/v1/stream/resume`
  * up to `maxResumes` times when a resumable stream drops before completion.
@@ -65,6 +90,8 @@ export async function* executeResumableSseStream(
       return;
     }
 
+    let endedCleanly = false;
+    let streamError: unknown;
     try {
       // Only advance resume offset on complete SSE frame boundaries so mid-frame drops replay intact.
       for await (const event of parseSseStream(currentAttempt.stream, {
@@ -73,43 +100,39 @@ export async function* executeResumableSseStream(
       })) {
         byteOffset = event.byteOffset;
         yield event;
-        if (event.isDone) {
+        if (isProtocolTerminalEvent(event)) {
           finished = true;
           return;
         }
       }
-
-      // Clean EOF without [DONE] (e.g. provider closed stream after final event or dropped mid-stream).
-      // If the stream was explicitly aborted, stop immediately.
-      if (params.signal?.aborted) {
-        return;
-      }
-      finished = true;
-      return;
+      endedCleanly = true;
     } catch (err) {
-      if (params.signal?.aborted) {
-        return;
-      }
-      if (isNonRetryableStreamError(err) || !canResume) {
-        throw err;
-      }
-      if (resumeCount >= maxResumes) {
-        throw new GatewayStreamResumeError(
-          `Stream interrupted at offset ${byteOffset} after ${resumeCount} resume attempts (limit: ${maxResumes})`,
-          { sessionId, runId, offset: byteOffset, resumeCount },
-        );
-      }
-
-      resumeCount += 1;
-      currentAttempt = await params.openResume({
-        sessionId,
-        runId,
-        offset: byteOffset,
-        resumeCount,
-      });
-      sessionId = currentAttempt.sessionId || sessionId;
-      runId = currentAttempt.runId || runId;
-      canResume = currentAttempt.resumable;
+      streamError = err;
     }
+
+    if (params.signal?.aborted) {
+      return;
+    }
+
+    if (!endedCleanly && (isNonRetryableStreamError(streamError) || !canResume)) {
+      throw streamError;
+    }
+    if (!canResume || resumeCount >= maxResumes) {
+      const message = endedCleanly
+        ? `Stream ended before a terminal event at offset ${byteOffset} after ${resumeCount} resume attempts (limit: ${maxResumes})`
+        : `Stream interrupted at offset ${byteOffset} after ${resumeCount} resume attempts (limit: ${maxResumes})`;
+      throw new GatewayStreamResumeError(message, { sessionId, runId, offset: byteOffset, resumeCount });
+    }
+
+    resumeCount += 1;
+    currentAttempt = await params.openResume({
+      sessionId,
+      runId,
+      offset: byteOffset,
+      resumeCount,
+    });
+    sessionId = currentAttempt.sessionId || sessionId;
+    runId = currentAttempt.runId || runId;
+    canResume = canResume && currentAttempt.resumable;
   }
 }

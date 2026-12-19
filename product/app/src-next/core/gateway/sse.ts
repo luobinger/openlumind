@@ -213,16 +213,7 @@ export async function* parseSseStream(
     }
   }
 
-  if (lineByteLen > 0) {
-    const evt = consumeLine();
-    if (evt) {
-      yield evt;
-      if (evt.isDone) return;
-    }
-  }
-
-  const finalEvt = flushAccumulator(acc, byteOffset);
-  if (finalEvt) {
-    yield finalEvt;
-  }
+  // SSE only dispatches a frame after its terminating blank line. A clean EOF
+  // can still land mid-frame (proxy half-close, dropped tail); discard that
+  // incomplete frame so resume offsets stay on the last complete frame boundary.
 }

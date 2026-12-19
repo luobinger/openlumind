@@ -293,6 +293,23 @@ describe("gateway pure unit tests", () => {
     }
     assert.deepEqual(received, ["first"]);
   });
+
+  test("parseSseStream drops an unterminated trailing frame so resume offsets stay on frame boundaries", async () => {
+    // 干净 EOF 若发生在事件中间，旧实现会把半个事件 flush 出来并把 byteOffset
+    // 推进到半帧末尾；随后 /v1/stream/resume 会从帧中间重放，导致乱码或重复 delta。
+    const complete = 'data: {"ok":1}\n\n';
+    const completeBytes = Buffer.byteLength(complete, "utf8");
+    for (const tail of ['data: {"half":', 'data: {"half":1}\n', "event: message_stop"]) {
+      const stream = makeByteStream([complete, tail]);
+      const events = [];
+      for await (const evt of parseSseStream(stream)) {
+        events.push(evt);
+      }
+      assert.equal(events.length, 1, `unterminated tail ${JSON.stringify(tail)} must be dropped`);
+      assert.equal(events[0].data, '{"ok":1}');
+      assert.equal(events[0].byteOffset, completeBytes);
+    }
+  });
 });
 
 describe("GatewayClient mock HTTP/SSE integration tests", () => {
@@ -381,18 +398,73 @@ describe("GatewayClient mock HTTP/SSE integration tests", () => {
       }
 
       if (url.pathname === "/v1/messages") {
+        if (streamDropMode === "protocol-terminal") {
+          res.writeHead(200, { "content-type": "text/event-stream" });
+          res.end('event: message_stop\ndata: {"type":"message_stop"}\n\n');
+          return;
+        }
         res.writeHead(401, { "content-type": "application/json" });
         res.end(JSON.stringify({ error: { message: "invalid api key", code: "invalid_api_key" } }));
         return;
       }
 
       if (url.pathname === "/v1/responses") {
+        if (streamDropMode === "protocol-terminal") {
+          res.writeHead(200, { "content-type": "text/event-stream" });
+          res.end('data: {"type":"response.completed","response":{"status":"completed"}}\n\n');
+          return;
+        }
         res.writeHead(403, { "content-type": "application/json" });
         res.end(JSON.stringify({ error: { message: "forbidden", code: "forbidden" } }));
         return;
       }
 
       if (url.pathname === "/v1/chat/completions") {
+        if (streamDropMode === "clean-eof-once" || streamDropMode === "clean-eof-always") {
+          res.writeHead(200, {
+            "content-type": "text/event-stream",
+            "x-ide-stream-resume": "1",
+            "x-ide-session-id": String(req.headers["x-ide-session-id"] || "sess-mock"),
+            "x-ide-run-id": String(req.headers["x-ide-run-id"] || "run-mock"),
+          });
+          res.write('data: {"chunk":1}\n\n');
+          // Graceful EOF without [DONE]: a proxy or half-closed TCP peer can surface a
+          // mid-flight drop as a normal stream end instead of a socket error.
+          res.end();
+          return;
+        }
+        if (streamDropMode === "clean-eof-nonresumable") {
+          res.writeHead(200, {
+            "content-type": "text/event-stream",
+            "x-ide-stream-resume": "0",
+          });
+          res.write('data: {"chunk":1}\n\n');
+          res.end();
+          return;
+        }
+        if (streamDropMode === "clean-eof-half-frame") {
+          res.writeHead(200, {
+            "content-type": "text/event-stream",
+            "x-ide-stream-resume": "1",
+            "x-ide-session-id": String(req.headers["x-ide-session-id"] || "sess-mock"),
+            "x-ide-run-id": String(req.headers["x-ide-run-id"] || "run-mock"),
+          });
+          res.write('data: {"chunk":1}\n\ndata: {"chunk":2');
+          res.end();
+          return;
+        }
+        if (streamDropMode === "hang-after-first") {
+          res.writeHead(200, {
+            "content-type": "text/event-stream",
+            "x-ide-stream-resume": "1",
+            "x-ide-session-id": String(req.headers["x-ide-session-id"] || "sess-mock"),
+            "x-ide-run-id": String(req.headers["x-ide-run-id"] || "run-mock"),
+          });
+          res.write('data: {"chunk":1}\n\n');
+          // Safety valve: never let the shared test server leak an open response.
+          setTimeout(() => { try { res.end(); } catch { /* socket already closed */ } }, 1000).unref();
+          return;
+        }
         if (streamDropMode === "drop-once" || streamDropMode === "drop-always") {
           res.writeHead(200, {
             "content-type": "text/event-stream",
@@ -413,6 +485,17 @@ describe("GatewayClient mock HTTP/SSE integration tests", () => {
       }
 
       if (url.pathname === "/v1/stream/resume") {
+        if (streamDropMode === "clean-eof-always") {
+          res.writeHead(200, {
+            "content-type": "text/event-stream",
+            "x-ide-stream-resume": "1",
+            "x-ide-session-id": jsonBody.session,
+            "x-ide-run-id": jsonBody.run,
+          });
+          res.write('data: {"chunk":"partial"}\n\n');
+          res.end();
+          return;
+        }
         if (streamDropMode === "drop-always") {
           res.writeHead(200, {
             "content-type": "text/event-stream",
@@ -609,6 +692,166 @@ describe("GatewayClient mock HTTP/SSE integration tests", () => {
     );
     assert.equal(recordedRequests.filter((r) => r.pathname === "/v1/stream/resume").length, 2);
     streamDropMode = "none";
+  });
+
+  test("clean EOF without [DONE] resumes from the last complete SSE frame", async () => {
+    recordedRequests.length = 0;
+    streamDropMode = "clean-eof-once";
+    const firstFrameBytes = Buffer.byteLength('data: {"chunk":1}\n\n', "utf8");
+    try {
+      const client = new GatewayClient({ baseUrl, tokenProvider: () => "tok", maxStreamResumes: 2 });
+      const events = [];
+      for await (const evt of client.streamChatCompletions({
+        body: { model: "deepseek-chat", messages: [{ role: "user", content: "hi" }] },
+        headers: { sessionId: "sess-eof", runId: "run-eof" },
+      })) {
+        events.push(evt.data);
+      }
+
+      assert.deepEqual(events, ['{"chunk":1}', '{"chunk":2}', "[DONE]"]);
+      const resumes = recordedRequests.filter((r) => r.pathname === "/v1/stream/resume");
+      assert.equal(resumes.length, 1);
+      assert.equal(resumes[0].body.session, "sess-eof");
+      assert.equal(resumes[0].body.run, "run-eof");
+      assert.equal(resumes[0].body.offset, firstFrameBytes);
+      assert.equal(resumes[0].headers["x-ide-stream-offset"], String(firstFrameBytes));
+      assert.equal(resumes[0].headers["x-ide-stream-resume-count"], "1");
+    } finally {
+      streamDropMode = "none";
+    }
+  });
+
+  test("clean EOF that persists across resumes fails with GatewayStreamResumeError", async () => {
+    recordedRequests.length = 0;
+    streamDropMode = "clean-eof-always";
+    try {
+      const client = new GatewayClient({ baseUrl, tokenProvider: () => "tok", maxStreamResumes: 2 });
+      await assert.rejects(
+        async () => {
+          for await (const _evt of client.streamChatCompletions({
+            body: { model: "deepseek-chat", messages: [{ role: "user", content: "hi" }] },
+            headers: { sessionId: "sess-eof2", runId: "run-eof2" },
+            maxResumes: 2,
+          })) {
+            // consume
+          }
+        },
+        (err) => {
+          assert.ok(err instanceof GatewayStreamResumeError);
+          assert.equal(err.resumeCount, 2);
+          assert.ok(err.offset > 0);
+          return true;
+        },
+      );
+      assert.equal(recordedRequests.filter((r) => r.pathname === "/v1/stream/resume").length, 2);
+    } finally {
+      streamDropMode = "none";
+    }
+  });
+
+  test("clean EOF on a non-resumable stream fails closed without requesting resume", async () => {
+    recordedRequests.length = 0;
+    streamDropMode = "clean-eof-nonresumable";
+    try {
+      const client = new GatewayClient({ baseUrl, tokenProvider: () => "tok", maxStreamResumes: 2 });
+      await assert.rejects(
+        async () => {
+          for await (const _evt of client.streamChatCompletions({
+            body: { model: "deepseek-chat", messages: [{ role: "user", content: "hi" }] },
+            headers: { sessionId: "sess-nr", runId: "run-nr" },
+          })) {
+            // consume
+          }
+        },
+        (err) => {
+          assert.ok(err instanceof GatewayStreamResumeError);
+          assert.equal(err.resumeCount, 0);
+          assert.equal(err.offset, Buffer.byteLength('data: {"chunk":1}\n\n', "utf8"));
+          return true;
+        },
+      );
+      assert.equal(recordedRequests.filter((r) => r.pathname === "/v1/stream/resume").length, 0);
+    } finally {
+      streamDropMode = "none";
+    }
+  });
+
+  test("clean EOF mid-frame resumes from the previous complete frame, not the partial frame", async () => {
+    recordedRequests.length = 0;
+    streamDropMode = "clean-eof-half-frame";
+    const firstFrameBytes = Buffer.byteLength('data: {"chunk":1}\n\n', "utf8");
+    try {
+      const client = new GatewayClient({ baseUrl, tokenProvider: () => "tok", maxStreamResumes: 2 });
+      const events = [];
+      for await (const evt of client.streamChatCompletions({
+        body: { model: "deepseek-chat", messages: [{ role: "user", content: "hi" }] },
+        headers: { sessionId: "sess-half", runId: "run-half" },
+      })) {
+        events.push(evt.data);
+      }
+      assert.deepEqual(events, ['{"chunk":1}', '{"chunk":2}', "[DONE]"]);
+      const resumes = recordedRequests.filter((r) => r.pathname === "/v1/stream/resume");
+      assert.equal(resumes.length, 1);
+      assert.equal(resumes[0].body.offset, firstFrameBytes);
+    } finally {
+      streamDropMode = "none";
+    }
+  });
+
+  test("terminal markers and aborts never trigger a false resume", async () => {
+    recordedRequests.length = 0;
+    const client = new GatewayClient({ baseUrl, tokenProvider: () => "tok", maxStreamResumes: 2 });
+
+    // [DONE] is a legal chat terminal.
+    const chatEvents = [];
+    for await (const evt of client.streamChatCompletions({
+      body: { model: "deepseek-chat", messages: [{ role: "user", content: "hi" }] },
+    })) {
+      chatEvents.push(evt.data);
+    }
+    assert.deepEqual(chatEvents, ['{"chunk":1}', "[DONE]"]);
+
+    // Anthropic message_stop / Responses response.completed are legal terminals too.
+    streamDropMode = "protocol-terminal";
+    try {
+      const messageEvents = [];
+      for await (const evt of client.streamMessages({
+        body: { model: "claude", messages: [{ role: "user", content: "hi" }] },
+      })) {
+        messageEvents.push(evt.data);
+      }
+      assert.deepEqual(messageEvents, ['{"type":"message_stop"}']);
+
+      const responseEvents = [];
+      for await (const evt of client.streamResponses({
+        body: { model: "grok", input: "hi" },
+      })) {
+        responseEvents.push(evt.data);
+      }
+      assert.deepEqual(responseEvents, ['{"type":"response.completed","response":{"status":"completed"}}']);
+    } finally {
+      streamDropMode = "none";
+    }
+    assert.equal(recordedRequests.filter((r) => r.pathname === "/v1/stream/resume").length, 0);
+
+    // User cancellation stops cleanly without resume or error.
+    streamDropMode = "hang-after-first";
+    try {
+      const ac = new AbortController();
+      const abortedEvents = [];
+      for await (const evt of client.streamChatCompletions({
+        body: { model: "deepseek-chat", messages: [{ role: "user", content: "hi" }] },
+        headers: { sessionId: "sess-abort", runId: "run-abort" },
+        signal: ac.signal,
+      })) {
+        abortedEvents.push(evt.data);
+        ac.abort();
+      }
+      assert.deepEqual(abortedEvents, ['{"chunk":1}']);
+    } finally {
+      streamDropMode = "none";
+    }
+    assert.equal(recordedRequests.filter((r) => r.pathname === "/v1/stream/resume").length, 0);
   });
 
   test("compactSummary sends x-ide-aux, strips tools/reasoning, and respects bounded retryLimit=1", async () => {
