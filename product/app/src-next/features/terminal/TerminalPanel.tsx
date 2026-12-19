@@ -20,9 +20,9 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
-import { Badge, Button, type BadgeProps } from "../../shared/ui";
+import { SolarIcon } from "../../shared/icons/solarIcons";
+import { Button } from "../../shared/ui";
 import { TerminalStore, type TerminalSessionSnapshot } from "./terminalStore";
-import type { TermtaskBadgeTone } from "./termtaskStatus";
 
 export interface LoadedTerminalRuntime {
   readonly xterm: { readonly Terminal: typeof Terminal };
@@ -37,6 +37,7 @@ export interface TerminalPanelProps {
   readonly store?: TerminalStore;
   readonly loadRuntime?: () => Promise<LoadedTerminalRuntime>;
   readonly className?: string;
+  readonly onClose?: () => void;
 }
 
 const MONO_FONT_STACK =
@@ -93,38 +94,11 @@ function buildXtermThemeFromCss(el: HTMLElement): ITheme {
   return theme;
 }
 
-function mapToneToBadgeVariant(tone: TermtaskBadgeTone): BadgeProps["variant"] {
-  switch (tone) {
-    case "accent":
-      return "accent";
-    case "success":
-      return "success";
-    case "warning":
-      return "warning";
-    case "danger":
-      return "danger";
-    default:
-      return "muted";
-  }
-}
-
-function renderRendererLabel(mode: TerminalRendererMode): string {
-  switch (mode) {
-    case "webgl":
-      return "WebGL";
-    case "dom":
-      return "Canvas/DOM";
-    case "preview":
-      return "只读预览";
-    default:
-      return "加载中";
-  }
-}
-
 function TerminalPanelInner({
   store: externalStore,
   loadRuntime = loadTerminalRuntimeDefault,
   className = "",
+  onClose,
 }: TerminalPanelProps) {
   const internalStore = useMemo(
     () => (externalStore ? null : new TerminalStore()),
@@ -310,18 +284,6 @@ function TerminalPanelInner({
     void store.createSession(targetCwd ? { cwd: targetCwd } : {});
   }, [activeSession?.cwd, snapshot.defaultCwd, store]);
 
-  const handleClear = useCallback(() => {
-    if (activeSession) {
-      store.clearOutput(activeSession.id);
-    }
-  }, [activeSession, store]);
-
-  const handleToggleFlow = useCallback(() => {
-    if (activeSession) {
-      void store.setFlowPaused(activeSession.id, !activeSession.paused);
-    }
-  }, [activeSession, store]);
-
   const handleStartRename = useCallback((session: TerminalSessionSnapshot) => {
     setRenamingId(session.id);
     setRenameDraft(session.label);
@@ -346,6 +308,10 @@ function TerminalPanelInner({
       setSyncingRevive(false);
     });
   }, [store]);
+
+  const handleClose = useCallback(() => {
+    onClose?.();
+  }, [onClose]);
 
   const handlePanelKeyDown = useCallback(
     (ev: ReactKeyboardEvent<HTMLElement>) => {
@@ -388,34 +354,33 @@ function TerminalPanelInner({
   );
 
   return (
-    <section
+    <div
+      id="terminalPanel"
       aria-label="交互终端面板"
       data-ol-terminal-panel
+      data-terminal-renderer={rendererMode}
       tabIndex={-1}
       onKeyDown={handlePanelKeyDown}
-      className={`flex h-full min-h-[220px] flex-col overflow-hidden rounded-[var(--ol-radius)] border border-[var(--ol-line)] bg-[var(--ol-sheet)] text-[var(--ol-ink)] outline-none ${className}`}
+      className={`terminal-panel ${className}`}
     >
-      {/* 顶部标签条与操作栏 */}
-      <header className="flex items-center justify-between gap-2 border-b border-[var(--ol-line)] bg-[var(--ol-well)] px-2.5 py-1.5">
-        <div
-          role="tablist"
-          aria-label="终端会话标签"
-          className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
-        >
+      <div className="terminal-panel__head">
+        <div id="termTabBar" className="term-tabs" role="tablist" aria-label="终端会话标签">
           {snapshot.sessions.map((session) => {
             const isActive = activeSession?.id === session.id;
             const isRenaming = renamingId === session.id;
             return (
-              <div
+              <button
                 key={session.id}
+                type="button"
                 role="tab"
                 aria-selected={isActive}
-                className={`group flex max-w-[190px] shrink-0 items-center gap-1.5 rounded-[var(--ol-radius)] border px-2 py-1 text-xs transition-colors ${
-                  isActive
-                    ? "border-[var(--ol-line)] bg-[var(--ol-selected)] text-[var(--ol-ink)] font-medium"
-                    : "border-transparent bg-transparent text-[var(--ol-muted)] hover:bg-[var(--ol-hover)] hover:text-[var(--ol-ink)]"
-                }`}
+                title={session.label}
+                className={`term-tab${isActive ? " is-active" : ""}${session.termtask.isActive ? " is-running" : ""}`}
+                onClick={() => store.switchSession(session.id)}
+                onDoubleClick={() => handleStartRename(session)}
               >
+                <SolarIcon name="terminal" size={14} className="term-tab__icon" />
+                <span className="term-tab__live" aria-hidden="true" />
                 {isRenaming ? (
                   <input
                     type="text"
@@ -432,75 +397,91 @@ function TerminalPanelInner({
                         handleCancelRename();
                       }
                     }}
-                    className="w-28 rounded border border-[var(--ol-line)] bg-[var(--ol-card)] px-1 py-0.5 text-xs text-[var(--ol-ink)] outline-none"
+                    className="term-tab__rename"
                   />
                 ) : (
-                  <button
-                    type="button"
-                    title="双击或按 F2 重命名"
-                    onClick={() => store.switchSession(session.id)}
-                    onDoubleClick={() => handleStartRename(session)}
-                    className="flex min-w-0 flex-1 items-center gap-1.5 truncate text-left cursor-pointer"
-                  >
-                    <span
-                      aria-hidden="true"
-                      className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                        session.termtask.isError
-                          ? "bg-[var(--ol-danger)]"
-                          : session.termtask.isActive
-                            ? "bg-[var(--ol-cool)]"
-                            : "bg-[var(--ol-muted)]"
-                      }`}
-                    />
-                    <span className="truncate">{session.label}</span>
-                  </button>
+                  <span className="term-tab__label">{session.label}</span>
                 )}
-                <button
-                  type="button"
-                  aria-label={`关闭 ${session.label}`}
-                  onClick={() => void store.closeSession(session.id)}
-                  className="rounded px-1 text-[11px] leading-none text-[var(--ol-muted)] hover:bg-[var(--ol-hover)] hover:text-[var(--ol-ink)] cursor-pointer"
+                <span
+                  role="button"
+                  tabIndex={0}
+                  title="关闭"
+                  aria-label="关闭终端"
+                  className="term-tab__x"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void store.closeSession(session.id);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      void store.closeSession(session.id);
+                    }
+                  }}
                 >
-                  ×
-                </button>
-              </div>
+                  <svg
+                    viewBox="0 0 16 16"
+                    width="11"
+                    height="11"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.4"
+                    strokeLinecap="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
+                  </svg>
+                </span>
+              </button>
             );
           })}
           {snapshot.sessions.length === 0 && (
-            <span className="px-2 text-xs text-[var(--ol-muted)]">暂无活动终端</span>
+            <span className="term-tabs__empty">暂无活动终端</span>
           )}
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
-          {activeSession && snapshot.desktopRuntime && (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={handleToggleFlow}
-              title={activeSession.paused ? "恢复输出流" : "暂停输出流（背压控制）"}
-            >
-              {activeSession.paused ? "恢复流" : "暂停流"}
-            </Button>
-          )}
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={handleClear}
-            disabled={!activeSession}
-            title="清空缓冲 (Cmd/Ctrl+K)"
+        <div className="terminal-panel__actions">
+          <button
+            id="termSplitBtn"
+            type="button"
+            className="terminal-panel__action"
+            title="拆分终端"
+            aria-label="拆分终端"
           >
-            清屏
-          </Button>
-          <Button
-            size="sm"
-            variant="secondary"
+            <SolarIcon name="terminal-split" size={15} />
+          </button>
+          <button
+            id="termNewBtn"
+            type="button"
+            className="terminal-panel__action"
+            title="新建终端"
+            aria-label="新建终端"
             onClick={handleCreateTerminal}
-            title="新建终端 (Cmd/Ctrl+T)"
           >
-            新建终端
-          </Button>
+            <SolarIcon name="terminal-new" size={15} />
+          </button>
+          <button
+            id="termMaxBtn"
+            type="button"
+            className="terminal-panel__action"
+            title="最大化面板"
+            aria-label="最大化面板"
+          >
+            <SolarIcon name="terminal-max" size={15} />
+          </button>
+          <button
+            id="terminalClose"
+            type="button"
+            className="terminal-panel__action terminal-panel__action--close"
+            title="隐藏面板 (⌃`)"
+            aria-label="隐藏面板 (⌃`)"
+            onClick={handleClose}
+          >
+            <SolarIcon name="terminal-close" size={15} />
+          </button>
         </div>
-      </header>
+      </div>
 
       {/* Revive / Adopt 恢复提示条 */}
       {snapshot.reviveBannerVisible && (snapshot.reviveCount > 0 || snapshot.adoptedCount > 0) && (
@@ -536,94 +517,49 @@ function TerminalPanelInner({
         </div>
       )}
 
-      {/* cwd 路径 + termtask 运行态状态条 */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--ol-line)] bg-[var(--ol-well)] px-3 py-1 text-[11px] text-[var(--ol-muted)]">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="shrink-0 font-medium text-[var(--ol-text)]">CWD</span>
-          <code
-            title={activeSession?.cwd ?? (snapshot.defaultCwd || "~")}
-            className="max-w-[340px] truncate font-[var(--ol-mono)] text-[var(--ol-ink)]"
-          >
-            {activeSession?.cwd ?? (snapshot.defaultCwd || "~")}
-          </code>
-          {activeSession?.sandboxMode && (
-            <Badge variant="default">沙箱: {activeSession.sandboxMode}</Badge>
-          )}
-          {activeSession?.revived && activeSession.backendId === null && snapshot.desktopRuntime && (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => void store.createSession({ cwd: activeSession.cwd })}
+      {/* 终端视口：空态引导 / 浏览器预览 / 桌面端 xterm */}
+      <div id="terminalBody" className="terminal-panel__body">
+        <div className="terminal-panel__instance">
+          {snapshot.sessions.length === 0 ? (
+            <div
+              data-ol-terminal-empty
+              className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center"
             >
-              在新 Shell 中继续
-            </Button>
-          )}
-        </div>
-
-        <div className="flex items-center gap-2">
-          {activeSession && (
-            <Badge
-              variant={mapToneToBadgeVariant(activeSession.termtask.tone)}
-              title={activeSession.termtask.detail}
-            >
-              {activeSession.termtask.label}
-            </Badge>
-          )}
-          {activeSession && (
-            <span className="hidden sm:inline truncate max-w-[260px]" title={activeSession.termtask.detail}>
-              {activeSession.termtask.detail}
-            </span>
-          )}
-          <Badge variant={rendererMode === "webgl" ? "accent" : "muted"}>
-            {renderRendererLabel(rendererMode)}
-          </Badge>
-        </div>
-      </div>
-
-      {/* 终端视口：空态引导 / 浏览器只读预览 / 桌面端 xterm */}
-      <div className="relative min-h-0 flex-1 bg-[var(--ol-paper)]">
-        {snapshot.sessions.length === 0 ? (
-          <div
-            data-ol-terminal-empty
-            className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center"
-          >
-            <div className="text-sm font-medium text-[var(--ol-ink)]">暂无打开的终端会话</div>
-            <div className="max-w-[420px] truncate font-[var(--ol-mono)] text-xs text-[var(--ol-muted)]">
-              默认工作目录：{snapshot.defaultCwd || "用户主目录 (~)"}
-            </div>
-            <div className="flex items-center gap-2">
-              <Button size="sm" variant="primary" onClick={handleCreateTerminal}>
-                新建终端（当前项目目录）
-              </Button>
-              {snapshot.desktopRuntime && (
-                <Button size="sm" variant="ghost" disabled={syncingRevive} onClick={handleSyncRevive}>
-                  {syncingRevive ? "恢复中..." : "检查可恢复终端"}
+              <div className="text-sm font-medium text-[var(--ol-ink)]">暂无打开的终端会话</div>
+              <div className="max-w-[420px] truncate font-[var(--ol-mono)] text-xs text-[var(--ol-muted)]">
+                默认工作目录：{snapshot.defaultCwd || "用户主目录 (~)"}
+              </div>
+              <div className="flex items-center gap-2">
+                <Button size="sm" variant="primary" onClick={handleCreateTerminal}>
+                  新建终端（当前项目目录）
                 </Button>
-              )}
+                {snapshot.desktopRuntime && (
+                  <Button size="sm" variant="ghost" disabled={syncingRevive} onClick={handleSyncRevive}>
+                    {syncingRevive ? "恢复中..." : "检查可恢复终端"}
+                  </Button>
+                )}
+              </div>
             </div>
-          </div>
-        ) : !snapshot.desktopRuntime ? (
-          <div className="flex h-full flex-col justify-between p-3 font-[var(--ol-mono)] text-xs leading-relaxed text-[var(--ol-text)]">
-            <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words">
-              {activeSession?.previewText || "暂无输出内容"}
-            </pre>
-            <div className="mt-2 rounded-[var(--ol-radius)] border border-[var(--ol-line)] bg-[var(--ol-well)] px-2.5 py-1.5 text-[11px] text-[var(--ol-muted)]">
-              浏览器预览模式（只读模拟缓冲）：xterm.js 与 WebGL 渲染器将在桌面端按需懒加载。
+          ) : !snapshot.desktopRuntime ? (
+            <div className="flex min-h-0 flex-1 flex-col font-[var(--ol-mono)] text-xs leading-relaxed text-[var(--ol-text)]">
+              <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words">
+                {activeSession?.previewText || "暂无输出内容"}
+              </pre>
             </div>
-          </div>
-        ) : runtimeError ? (
-          <div className="flex h-full items-center justify-center p-4 text-xs text-[var(--ol-danger)]">
-            终端运行时加载失败：{runtimeError}
-          </div>
-        ) : (
-          <div
-            ref={containerRef}
-            data-ol-terminal-viewport
-            className="h-full w-full overflow-hidden p-1.5"
-          />
-        )}
+          ) : runtimeError ? (
+            <div className="flex h-full items-center justify-center p-4 text-xs text-[var(--ol-danger)]">
+              终端运行时加载失败：{runtimeError}
+            </div>
+          ) : (
+            <div
+              ref={containerRef}
+              data-ol-terminal-viewport
+              className="h-full w-full overflow-hidden"
+            />
+          )}
+        </div>
       </div>
-    </section>
+    </div>
   );
 }
 

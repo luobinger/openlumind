@@ -196,6 +196,27 @@ export const SOLAR_SHAPES = {
       <path d="M2 12C2 7.28595 2 4.92893 3.46447 3.46447C4.92893 2 7.28595 2 12 2C16.714 2 19.0711 2 20.5355 3.46447C22 4.92893 22 7.28595 22 12C22 16.714 22 19.0711 20.5355 20.5355C19.0711 22 16.714 22 12 22C7.28595 22 4.92893 22 3.46447 20.5355C2 19.0711 2 16.714 2 12Z" />
     </g>
   ),
+  "terminal-split-linear": (
+    <g fill="none" stroke="currentColor" strokeWidth="1.4" transform="scale(1.5)">
+      <rect x="2" y="2" width="12" height="12" rx="1.5" />
+      <line x1="8" y1="2" x2="8" y2="14" />
+    </g>
+  ),
+  "terminal-new-linear": (
+    <g fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" transform="scale(1.5)">
+      <path d="M8 3v10M3 8h10" />
+    </g>
+  ),
+  "terminal-max-linear": (
+    <g fill="none" stroke="currentColor" strokeWidth="1.4" transform="scale(1.5)">
+      <rect x="3" y="3" width="10" height="10" rx="1.5" />
+    </g>
+  ),
+  "terminal-close-linear": (
+    <g fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" transform="scale(1.5)">
+      <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
+    </g>
+  ),
   "sidebar-minimalistic-linear": (
     <g fill="none" stroke="currentColor" strokeWidth="1.5">
       <path d="M2 11C2 7.22876 2 5.34315 3.17157 4.17157C4.34315 3 6.22876 3 10 3H14C17.7712 3 19.6569 3 20.8284 4.17157C22 5.34315 22 7.22876 22 11V13C22 16.7712 22 18.6569 20.8284 19.8284C19.6569 21 17.7712 21 14 21H10C6.22876 21 4.34315 21 3.17157 19.8284C2 18.6569 2 16.7712 2 13V11Z" />
@@ -508,6 +529,10 @@ export const SOLAR_ICON_MAPPING = {
   copy: "copy-linear",
   command: "keyboard-linear",
   terminal: "code-square-linear",
+  "terminal-split": "terminal-split-linear",
+  "terminal-new": "terminal-new-linear",
+  "terminal-max": "terminal-max-linear",
+  "terminal-close": "terminal-close-linear",
   "sidebar-left": "sidebar-minimalistic-linear",
   "sidebar-right": "sidebar-minimalistic-linear",
   "sidebar-right-on": "sidebar-minimalistic-bold",

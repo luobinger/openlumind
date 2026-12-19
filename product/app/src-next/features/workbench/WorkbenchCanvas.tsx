@@ -263,9 +263,7 @@ export function WorkbenchCanvas(props: WorkbenchCanvasProps) {
             <div className="assistant__body">{chatSlot}</div>
           </section>
           <aside className={cn("editorwrap", terminalOpen && "has-terminal")} aria-label="终端面板">
-            <div id="terminalPanel">
-              <ErrorBoundary scope="workbench-aux">{terminalSlot}</ErrorBoundary>
-            </div>
+            <ErrorBoundary scope="workbench-aux">{terminalSlot}</ErrorBoundary>
           </aside>
         </div>
       </div>
@@ -338,7 +336,7 @@ export function WorkbenchCanvas(props: WorkbenchCanvasProps) {
             {special ? <div className="min-h-0 flex-1 overflow-auto p-3">{centerTab === "workflow" ? workflowSlot : reaSlot}</div>
               : hasDocument ? editorSlot : <Welcome {...props} />}
           </ErrorBoundary>
-          {terminalOpen && <section aria-label="集成终端区" className="terminal-panel flex h-56 max-h-[60%] shrink-0 flex-col">
+          {terminalOpen && <section aria-label="集成终端区" className="flex h-56 max-h-[60%] shrink-0 flex-col">
             <ErrorBoundary scope="workbench-aux">{terminalSlot}</ErrorBoundary>
           </section>}
         </div>}

@@ -329,6 +329,7 @@ describe("P3-B terminalStore", () => {
     const snap = store.getSnapshot();
     assert.equal(snap.desktopRuntime, false);
     assert.equal(snap.sessions.length, 1);
+    assert.equal(snap.sessions[0].label, "Terminal 1");
     assert.match(snap.sessions[0].previewText, /浏览器预览模式/);
     store.dispose();
   });
@@ -458,5 +459,16 @@ describe("P3-B defaultTerminalPanel & static bundle guards", () => {
     assert.match(panelSrc, /新建终端（当前项目目录）/);
     assert.match(panelSrc, /data-ol-terminal-revive-banner/);
     assert.match(panelSrc, /renameSession/);
+    assert.match(panelSrc, /id="terminalPanel"/);
+    assert.match(panelSrc, /terminal-panel__head/);
+    assert.match(panelSrc, /id="termTabBar"/);
+    assert.match(panelSrc, /term-tab__label/);
+    assert.match(panelSrc, /id="terminalBody"/);
+    assert.match(panelSrc, /id="termSplitBtn"/);
+    assert.match(panelSrc, /id="termNewBtn"/);
+    assert.match(panelSrc, /id="termMaxBtn"/);
+    assert.match(panelSrc, /id="terminalClose"/);
+    assert.doesNotMatch(panelSrc, /只读预览/);
+    assert.doesNotMatch(panelSrc, />CWD</);
   });
 });

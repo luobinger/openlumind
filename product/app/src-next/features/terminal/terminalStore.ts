@@ -314,7 +314,7 @@ export class TerminalStore implements Disposable {
       this.bootstrapped = true;
       if (this.sessionOrder.length === 0) {
         const previewSession = this.createInternalSession({
-          label: "预览终端 1",
+          label: "Terminal 1",
           cwd: this.defaultCwd || "~",
           cols: DEFAULT_COLS,
           rows: DEFAULT_ROWS,
@@ -448,7 +448,7 @@ export class TerminalStore implements Disposable {
 
     const cols = Math.max(2, options.cols ?? DEFAULT_COLS);
     const rows = Math.max(2, options.rows ?? DEFAULT_ROWS);
-    const label = options.label?.trim() || `终端 ${this.seq + 1}`;
+    const label = options.label?.trim() || `Terminal ${this.seq + 1}`;
     const resolvedCwd = options.cwd?.trim() || this.defaultCwd || "";
     const cwd = resolvedCwd || "~";
 

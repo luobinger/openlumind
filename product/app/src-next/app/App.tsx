@@ -1137,8 +1137,8 @@ function KernelApp() {
                   terminalSlot={
                     <Suspense fallback={<LazyPanelFallback label="xterm 集成终端" />}>
                       <LazyTerminalPanel
-                        store={kernel.terminalStore}
-                        loadRuntime={kernel.lazyRuntimes.loadTerminal}
+                        store={kernel.terminalStore} loadRuntime={kernel.lazyRuntimes.loadTerminal}
+                        onClose={() => setTerminalOpen(false)}
                       />
                     </Suspense>
                   }
