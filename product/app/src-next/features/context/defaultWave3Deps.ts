@@ -94,6 +94,13 @@ function readStoredWave3Settings(storage: StorageLike | null): Wave3StoredSettin
   return merged;
 }
 
+/** 读取当前持久化的 Wave3/记忆设置快照（供请求组装判断 advisor 等开关是否启用）。 */
+export function readWave3SettingsSnapshot(
+  storage?: StorageLike | null,
+): Wave3StoredSettings {
+  return readStoredWave3Settings(resolveBrowserStorage(storage));
+}
+
 function toGatewayHeaders(rawHeaders: Record<string, string>): GatewayHeaderOptions {
   const decodedRoot = rawHeaders["x-ide-project-root"]
     ? decodeURIComponent(rawHeaders["x-ide-project-root"])

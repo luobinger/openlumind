@@ -15,12 +15,15 @@ import {
 import { evaluateSecurityGates, type GateDecision } from "../core/security";
 import { createLoopApproval, type AgentApprovalOptions } from "../features/agent/approvalPolicy";
 import {
+  buildToolRequestPlan,
+  checkToolCapability,
   createEvidenceLedger,
   formatToolLoopMessages,
   routeMachineToolCall,
   runToolLoop,
   type AgentToolCall,
   type CompletionGateResult,
+  type DynamicMcpToolSpec,
   type EvidenceLedger,
   type MachineToolDeps,
   type ReceiptLike,
@@ -64,6 +67,7 @@ import {
   type Disposable,
 } from "../shared/disposable";
 import {
+  DEMO_CHUNKS,
   estimateStoreTokens,
   extractAutoTitle,
   extractCompactSummaryText,
@@ -121,6 +125,9 @@ export interface ChatOrchestratorOptions extends AgentApprovalOptions {
   readonly initialStore?: ChatStore;
   readonly wave3Deps?: DefaultWave3HostDepsOptions;
   readonly toolDispatch?: (call: AgentToolCall, signal: AbortSignal) => Promise<ReceiptLike | null | undefined>;
+  /** 当前设置（advisor/wallAutoAdvisor）与动态 MCP 清单：只下发设置/模式允许的工具。 */
+  readonly toolSettingsProvider?: () => { readonly advisor?: boolean; readonly wallAutoAdvisor?: boolean };
+  readonly mcpToolsProvider?: () => readonly DynamicMcpToolSpec[];
   readonly machineProbe?: MachineToolDeps["invokeMachineProbe"];
   readonly requestApproval?: (
     call: AgentToolCall,
@@ -143,15 +150,6 @@ interface ParsedSseTurnResult {
   calls: ToolLoopCall[];
 }
 
-const DEMO_CHUNKS: readonly string[] = [
-  "### 流式排版与 8 类信息卡片实时验收\n\n",
-  "正在通过同一个 `ChatStore` + `MarkdownView` 管线逐帧推送未闭合→闭合卡片：\n\n",
-  "```ol-summary\ntitle: Phase 2D 微内核对话流\nmeta: Live · 8787 SSE + 安全门禁\ndesc: 8787 SSE 流式吐字、五项安全门禁与 8 类防闪烁卡片已全部接入。\ntags: 微内核, 流式排版, 防闪烁\nicon: sparkle\n```\n\n",
-  "```ol-kpi\n架构边界违规 | 0 | AST 门禁通过 | good | shield\n信息卡片类型 | 8 类 | 插件化注册 | accent | layers\n```\n\n",
-  "```ol-steps\ndone | 安全门禁拦截高危命令 | denied | rm -rf / 被拦截 (attempted: false)\ndone | 只读硬件探针执行 | executed | machine(overview) 路由至 machine_probe_command\n```\n\n",
-  "> [!TIP] 提示\n> 即使在流式未闭合阶段，半截围栏也会先按静态代码块缓冲，闭合瞬间原地升级为富交互卡片，零 DOM 闪烁。\n",
-];
-
 class TranscriptWriteError extends Error {}
 
 export class ChatOrchestrator implements Disposable {
@@ -168,6 +166,8 @@ export class ChatOrchestrator implements Disposable {
   private readonly approvalOptions: AgentApprovalOptions;
   private readonly eventBus?: TypedEventBus<AppEventMap>;
   private readonly toolDispatch?: ChatOrchestratorOptions["toolDispatch"];
+  private readonly toolSettingsProvider?: ChatOrchestratorOptions["toolSettingsProvider"];
+  private readonly mcpToolsProvider?: ChatOrchestratorOptions["mcpToolsProvider"];
   private readonly machineProbe?: MachineToolDeps["invokeMachineProbe"];
   private readonly requestApproval?: ChatOrchestratorOptions["requestApproval"];
   private readonly transcriptLoader?: ChatOrchestratorOptions["transcriptLoader"];
@@ -211,6 +211,8 @@ export class ChatOrchestrator implements Disposable {
     this.contextWindowTokens = normalizeContextWindow(options.contextWindow) ?? 128_000;
     this.eventBus = options.eventBus;
     this.toolDispatch = options.toolDispatch;
+    this.toolSettingsProvider = options.toolSettingsProvider;
+    this.mcpToolsProvider = options.mcpToolsProvider;
     this.machineProbe = options.machineProbe;
     this.requestApproval = options.requestApproval;
     this.transcriptLoader = options.transcriptLoader;
@@ -405,6 +407,17 @@ export class ChatOrchestrator implements Disposable {
     const store = this.store;
     const stylePrompt = buildVoiceStylePrompt(this.voiceStyle);
     const messages = formatToolLoopMessages(params.history, stylePrompt, params.initialUserContent);
+    const gatewayMode = resolveGatewayMode(params.executionMode, Boolean(this.toolDispatch));
+    const toolSettings = this.toolSettingsProvider?.() ?? {};
+    const dynamicMcpTools = this.mcpToolsProvider?.() ?? [];
+    // 只下发 Next 已接通且当前模式/设置允许的工具；空列表显式发 `x-ide-tools: ""`
+    // 通知网关本轮禁用工具（Ask 模式），不能省略头让网关回退到 92 项目录缺省。
+    const toolPlan = buildToolRequestPlan({
+      gatewayMode,
+      advisorEnabled: toolSettings.advisor,
+      wallAutoAdvisor: toolSettings.wallAutoAdvisor,
+      dynamicMcpTools,
+    });
 
     const headers: GatewayHeaderOptions = {
       sessionId: this.activeSessionId,
@@ -412,8 +425,9 @@ export class ChatOrchestrator implements Disposable {
       voice: this.voiceStyle,
       projectRoot: encodeURI(this.workspaceRoot),
       // 网关按模式装配提示词与工具目录；本地审批按每次调用的安全设置执行。
-      mode: resolveGatewayMode(params.executionMode, Boolean(this.toolDispatch)),
+      mode: gatewayMode,
       modelId: resolvedModel,
+      tools: toolPlan.staticTools.join(","),
     };
 
     const acc = {
@@ -503,6 +517,7 @@ export class ChatOrchestrator implements Disposable {
       body: {
         model: resolvedModel,
         messages,
+        ...(toolPlan.dynamicToolSchemas.length > 0 ? { tools: [...toolPlan.dynamicToolSchemas] } : {}),
       },
       signal: params.signal,
     })) {
@@ -673,6 +688,7 @@ export class ChatOrchestrator implements Disposable {
       }
       await this.ensureSessionPrepared(session, loopPrompt);
       this.wave3Host.bind(wave3Run);
+      const capabilityGatewayMode = resolveGatewayMode(executionMode, Boolean(this.toolDispatch));
       const result = await runToolLoop(loopPrompt, {
         root: this.workspaceRoot,
         workspaceRoots: this.workspaceRoots,
@@ -686,6 +702,11 @@ export class ChatOrchestrator implements Disposable {
           const plan = executionMode === "plan" ? authorizePlanToolCall(planCall) : null;
           return plan ?? this.wave3Host.authorizeTool(call, { session, run: wave3Run });
         },
+        capabilityGate: (call) =>
+          checkToolCapability(call as Record<string, unknown>, {
+            gatewayMode: capabilityGatewayMode,
+            dynamicMcpTools: this.mcpToolsProvider?.() ?? [],
+          }),
         model: async ({ history, signal }) => {
           if (signal.aborted || this.turnGeneration !== generation) {
             return { text: "", calls: [] };
@@ -715,8 +736,10 @@ export class ChatOrchestrator implements Disposable {
 
           wave3Run.signal = signal;
           wave3Run.goalRev = this.ledger.goalRev();
+          // update_plan 落到会话 checklist IPC 时需要当前会话 ID；分发入口注入，避免模型伪造。
+          const dispatchCall: AgentToolCall = call.type === "update_plan" && !call.sessionId ? { ...call, sessionId } : call;
           const receipt = (await this.wave3Host.tool(
-            { ...call, type: call.type, paths: call.paths ? [...call.paths] : undefined },
+            { ...dispatchCall, type: call.type, paths: call.paths ? [...call.paths] : undefined },
             wave3Run,
             async () => {
               if (call.type === "machine" && this.machineProbe) {
@@ -730,7 +753,7 @@ export class ChatOrchestrator implements Disposable {
                 } satisfies ReceiptLike;
               }
               if (this.toolDispatch) {
-                const dispatched = await this.toolDispatch(call, signal);
+                const dispatched = await this.toolDispatch(dispatchCall, signal);
                 return dispatched ?? { ok: false, content: "桌面工具未返回执行回执。" };
               }
               return {

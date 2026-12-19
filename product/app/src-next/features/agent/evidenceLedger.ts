@@ -19,12 +19,15 @@ import {
   COMMAND_TOOL_TYPES,
   type AgentToolCall,
   LSP_READ_ACTIONS,
-  MCP_TOOL_NAMES,
   READ_ONLY_TOOL_TYPES,
   TERMINAL_TASK_TOOL_NAMES,
   commandForCall,
+  gitActionOf,
   isBrowserReadOnlyCall,
+  isGitReadCall,
   isMcpReadOnlyCall,
+  isMcpServerReadCall,
+  isMcpToolType,
   isTerminalCommandCall,
   isTerminalReadCall,
   isTerminalWriteCall,
@@ -178,16 +181,6 @@ const WRITE_TYPES = new Set([
   "save_skill",
 ]);
 
-const GIT_MUTATIONS = new Set([
-  "clone",
-  "commit",
-  "push",
-  "pull",
-  "stash",
-  "stash_pop",
-  "merge",
-  "merge_abort",
-]);
 const GH_READS = new Set([
   "pr_view",
   "pr_review_comments",
@@ -231,12 +224,18 @@ export function isWriting(call: AgentToolCall | null | undefined): boolean {
   if (TERMINAL_TASK_TOOL_NAMES.has(type)) {
     return !isTerminalReadCall(call);
   }
-  // MCP 的只读性只认调用对象上的本地可信声明；普通 mcp_call* 缺省按会写处理。
-  if (MCP_TOOL_NAMES.has(type)) {
+  // MCP 的只读性只认调用对象上的本地可信声明；普通 mcp_call* 与动态 mcp__* 缺省按会写处理。
+  if (isMcpToolType(type)) {
     return !isMcpReadOnlyCall(call);
   }
+  if (type === "fs") {
+    return true;
+  }
+  if (type === "mcp_server") {
+    return !isMcpServerReadCall(call);
+  }
   if (type === "git") {
-    return GIT_MUTATIONS.has(String(call.op ?? "")) || (call.op === "branch" && Boolean(call.branch));
+    return !isGitReadCall(call);
   }
   if (type === "worktree" || type === "sessionworktree") {
     return call.action !== "list";
@@ -283,7 +282,8 @@ export function keepsEvidence(call: AgentToolCall | null | undefined): boolean {
     return false;
   }
   if (call.type === "git") {
-    return call.op === "commit" || call.op === "push";
+    const action = gitActionOf(call);
+    return action === "commit" || action === "push";
   }
   if (call.type === "gh") {
     return true;
@@ -314,8 +314,17 @@ export function isReadOnlyQueryCall(call: AgentToolCall | null | undefined): boo
     return isTerminalReadCall(call);
   }
   // MCP 只读性只看调用对象上的本地可信声明（模型参数在 toolLoop 入口已剥离）。
-  if (MCP_TOOL_NAMES.has(type)) {
+  if (isMcpToolType(type)) {
     return isMcpReadOnlyCall(call);
+  }
+  if (type === "fs") {
+    return false;
+  }
+  if (type === "mcp_server") {
+    return isMcpServerReadCall(call);
+  }
+  if (type === "git") {
+    return isGitReadCall(call);
   }
   // 浏览器只有明确观察动作算只读；check/peek/eval 等脚本入口不可按名字放行。
   if (BROWSER_TOOL_NAMES.has(type)) {

@@ -81,6 +81,29 @@ export {
 } from "./desktopToolDispatch";
 
 export {
+  advertisedStaticToolNames,
+  buildDynamicMcpTools,
+  buildToolContractReport,
+  buildToolRequestPlan,
+  checkToolCapability,
+  mcpPublicToolName,
+  resolveDynamicMcpCall,
+  MISSING_TOOL_GAP,
+  WIRED_TOOL_CONTRACTS,
+  type DynamicMcpSourceServer,
+  type DynamicMcpSourceTool,
+  type DynamicMcpToolSpec,
+  type ToolCapabilityContext,
+  type ToolCapabilityDecision,
+  type ToolContractEntry,
+  type ToolContractReport,
+  type ToolContractReportRow,
+  type ToolContractStatus,
+  type ToolRequestOptions,
+  type ToolRequestPlan,
+} from "./toolContract";
+
+export {
   normalizeArtifactProbeReply,
   type DesktopAgentRuntimeIpcPort,
   type DesktopArchiveIpcPort,
@@ -91,6 +114,17 @@ export {
   type DesktopTabularIpcPort,
   type DesktopTerminalIpcPort,
 } from "./desktopToolExtraHandlers";
+
+export {
+  type DesktopChecklistIpcPort,
+  type DesktopChecklistStepLike,
+  type DesktopChecklistWriteLike,
+  type DesktopFsIpcPort,
+  type DesktopGitIpcPort,
+  type DesktopLspIpcPort,
+  type DesktopLspQueryArgs,
+  type DesktopMcpServerConfigPort,
+} from "./priorityToolHandlers";
 
 export {
   createSubagentRunner,

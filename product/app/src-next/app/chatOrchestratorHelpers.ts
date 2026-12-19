@@ -216,3 +216,12 @@ export function estimateStoreTokens(messages: readonly ChatMessageRecord[]): num
   }
   return Math.max(0, Math.ceil(chars / 2.5));
 }
+
+export const DEMO_CHUNKS: readonly string[] = [
+  "### 流式排版与 8 类信息卡片实时验收\n\n",
+  "正在通过同一个 `ChatStore` + `MarkdownView` 管线逐帧推送未闭合→闭合卡片：\n\n",
+  "```ol-summary\ntitle: Phase 2D 微内核对话流\nmeta: Live · 8787 SSE + 安全门禁\ndesc: 8787 SSE 流式吐字、五项安全门禁与 8 类防闪烁卡片已全部接入。\ntags: 微内核, 流式排版, 防闪烁\nicon: sparkle\n```\n\n",
+  "```ol-kpi\n架构边界违规 | 0 | AST 门禁通过 | good | shield\n信息卡片类型 | 8 类 | 插件化注册 | accent | layers\n```\n\n",
+  "```ol-steps\ndone | 安全门禁拦截高危命令 | denied | rm -rf / 被拦截 (attempted: false)\ndone | 只读硬件探针执行 | executed | machine(overview) 路由至 machine_probe_command\n```\n\n",
+  "> [!TIP] 提示\n> 即使在流式未闭合阶段，半截围栏也会先按静态代码块缓冲，闭合瞬间原地升级为富交互卡片，零 DOM 闪烁。\n",
+];
