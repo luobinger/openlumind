@@ -355,7 +355,12 @@ describe("Next build configuration and dry-run", () => {
       "binaries/openlumind-brain",
       "binaries/openlumind-browser-host",
     ]);
-    assert.ok(next.bundle.resources["../../openlumind_browser/extension/"]);
+    assert.ok(next.bundle.resources["../../openlumind_browser/extension-next/"]);
+    assert.equal(next.bundle.resources["../../openlumind_browser/extension/"], undefined,
+      "Next bundle must not reuse the release-targeted extension");
+    const releaseBridge = JSON.parse(readFileSync(join(REPO_ROOT, "product/app/src-tauri/tauri.browser-bridge.conf.json"), "utf8"));
+    assert.ok(releaseBridge.bundle.resources["../../openlumind_browser/extension/"],
+      "release bundle must keep its own release-targeted extension resource");
 
     const script = readFileSync(join(REPO_ROOT, "product/scripts/build_next_app.sh"), "utf8");
     assert.match(script, /OPENLUMIND_NEXT_DRY_RUN/);

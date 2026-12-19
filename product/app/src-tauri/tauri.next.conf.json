@@ -17,7 +17,7 @@
       "binaries/openlumind-browser-host"
     ],
     "resources": {
-      "../../openlumind_browser/extension/": "browser-extension/"
+      "../../openlumind_browser/extension-next/": "browser-extension/"
     }
   },
   "plugins": {

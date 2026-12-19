@@ -74,7 +74,10 @@ bins = bundle.get("externalBin") or []
 for required in ["binaries/automation-server", "binaries/openlumind-brain", "binaries/openlumind-browser-host"]:
     check(required in bins, f"Next bundle missing sidecar {required}")
 resources = bundle.get("resources") or {}
-check("../../openlumind_browser/extension/" in resources, "Next bundle missing browser extension resource")
+check("../../openlumind_browser/extension-next/" in resources,
+      "Next bundle must use the Next-targeted browser extension resource")
+check("../../openlumind_browser/extension/" not in resources,
+      "Next bundle must not reuse the release browser extension resource")
 if errors:
     for message in errors:
         print(f"[build_next_app] config error: {message}", file=sys.stderr)
@@ -121,6 +124,12 @@ else
   say "signing identity '$SIGN_IDENTITY' unavailable in active keychain; using ad-hoc signing (-)"
   EXTRA_TAURI_ARGS+=(--config '{"bundle":{"macOS":{"signingIdentity":"-"}}}')
 fi
+
+# Stage the Next-targeted extension copy (HOST=ai.openlumind.next.browser) from
+# the shared source; the release bundle keeps its own release-targeted copy.
+say "staging Next browser extension -> $ROOT/product/openlumind_browser/extension-next"
+python3 "$ROOT/product/openlumind_browser/bridge_registration.py" prepare-extension --replace \
+  --output "$ROOT/product/openlumind_browser/extension-next"
 
 say "building OpenLumind Next.app ($BUILD_MODE, target=$TARGET_DIR)"
 (

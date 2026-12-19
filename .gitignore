@@ -32,6 +32,7 @@ product/app/website/public/*
 !product/app/website/public/tools.json
 product/app/dist/
 product/app/dist-next/
+product/openlumind_browser/extension-next/
 product/app/dist-release-source/
 # 源码轨把官方界面挪到这里，只作回滚，不进 git
 product/app/dist-official-bundle/

@@ -25,6 +25,9 @@ def main():
         host = detached / "MacOS" / executable.name
         host.parent.mkdir(parents=True)
         shutil.copy2(executable, host)
+        # Frozen hosts resolve their profile from the bundle's Info.plist; a
+        # fixture without it is not a usable app bundle (and must fail closed).
+        shutil.copy2(contents / "Info.plist", detached / "Info.plist")
         shutil.copytree(contents / "Resources" / "browser-extension",
                         detached / "Resources" / "browser-extension")
         env = dict(os.environ, HOME=str(home), CFFIXED_USER_HOME=str(home))
