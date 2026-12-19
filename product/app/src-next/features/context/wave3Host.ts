@@ -16,7 +16,7 @@ import {
 } from "./autoHandoff";
 import { checkAdvisorPrecheck } from "./advisorTool";
 import { scanCredentialBeforePersist } from "./credentialScanner";
-import type { ContextToolExecutor } from "./contextToolTypes";
+import type { ContextToolAuthorizationRefusal, ContextToolExecutor } from "./contextToolTypes";
 import { canonicalizeModelToolCall, isContextToolType } from "./toolProtocol";
 
 export type ContextLifecycleEvent =
@@ -269,6 +269,34 @@ export function publicConfig(config: Record<string, unknown> = {}): Record<strin
     delete result[key];
   }
   return result;
+}
+
+function contextGuardRefusal(value: unknown): ContextToolAuthorizationRefusal {
+  if (value && typeof value === "object") {
+    const rec = value as {
+      failure?: { code?: unknown; message?: unknown };
+      content?: unknown;
+      code?: unknown;
+      message?: unknown;
+    };
+    const failure = rec.failure && typeof rec.failure === "object" ? rec.failure : undefined;
+    const code =
+      typeof failure?.code === "string" && failure.code.trim()
+        ? failure.code.trim()
+        : typeof rec.code === "string" && rec.code.trim()
+          ? rec.code.trim()
+          : "AUTHORIZATION_REFUSED";
+    const message =
+      typeof failure?.message === "string" && failure.message.trim()
+        ? failure.message
+        : typeof rec.message === "string" && rec.message.trim()
+          ? rec.message
+          : typeof rec.content === "string" && rec.content.trim()
+            ? rec.content
+            : code;
+    return { code, message };
+  }
+  return { code: "AUTHORIZATION_REFUSED", message: String(value ?? "") };
 }
 
 function createTurnId(): string {
@@ -811,6 +839,7 @@ export class Wave3ContextHost implements Disposable {
     run: Wave3RunLike | undefined,
     execute: () => Promise<unknown>,
     withReceipt = false,
+    options: { beforeExecute?: () => unknown | Promise<unknown> } = {},
   ): Promise<unknown> {
     const snapshot = (run ? this.runs.get(run) : undefined) || this.state(run?.session);
     const call = this.normalizeContextCall(rawCall);
@@ -818,8 +847,17 @@ export class Wave3ContextHost implements Disposable {
       const result = { type: call.type, status: "denied", ok: false, content, failure: { attempted: false, code } };
       return withReceipt ? { result, attempted: false, mutated: false, ok: false } : result;
     };
+    // 审批策略在等待授权、PreToolUse 或上下文工具异步前置读取后可能已收紧；
+    // 每次进入真实执行/副作用前都必须复核，返回非空即拒绝。
+    const checkBeforeExecute = async (): Promise<unknown | undefined> => {
+      if (typeof options.beforeExecute !== "function") return undefined;
+      return await options.beforeExecute();
+    };
+    const isRefusal = (value: unknown): boolean => value !== undefined && value !== null;
 
     if (!snapshot) {
+      const blocked = await checkBeforeExecute();
+      if (isRefusal(blocked)) return blocked;
       return execute();
     }
     if (!this.live(snapshot)) {
@@ -862,6 +900,10 @@ export class Wave3ContextHost implements Disposable {
           setting: (name) => this.deps.setting(name),
           skillsChanged: this.deps.skillsChanged,
           isCancelled: () => !this.live(snapshot),
+          authorizeSideEffect: async () => {
+            const refusal = await checkBeforeExecute();
+            return isRefusal(refusal) ? contextGuardRefusal(refusal) : null;
+          },
         });
       }
       return await execute();
@@ -878,6 +920,8 @@ export class Wave3ContextHost implements Disposable {
         }
       }
       if (!snapshot.root) {
+        const blocked = await checkBeforeExecute();
+        if (isRefusal(blocked)) return blocked;
         const result = await executeTool();
         if (this.deps.contextTools?.handles(call.type) && !this.live(snapshot)) {
           throw new Error("任务已取消，工具未执行");
@@ -890,6 +934,8 @@ export class Wave3ContextHost implements Disposable {
       if (!this.live(snapshot)) {
         throw new Error("任务已取消，工具未执行");
       }
+      const blocked = await checkBeforeExecute();
+      if (isRefusal(blocked)) return blocked;
       let result: unknown;
       try {
         result = await executeTool();

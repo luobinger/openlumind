@@ -12,7 +12,13 @@
  */
 
 import { scanCredentialBeforePersist } from "./credentialScanner";
-import { errorMessage, type ContextToolCallLike, type ContextToolHandlerContext, type ContextToolResult } from "./contextToolTypes";
+import {
+  errorMessage,
+  refuseBeforeSideEffect,
+  type ContextToolCallLike,
+  type ContextToolHandlerContext,
+  type ContextToolResult,
+} from "./contextToolTypes";
 
 function normalizeFact(raw: unknown): string {
   return String(raw ?? "")
@@ -89,6 +95,8 @@ export async function executeMemoryTool(
       }
       const { text, added } = appendBullet(existing, bullet);
       if (added) {
+        const refused = await refuseBeforeSideEffect(type, ctx, "memory.global_memory_save");
+        if (refused) return refused;
         const saved = await ctx.invoke("global_memory_save", {
           text,
           expectedContent: existing,
@@ -145,6 +153,8 @@ export async function executeMemoryTool(
 
     const { text, added } = appendBullet(existing ?? "", bullet);
     if (added) {
+      const refused = await refuseBeforeSideEffect(type, ctx, "memory.write_text_file_if_unchanged");
+      if (refused) return refused;
       await ctx.invoke("write_text_file_if_unchanged", {
         path: indexPath,
         expectedContent: existing,

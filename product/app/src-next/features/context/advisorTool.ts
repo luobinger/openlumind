@@ -13,6 +13,7 @@
 import type { AdvisorRequest, GatewayHeaderOptions } from "../../core/gateway";
 import {
   errorMessage,
+  refuseBeforeSideEffect,
   type AdvisorStateLike,
   type ContextToolCallLike,
   type ContextToolHandlerContext,
@@ -277,6 +278,9 @@ export async function executeAdvisorTool(
     ...(rev != null ? { extra: { "x-ide-goal-rev": String(rev) } } : {}),
   };
 
+  // 取消或审批策略在等待/异步前置处理后收紧时，不得再发起顾问请求（外部副作用）。
+  const refused = await refuseBeforeSideEffect(type, ctx, "advisor.consultAdvisor");
+  if (refused) return refused;
   try {
     const response = await client.consultAdvisor(payload, headers, ctx.signal);
     const advice = String(response?.advice ?? "").trim();

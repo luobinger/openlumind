@@ -15,6 +15,8 @@
 import { scanCredentialBeforePersist } from "./credentialScanner";
 import {
   errorMessage,
+  refuseBeforeSideEffect,
+  throwIfCancelled,
   type ContextToolCallLike,
   type ContextToolHandlerContext,
   type ContextToolResult,
@@ -133,6 +135,7 @@ function isReaForbidden(error: unknown): boolean {
 async function scanLocalSkills(
   ctx: ContextToolHandlerContext,
 ): Promise<{ root: string; skills: SkillDoc[] }> {
+  throwIfCancelled(ctx);
   const rawRoot = await ctx.invoke("skills_dir");
   const root =
     typeof rawRoot === "string" ? rawRoot.replace(/\\/g, "/").replace(/\/+$/, "") : "";
@@ -141,6 +144,7 @@ async function scanLocalSkills(
   const entries = Array.isArray(rawEntries) ? rawEntries : [];
   const skills: SkillDoc[] = [];
   for (const entry of entries) {
+    throwIfCancelled(ctx);
     if (!entry || typeof entry !== "object") continue;
     const record = entry as Record<string, unknown>;
     const dirName = String(record.name ?? "").trim();
@@ -201,6 +205,7 @@ export async function executeSkillReadTool(
   // 目录枚举不可用或只给了裸目录名时，再按规范名直查一次 `<技能库>/<name>/SKILL.md`。
   if (!hit && localRoot && /^[A-Za-z0-9._-]+$/.test(want) && want !== "." && want !== "..") {
     if (skillPermitted(ctx, want)) {
+      throwIfCancelled(ctx);
       const dirPath = `${localRoot}/${want}`;
       try {
         const raw = await ctx.invoke("read_text_file", { path: `${dirPath}/SKILL.md` });
@@ -227,6 +232,8 @@ export async function executeSkillReadTool(
   let gatewayError: unknown = null;
   let gatewayConsulted = false;
   if (!hit && ctx.gatewayClient?.getSkill) {
+    const refused = await refuseBeforeSideEffect(type, ctx, "skill.gateway_getSkill");
+    if (refused) return refused;
     gatewayConsulted = true;
     try {
       const response = await ctx.gatewayClient.getSkill(want, ctx.signal);
@@ -367,6 +374,8 @@ export async function executeSkillSaveTool(
     rootError = error;
   }
 
+  const refused = await refuseBeforeSideEffect(type, ctx, "saveskill.skills_write_file");
+  if (refused) return refused;
   try {
     const written = await ctx.invoke("skills_write_file", {
       name: slug,

@@ -79,6 +79,12 @@ export interface ContextToolCallLike {
   allowedTools?: string[];
 }
 
+/** 副作用前最后复核的拒绝原因（取消或审批策略收紧）。 */
+export interface ContextToolAuthorizationRefusal {
+  readonly code: string;
+  readonly message?: string;
+}
+
 /** 宿主在执行工具时补充的运行时上下文（非 Wave3HostDeps 的静态依赖）。 */
 export interface ContextToolExecutionContext {
   session?: ContextToolSessionLike;
@@ -92,6 +98,13 @@ export interface ContextToolExecutionContext {
   setting?: (name: string) => unknown;
   skillsChanged?: () => void;
   isCancelled?: () => boolean;
+  /**
+   * 实际副作用前的最后复核（审批策略收紧/取消）。异步前置读取后策略可能已变化，
+   * 执行器必须在真正写入/发起咨询前调用；返回非空即拒绝。
+   */
+  authorizeSideEffect?: (
+    stage: string,
+  ) => Promise<ContextToolAuthorizationRefusal | null> | ContextToolAuthorizationRefusal | null;
 }
 
 export interface ContextToolHandlerContext extends ContextToolExecutionContext {
@@ -142,4 +155,39 @@ export function errorMessage(error: unknown): string {
     if (message.trim()) return message;
   }
   return String(error ?? "未知错误");
+}
+
+export function throwIfCancelled(ctx: ContextToolExecutionContext): void {
+  if (ctx.signal?.aborted || ctx.isCancelled?.()) {
+    throw new Error("任务已取消，工具未执行");
+  }
+}
+
+/**
+ * 实际副作用前的最后复核：先看取消，再问宿主授权（审批策略是否在等待/异步读取后收紧）。
+ * 返回非空结果时调用方必须直接返回该拒绝结果，不得再调用 IPC 写入或网关咨询。
+ */
+export async function refuseBeforeSideEffect(
+  type: string,
+  ctx: ContextToolHandlerContext,
+  stage: string,
+): Promise<ContextToolResult | null> {
+  throwIfCancelled(ctx);
+  if (typeof ctx.authorizeSideEffect !== "function") {
+    return null;
+  }
+  const refusal = await ctx.authorizeSideEffect(stage);
+  if (!refusal) {
+    return null;
+  }
+  const code = String(refusal.code || "AUTHORIZATION_REFUSED");
+  const message = String(refusal.message || `[DENIED] ${code}`);
+  return {
+    type,
+    status: "denied",
+    ok: false,
+    attempted: false,
+    content: message,
+    failure: { attempted: false, code, message },
+  };
 }

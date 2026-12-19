@@ -153,11 +153,19 @@ export function createLoopApproval(
       return requiredApproval(policy, request) ?? decision;
     },
     beforeDispatch(signal: AbortSignal): ReceiptLike | undefined {
-      // 等待审批或 PreToolUse 期间收紧策略（auto→ask、ask→strict、开硬拦截）时，旧决定作废，交给新调用重新过门禁。
+      // 等待审批、PreToolUse 或上下文工具异步前置处理后收紧策略（auto→ask、ask→strict、开硬拦截）时，
+      // 旧决定作废，交给新调用重新过门禁；必须在任何实际副作用前调用。
       const now = currentPolicy(options);
       if (signal.aborted || !checked || isTightened(checked, now)) {
-        const code = signal.aborted ? "CANCELLED" : "APPROVAL_POLICY_CHANGED";
-        return { ok: false, attempted: false, content: code, failure: { attempted: false, code } };
+        const cancelled = signal.aborted;
+        const code = cancelled ? "CANCELLED" : "APPROVAL_POLICY_CHANGED";
+        return {
+          ok: false,
+          attempted: false,
+          status: cancelled ? "cancelled" : "denied",
+          content: code,
+          failure: { attempted: false, code },
+        };
       }
     },
   };

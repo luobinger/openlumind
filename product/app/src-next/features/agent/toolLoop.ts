@@ -271,6 +271,10 @@ function mcpActionOf(type: string, raw: Record<string, unknown>): string {
 }
 
 function hasLocalSideEffect(call: AgentToolCall, type: string, raw: Record<string, unknown>): boolean {
+  // Wave3 上下文工具：memory 会持久化落盘，advisor 会发起外部咨询（本地网关），均非只读查询。
+  if (type === "memory" || type === "advisor") {
+    return true;
+  }
   if (type === "term_write" || type === "termtask") {
     return true;
   }
@@ -296,6 +300,10 @@ function hasLocalSideEffect(call: AgentToolCall, type: string, raw: Record<strin
 }
 
 function hasLocalWriteFlag(call: AgentToolCall, type: string, raw: Record<string, unknown>): boolean {
+  // 记忆持久化属于写入类副作用，ask/strict 档位必须逐次审批。
+  if (type === "memory") {
+    return true;
+  }
   if (isTerminalWrite(type, raw)) {
     return true;
   }

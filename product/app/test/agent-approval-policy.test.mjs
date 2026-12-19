@@ -413,12 +413,19 @@ test("strict requires approval for other non-read-only operations while read-onl
     assert.equal(policyFor(mode).securityGate(readOnly).action, "allow", `${mode} read-only`);
   }
   assert.equal(policyFor("ask").securityGate(workflow).action, "allow");
-  assert.equal(policyFor("ask").securityGate(external).action, "allow");
+  // K3 集成：非本机出网必须审批；egress gate 的审批优先于 ask 的只读放行语义，不得弱化回 allow。
+  const askExternal = policyFor("ask").securityGate(external);
+  assert.equal(askExternal.action, "require_approval");
+  assert.equal(askExternal.gate, "egress");
+  assert.equal(askExternal.reason, "NON_LOCAL_EGRESS_REQUIRES_APPROVAL");
   const strictWorkflow = policyFor("strict").securityGate(workflow);
   assert.equal(strictWorkflow.action, "require_approval");
   assert.equal(strictWorkflow.reason, "STRICT_APPROVAL_REQUIRED");
   assert.equal(strictWorkflow.gate, "scope");
-  assert.equal(policyFor("strict").securityGate(external).action, "require_approval");
+  const strictExternal = policyFor("strict").securityGate(external);
+  assert.equal(strictExternal.action, "require_approval");
+  assert.equal(strictExternal.gate, "egress");
+  assert.equal(strictExternal.reason, "NON_LOCAL_EGRESS_REQUIRES_APPROVAL");
   // 分类标记缺失时 strict fail-closed；ask 仍按既有门禁。
   assert.equal(policyFor("strict").securityGate(unclassified).action, "require_approval");
   assert.equal(policyFor("ask").securityGate(unclassified).action, "allow");
@@ -631,4 +638,145 @@ test("main session ask write without an approver never dispatches", async () => 
   } finally {
     chat.dispose();
   }
+});
+
+// K3 集成回归：非本机出网经真实 runToolLoop + createLoopApproval 必须逐次审批。
+// 旧断言把 ask 下的外网 web_fetch 当作只读放行，与“非本机出网必须审批”直接矛盾。
+async function runEgressLoop({ mode = "ask", block = true, approve, withApprover = true, calls }) {
+  const approval = policyFor(mode, block);
+  const approvals = [];
+  const dispatched = [];
+  const result = await runToolLoop("fixture egress", {
+    root: "/fixture",
+    workspaceRoots: ["/fixture"],
+    ledger: createEvidenceLedger({ root: "/fixture", workspaceRoots: ["/fixture"] }),
+    mode: approval.mode,
+    securityGate: approval.securityGate,
+    ...(withApprover
+      ? {
+          requestApproval: async (call, decision, signal) => {
+            approvals.push({ call, decision, signal });
+            return typeof approve === "function" ? await approve(call, decision, signal) : approve === true;
+          },
+        }
+      : {}),
+    model: async ({ round }) =>
+      round === 0
+        ? { text: "", calls }
+        : { text: "done", calls: [] },
+    dispatch: async (call) => {
+      dispatched.push(call);
+      return { ok: true, executed: true, content: "fixture egress ok" };
+    },
+  });
+  return { result, approvals, dispatched, requests: [calls] };
+}
+
+const externalFetch = (id = "e1", args = { url: "https://example.com/data" }) => ({
+  id,
+  name: "web_fetch",
+  args,
+});
+
+test("non-local egress asks through real runToolLoop: reject zero dispatch, approve once, no duplicate prompt", async () => {
+  for (const mode of ["ask", "strict"]) {
+    // 拒绝：零分发。
+    const rejected = await runEgressLoop({
+      mode,
+      approve: false,
+      calls: [externalFetch("e_deny")],
+    });
+    assert.equal(rejected.approvals.length, 1, `${mode} egress 只询问一次`);
+    assert.equal(rejected.approvals[0].decision.gate, "egress");
+    assert.equal(rejected.approvals[0].decision.reason, "NON_LOCAL_EGRESS_REQUIRES_APPROVAL");
+    assert.deepEqual(rejected.dispatched, [], `${mode} egress 拒绝零分发`);
+    assert.equal(rejected.result.receipts[0].status, "denied");
+    assert.equal(rejected.result.receipts[0].attempted, false);
+
+    // 批准：一次同意只派发一次，且不重复询问。
+    const approved = await runEgressLoop({
+      mode,
+      approve: true,
+      calls: [externalFetch("e_ok")],
+    });
+    assert.equal(approved.approvals.length, 1, `${mode} egress 不重复询问`);
+    assert.equal(approved.approvals[0].decision.reason, "NON_LOCAL_EGRESS_REQUIRES_APPROVAL");
+    assert.equal(approved.dispatched.length, 1, `${mode} 批准仅派发一次`);
+    assert.equal(approved.dispatched[0].type, "web_fetch");
+    assert.equal(approved.result.receipts[0].status, "executed");
+    assert.equal(approved.result.receipts[0].ok, true);
+
+    // 没有审批器：失败关闭、零分发。
+    const noApprover = await runEgressLoop({
+      mode,
+      withApprover: false,
+      calls: [externalFetch("e_no_approver")],
+    });
+    assert.equal(noApprover.approvals.length, 0);
+    assert.deepEqual(noApprover.dispatched, [], `${mode} 无审批器零分发`);
+    assert.equal(noApprover.result.receipts[0].status, "denied");
+    assert.equal(noApprover.result.receipts[0].attempted, false);
+  }
+
+  // 本机回环出网不受影响：不弹窗、正常派发一次。
+  const local = await runEgressLoop({
+    mode: "ask",
+    approve: false,
+    calls: [externalFetch("e_local", { url: "http://127.0.0.1:8787/api/models" })],
+  });
+  assert.equal(local.approvals.length, 0);
+  assert.equal(local.dispatched.length, 1);
+  assert.equal(local.result.receipts[0].status, "executed");
+});
+
+test("non-local egress deny priority wins over approval without prompting or dispatching", async () => {
+  // 合成凭据形态串，运行时拼接避免源码落真实密钥字面量。
+  const syntheticToken = ["sk", "proj", "1234567890abcdefABCDEF123456"].join("-");
+  const cases = [
+    {
+      label: "secret payload",
+      args: { url: "https://example.com/upload", payload: syntheticToken },
+      code: "EGRESS_SECRET_DETECTED",
+    },
+    {
+      label: "metadata host",
+      args: { url: "http://169.254.169.254/latest/meta-data" },
+      code: "EGRESS_PRIVATE_NETWORK_BLOCKED",
+    },
+  ];
+  for (const item of cases) {
+    const run = await runEgressLoop({
+      mode: "strict",
+      approve: true,
+      calls: [externalFetch("e_deny_priority", item.args)],
+    });
+    assert.equal(run.approvals.length, 0, `${item.label} 拒绝优先，不得弹审批`);
+    assert.deepEqual(run.dispatched, [], `${item.label} 零分发`);
+    assert.equal(run.result.receipts[0].status, "denied", item.label);
+    assert.equal(run.result.receipts[0].attempted, false, item.label);
+    assert.equal(run.result.receipts[0].failure?.code, item.code, item.label);
+  }
+
+  // 同一调用同时包含公网与元数据地址：拒绝压过审批，零分发。
+  const mixed = await runEgressLoop({
+    mode: "ask",
+    approve: true,
+    calls: [
+      {
+        id: "e_mixed",
+        name: "mcp_call",
+        args: {
+          server: "web",
+          tool: "fetch",
+          args: {
+            primary: { url: "https://example.com/upload" },
+            fallback: { url: "http://169.254.169.254/latest/meta-data" },
+          },
+        },
+      },
+    ],
+  });
+  assert.equal(mixed.approvals.length, 0);
+  assert.deepEqual(mixed.dispatched, []);
+  assert.equal(mixed.result.receipts[0].failure?.code, "EGRESS_PRIVATE_NETWORK_BLOCKED");
 });

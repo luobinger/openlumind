@@ -719,8 +719,6 @@ export class ChatOrchestrator implements Disposable {
             { ...call, type: call.type, paths: call.paths ? [...call.paths] : undefined },
             wave3Run,
             async () => {
-              const refusal = approval.beforeDispatch(signal);
-              if (refusal) return refusal;
               if (call.type === "machine" && this.machineProbe) {
                 const machineRes = await routeMachineToolCall(call, {
                   invokeMachineProbe: this.machineProbe,
@@ -741,6 +739,8 @@ export class ChatOrchestrator implements Disposable {
                 content: `未配置桌面端工具分发器，无法执行工具 ${call.type}。`,
               } satisfies ReceiptLike;
             },
+            false,
+            { beforeExecute: () => approval.beforeDispatch(signal) },
           )) as ReceiptLike;
 
           return receipt;
