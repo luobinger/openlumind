@@ -210,10 +210,47 @@ pub fn recovery_mirror_dir(app: &AppHandle) -> Result<PathBuf, String> {
         .path()
         .app_data_dir()
         .map_err(|e| format!("app data dir unavailable: {e}"))?;
-    Ok(app_data.join("chat-mirror-recovery"))
+    Ok(recovery_dir_in(&app_data))
+}
+
+pub(crate) fn recovery_dir_in(root: &Path) -> PathBuf {
+    root.join("chat-mirror-recovery")
+}
+
+pub(crate) const RECOVERY_HEADER: &str = "_openlumindRecovery";
+
+// 旧 IPC 仍可维护自己的无版本存档，但不能拆散 SQLite 已确认的三件套。
+pub(crate) fn lock_recovery(dir: &Path) -> Result<std::fs::File, &'static str> {
+    std::fs::create_dir_all(dir).map_err(|_| "mirror directory unavailable")?;
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(dir.join(".writer.lock"))
+        .map_err(|_| "mirror lock unavailable")?;
+    file.lock().map_err(|_| "mirror lock failed")?;
+    Ok(file)
 }
 
 pub fn write_recovery_part_in(
+    dir: &Path,
+    diag_dir: Option<&Path>,
+    part: &str,
+    saved_at: Option<i64>,
+    body: &str,
+) -> Result<Value, String> {
+    let _lock = lock_recovery(dir)?;
+    if read_recovery_part_in(false, dir, diag_dir, "open")?
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .is_some_and(|doc| doc.get(RECOVERY_HEADER).is_some())
+    {
+        return Err("chat mirror is managed by the conversation store".into());
+    }
+    write_locked_part(dir, diag_dir, part, saved_at, body)
+}
+
+pub(crate) fn write_locked_part(
     dir: &Path,
     diag_dir: Option<&Path>,
     part: &str,
@@ -282,7 +319,8 @@ pub fn write_recovery_part_in(
     }))
 }
 
-fn read_recovery_part_in(
+pub(crate) fn read_recovery_part_in(
+    require_encrypted: bool,
     dir: &Path,
     diag_dir: Option<&Path>,
     part: &str,
@@ -344,6 +382,9 @@ fn read_recovery_part_in(
             }
         }
     } else {
+        if require_encrypted {
+            return Err("recovery part is not encrypted".into());
+        }
         Ok(Some(stored))
     }
 }
@@ -353,9 +394,9 @@ pub fn read_recovery_in(
     diag_dir: Option<&Path>,
 ) -> Result<ChatMirrorReadPayload, String> {
     Ok(ChatMirrorReadPayload {
-        open: read_recovery_part_in(dir, diag_dir, "open")?,
-        closed: read_recovery_part_in(dir, diag_dir, "closed")?,
-        roster: read_recovery_part_in(dir, diag_dir, "roster")?,
+        open: read_recovery_part_in(false, dir, diag_dir, "open")?,
+        closed: read_recovery_part_in(false, dir, diag_dir, "closed")?,
+        roster: read_recovery_part_in(false, dir, diag_dir, "roster")?,
     })
 }
 

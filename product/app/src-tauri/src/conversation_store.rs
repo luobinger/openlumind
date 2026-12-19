@@ -11,6 +11,8 @@ use tokio::sync::Mutex;
 // Chat history is local-first. The snapshot is only compact prompt/session state;
 // exact transcript records are append-only, per-session events grouped into small
 // segments. This keeps a long chat from rewriting its entire lifetime on every turn.
+mod recovery;
+
 static POOL: LazyLock<Mutex<Option<SqlitePool>>> = LazyLock::new(|| Mutex::new(None));
 static SNAPSHOT_SAVE_MUTEX: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 const SNAPSHOT_SCOPE: &str = "main";
@@ -690,6 +692,9 @@ pub(crate) async fn open_pool_in_dir(dir: &std::path::Path) -> Result<SqlitePool
     crate::data_permissions::secure_file(&database);
     crate::data_permissions::secure_file(&dir.join("conversations.sqlite3-wal"));
     crate::data_permissions::secure_file(&dir.join("conversations.sqlite3-shm"));
+    if let Err(reason) = recovery::repair(&pool, dir).await {
+        tracing::warn!(reason, "conversation mirror recovery skipped");
+    }
     Ok(pool)
 }
 
@@ -3893,7 +3898,19 @@ async fn save_snapshot_for_scope_with_diag(
     .await;
 
     match res {
-        Ok(save) => Ok(save),
+        Ok(save) => {
+            // 只镜像确认提交的全局版本。失败不能把一次成功的 SQLite 写入报告为失败。
+            if scope == SNAPSHOT_SCOPE && !save.unchanged && !save.deferred {
+                if let Some(dir) = diag_dir {
+                    if let Err(reason) = recovery::publish(pool, dir, save.revision).await {
+                        tracing::warn!(reason, "conversation mirror not updated");
+                    }
+                } else {
+                    tracing::warn!("conversation mirror directory unavailable");
+                }
+            }
+            Ok(save)
+        }
         Err((stage, err)) => {
             record_archive_error(
                 diag_dir,
@@ -4276,6 +4293,31 @@ mod session_index_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn committed_snapshot_recovers_exact_generation_only() {
+        let dir = rendered_test_dir();
+        let pool = open_pool_in_dir(&dir).await.unwrap();
+        let snap = json!({"sessions":[{"id":"one","name":"fixture"}],
+            "closedSessions":[{"id":"two"}],"activeIdx":0,"custom":true});
+        let save = save_snapshot_for_scope_with_diag(&pool, SNAPSHOT_SCOPE, snap,
+            Some(&dir), "conversation_snapshot_save").await.unwrap();
+        let mirror = dir.join("chat-mirror-recovery");
+        let parts = crate::chat_mirror::read_recovery_in(&mirror, None).unwrap();
+        assert!(parts.open.is_some() && parts.closed.is_some() && parts.roster.is_some());
+        let before = load_raw_snapshot_for_scope(&pool, SNAPSHOT_SCOPE).await.unwrap().unwrap();
+        assert_eq!(before.0, save.revision);
+        sqlx::query("UPDATE conversation_state SET payload = 'broken'").execute(&pool).await.unwrap();
+        pool.close().await;
+        let pool = open_pool_in_dir(&dir).await.unwrap();
+        let after = load_raw_snapshot_for_scope(&pool, SNAPSHOT_SCOPE).await.unwrap().unwrap();
+        assert_eq!(after, before);
+        delete_session(&pool, "two").await.unwrap();
+        sqlx::query("UPDATE conversation_state SET payload = 'broken'").execute(&pool).await.unwrap();
+        pool.close().await;
+        let pool = open_pool_in_dir(&dir).await.unwrap();
+        assert!(load_raw_snapshot_for_scope(&pool, SNAPSHOT_SCOPE).await.is_err());
+    }
 
     #[tokio::test]
     async fn corrupt_snapshot_is_preserved_and_healthy_history_is_restored() {

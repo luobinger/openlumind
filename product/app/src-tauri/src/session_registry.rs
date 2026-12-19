@@ -65,11 +65,24 @@ fn registry_path() -> Result<PathBuf, String> {
     Ok(crate::mcp::app_dir()?.join("sessions").join("registry.json"))
 }
 
-fn load_state(path: &Path) -> RegistryState {
-    let Ok(bytes) = std::fs::read(path) else {
-        return RegistryState::default();
+// registry.json 每次原子替换，锁它本身会在 rename 后失效。独立锁覆盖跨进程读改写。
+fn load_locked(path: &Path) -> Result<(std::fs::File, RegistryState), String> {
+    let dir = path.parent().ok_or("session_registry missing directory")?;
+    std::fs::create_dir_all(dir).map_err(|_| "session_registry directory unavailable")?;
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(dir.join(".registry.lock"))
+        .map_err(|_| "session_registry lock unavailable")?;
+    lock.lock().map_err(|_| "session_registry lock failed")?;
+    let state = match std::fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| "session_registry corrupt")?,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => RegistryState::default(),
+        Err(_) => return Err("session_registry read failed".into()),
     };
-    serde_json::from_slice(&bytes).unwrap_or_default()
+    Ok((lock, state))
 }
 
 fn save_state(path: &Path, state: &RegistryState) -> Result<(), String> {
@@ -118,6 +131,9 @@ fn safe_session_id(raw: &str) -> String {
     let trimmed = out.trim_matches('.').to_string();
     if trimmed.is_empty() {
         "session".to_string()
+    } else if trimmed.eq_ignore_ascii_case("registry") || trimmed.eq_ignore_ascii_case("closed") {
+        // 旧会话 ID 未必有 sess_ 前缀；同目录还存有 registry.json 和 closed.json。
+        format!(".session-{trimmed}")
     } else {
         trimmed
     }
@@ -542,8 +558,16 @@ fn put_in_path(
     let session_id = validate_session_id(raw_id)?;
     obj.insert("sessionId".to_string(), Value::String(session_id.clone()));
 
-    let mut state = load_state(path);
+    let (_lock, mut state) = load_locked(path)?;
     prune_state(&mut state, now, pid);
+    if let Some(owner) = state.entries.get(&session_id) {
+        if (owner.pid != pid || owner.window_label != window_label)
+            && now.saturating_sub(owner.last_beat_at) <= LIVE_BEAT_TTL_MS
+            && (owner.pid == pid || pid_is_alive(owner.pid))
+        {
+            return Err("session_registry already owned by another window".into());
+        }
+    }
     state.entries.insert(
         session_id.clone(),
         RegistryEntry {
@@ -567,7 +591,7 @@ fn beat_in_path(
     pid: u32,
     now: i64,
 ) -> Result<Vec<String>, String> {
-    let mut state = load_state(path);
+    let (_lock, mut state) = load_locked(path)?;
     let mut changed = prune_state(&mut state, now, pid);
     let mut missing = Vec::new();
     let mut seen = HashSet::new();
@@ -578,12 +602,9 @@ fn beat_in_path(
             continue;
         }
         match state.entries.get_mut(trimmed) {
-            Some(entry) if entry.pid == pid => {
+            Some(entry) if entry.pid == pid && entry.window_label == window_label => {
                 entry.last_beat_at = now;
                 entry.updated_at = now;
-                if !window_label.is_empty() {
-                    entry.window_label = window_label.to_string();
-                }
                 changed = true;
             }
             _ => {
@@ -598,9 +619,14 @@ fn beat_in_path(
     Ok(missing)
 }
 
-fn remove_in_path(path: &Path, session_id: &str) -> Result<(), String> {
+fn remove_in_path(path: &Path, session_id: &str, window_label: &str, pid: u32) -> Result<(), String> {
     let id = validate_session_id(session_id)?;
-    let mut state = load_state(path);
+    let (_lock, mut state) = load_locked(path)?;
+    if state.entries.get(&id).is_some_and(|entry| {
+        entry.pid != pid || entry.window_label != window_label
+    }) {
+        return Ok(());
+    }
     if let Some(entry) = state.entries.remove(&id) {
         save_state(path, &state)?;
         if let Some(dir) = path.parent() {
@@ -609,6 +635,10 @@ fn remove_in_path(path: &Path, session_id: &str) -> Result<(), String> {
         let _ = write_roster(path, &state);
         // Leave a three-section resume summary for the session that just closed, built
         // from the record the registry already holds (no transcript needed).
+        // Next 只报 sessionId，不能用空摘要覆盖已有交接记录。
+        if entry.record.len() == 1 {
+            return Ok(());
+        }
         if let Some(app_dir) = path.parent().and_then(|p| p.parent()) {
             let _ = write_project_summary_in(app_dir, &Value::Object(entry.record));
         }
@@ -617,7 +647,7 @@ fn remove_in_path(path: &Path, session_id: &str) -> Result<(), String> {
 }
 
 fn remove_window_in_path(path: &Path, window_label: &str, pid: u32) -> Result<(), String> {
-    let mut state = load_state(path);
+    let (_lock, mut state) = load_locked(path)?;
     let before = state.entries.len();
     let removed: Vec<Value> = state
         .entries
@@ -648,9 +678,9 @@ fn list_in_path<F>(
 where
     F: Fn(&str) -> bool,
 {
-    let mut state = load_state(path);
+    let (_lock, mut state) = load_locked(path)?;
     if prune_state(&mut state, now, current_pid) {
-        let _ = save_state(path, &state);
+        save_state(path, &state)?;
     }
 
     let mut items: Vec<(i64, Value)> = state
@@ -699,7 +729,7 @@ where
 }
 
 fn awake_in_path(path: &Path, until: i64) -> Result<(), String> {
-    let mut state = load_state(path);
+    let (_lock, mut state) = load_locked(path)?;
     state.awake_until = until.max(0);
     save_state(path, &state)
 }
@@ -909,7 +939,9 @@ pub fn remove_window(window_label: &str) {
     let Ok(path) = registry_path() else {
         return;
     };
-    let _ = remove_window_in_path(&path, window_label, std::process::id());
+    if remove_window_in_path(&path, window_label, std::process::id()).is_err() {
+        tracing::warn!("session_registry window cleanup failed");
+    }
 }
 
 #[tauri::command]
@@ -918,6 +950,9 @@ pub fn session_registry_put(window: tauri::WebviewWindow, record: Value) -> Resu
         .lock()
         .map_err(|_| "session_registry lock poisoned".to_string())?;
     let path = registry_path()?;
+    if window.get_webview_window(window.label()).is_none() {
+        return Err("session_registry window closed".into());
+    }
     put_in_path(
         &path,
         record,
@@ -946,12 +981,12 @@ pub fn session_registry_beat(
 }
 
 #[tauri::command]
-pub fn session_registry_remove(session_id: String) -> Result<(), String> {
+pub fn session_registry_remove(window: tauri::WebviewWindow, session_id: String) -> Result<(), String> {
     let _guard = REGISTRY_LOCK
         .lock()
         .map_err(|_| "session_registry lock poisoned".to_string())?;
     let path = registry_path()?;
-    remove_in_path(&path, &session_id)
+    remove_in_path(&path, &session_id, window.label(), std::process::id())
 }
 
 #[tauri::command]
@@ -995,6 +1030,57 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("sessions").join("registry.json");
         (dir, path)
+    }
+
+    #[test]
+    fn other_window_cannot_steal_or_refresh_before_expiry() {
+        let (_dir, path) = temp_registry_path("owner");
+        let pid = std::process::id();
+        let put = |label: &str, now| put_in_path(&path, json!({"sessionId":"shared"}), label, pid, now);
+        put("one", 1).unwrap();
+        let ids = vec!["shared".to_string()];
+        assert_eq!(beat_in_path(&path, &ids, "two", pid, 2).unwrap(), ids);
+        assert!(put("two", LIVE_BEAT_TTL_MS + 1).is_err());
+        put("two", LIVE_BEAT_TTL_MS + 2).unwrap();
+        remove_in_path(&path, "shared", "one", pid).unwrap();
+        remove_in_path(&path, "shared", "two", pid + 1).unwrap();
+        remove_window_in_path(&path, "one", pid).unwrap();
+        let listed = list_in_path(&path, "two", pid, LIVE_BEAT_TTL_MS + 3, |_| true).unwrap();
+        assert_eq!(listed[0]["here"], true);
+    }
+
+    #[test]
+    fn restart_reclaims_dead_owner_and_ignores_old_cleanup() {
+        let (_, path) = temp_registry_path("restart");
+        let pid = std::process::id();
+        let record = json!({"sessionId":"orphan"});
+        put_in_path(&path, record.clone(), "main", 0, 100).unwrap();
+        put_in_path(&path, record, "main", pid, 101).unwrap();
+        remove_window_in_path(&path, "main", 0).unwrap();
+        let rows = list_in_path(&path, "main", pid, 102, |_| true).unwrap();
+        assert_eq!(rows[0]["here"], true);
+        assert_eq!(rows[0]["live"], true);
+    }
+
+    #[test]
+    fn reserved_roster_names_do_not_clobber_registry_or_closed_history() {
+        let (_, path) = temp_registry_path("reserved");
+        let pid = std::process::id();
+        for id in ["closed", "registry"] {
+            put_in_path(&path, json!({"sessionId":id}), "one", pid, 100).unwrap();
+        }
+        let listed = list_in_path(&path, "one", pid, 101, |_| true).unwrap();
+        assert_eq!(listed.len(), 2);
+        assert!(!path.with_file_name("closed.json").exists());
+    }
+
+    #[test]
+    fn corrupt_registry_is_not_an_empty_registry() {
+        let (_, path) = temp_registry_path("broken");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "{broken").unwrap();
+        assert!(put_in_path(&path, json!({"sessionId":"s"}), "main", 1, 100).is_err());
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "{broken");
     }
 
     #[test]
@@ -1068,9 +1154,9 @@ mod tests {
 
         // Awake records timestamp.
         awake_in_path(&path, now + 60_000).unwrap();
-        assert_eq!(load_state(&path).awake_until, now + 60_000);
+        assert_eq!(load_locked(&path).unwrap().1.awake_until, now + 60_000);
         awake_in_path(&path, -42).unwrap();
-        assert_eq!(load_state(&path).awake_until, 0);
+        assert_eq!(load_locked(&path).unwrap().1.awake_until, 0);
 
         // Remove window cleans only that window's entries.
         remove_window_in_path(&path, "win-2", pid).unwrap();
@@ -1079,8 +1165,8 @@ mod tests {
         assert_eq!(after_win[0]["sessionId"], "s-main");
 
         // Remove single session is idempotent.
-        remove_in_path(&path, "s-main").unwrap();
-        remove_in_path(&path, "s-main").unwrap();
+        remove_in_path(&path, "s-main", "main", pid).unwrap();
+        remove_in_path(&path, "s-main", "main", pid).unwrap();
         assert!(list_in_path(&path, "main", pid, now + 8000, |_| true)
             .unwrap()
             .is_empty());
@@ -1098,7 +1184,7 @@ mod tests {
         assert!(put_in_path(&path, json!({}), "main", pid, now).is_err());
         assert!(put_in_path(&path, json!({"sessionId": "   "}), "main", pid, now).is_err());
         assert!(put_in_path(&path, json!({"sessionId": "bad\nid"}), "main", pid, now).is_err());
-        assert!(remove_in_path(&path, "").is_err());
+        assert!(remove_in_path(&path, "", "main", pid).is_err());
 
         put_in_path(&path, json!({"sessionId": "old-one"}), "main", pid, now).unwrap();
         let later = now + PRUNE_DEAD_TTL_MS + 1;
@@ -1166,7 +1252,7 @@ mod tests {
         assert_eq!(alpha["cwd"], "/tmp/alpha");
         assert_eq!(alpha["pid"], pid);
 
-        remove_in_path(&path, "s-alpha").unwrap();
+        remove_in_path(&path, "s-alpha", "main", pid).unwrap();
         let index = std::fs::read_to_string(sessions.join("INDEX.md")).unwrap();
         assert!(!index.contains("Alpha Chat"), "{index}");
         assert!(index.contains("Beta Chat"), "{index}");
@@ -1238,7 +1324,7 @@ mod tests {
         let now = 1_700_000_000_000_i64;
         put_in_path(&path, json!({"sessionId":"c1","name":"One","cwd":"/tmp/x","activeAt":now}), "main", pid, now).unwrap();
         put_in_path(&path, json!({"sessionId":"c2","name":"Two","cwd":"/tmp/x","activeAt":now+1}), "main", pid, now+1).unwrap();
-        remove_in_path(&path, "c1").unwrap();
+        remove_in_path(&path, "c1", "main", pid).unwrap();
 
         let sessions = path.parent().unwrap();
         let closed: Value =

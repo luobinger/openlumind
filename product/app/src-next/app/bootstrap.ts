@@ -36,6 +36,7 @@ import {
   isBrowserDemoPreviewEnabled,
   type ApprovalQueueController,
 } from "@/app/runtimeWiring";
+import { bindSessionPresence } from "@/app/sessionPresence";
 import { createDesktopTranscriptLoader } from "@/app/sessionHistory";
 import { installCloseToBackgroundLifecycle } from "@/app/windowLifecycle";
 import {
@@ -485,6 +486,7 @@ export function createAppKernel(): AppKernel {
   store.add(chatOrchestrator);
   resolveHostSessionId = () => chatOrchestrator.getState().sessionId;
   sessionsStore.setActiveSession(chatOrchestrator.getState().sessionId);
+  if (isTauriRuntime) store.add(bindSessionPresence(chatOrchestrator, sessionsStore));
 
   const initialActiveModel = modelStore.getActiveModel();
   const agentBarModel = createAgentBarModel({
