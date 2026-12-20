@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { register } from "tsx/esm/api";
 
 register();
-const { buildDynamicMcpTools, WIRED_TOOL_CONTRACTS } =
+const { buildDynamicMcpTools, buildToolRequestPlan, WIRED_TOOL_CONTRACTS } =
   await import("../src-next/features/agent/toolContract.ts");
 const { executeSkillReadTool } = await import("../src-next/features/context/skillTools.ts");
 const { canonicalizeModelToolCall } = await import("../src-next/features/context/toolProtocol.ts");
@@ -24,8 +24,21 @@ const dynamicMcpTools = buildDynamicMcpTools([{ name: "fixture", enabled: true, 
   { name: "frozen", frozen: true },
 ] }]);
 
+const AGENT_READ_SKILL_SCHEMA = {
+  type: "object",
+  properties: { name: { type: "string" }, args: { type: "string" } },
+  required: ["name"],
+  additionalProperties: false,
+};
+const PLAN_READ_SKILL_SCHEMA = {
+  type: "object",
+  properties: { name: { type: "string" } },
+  required: ["name"],
+  additionalProperties: false,
+};
+
 // 捕获真实编排器和 GatewayClient 序列化后的请求，所有 fetch 都在内存终止。
-async function request(mode, settings, dynamic = []) {
+async function request(mode, settings, dynamic = [], options = {}) {
   const sessionId = "fixture-" + mode;
   const requests = [];
   const gatewayClient = new GatewayClient({
@@ -45,6 +58,7 @@ async function request(mode, settings, dynamic = []) {
     sessionId, initialStore: new ChatStore({ sessionId }), gatewayClient, model: "fixture",
     workspaceRoot: "/ws/fixture", offlineDemoOnGatewayUnavailable: false,
     toolDispatch: async () => assert.fail("no tool calls in fixture"),
+    interactiveQuestionHost: options.interactiveQuestionHost === true,
     mcpToolsProvider: () => dynamic, toolSettingsProvider: () => settings,
     wave3Deps: { storage: new MemoryStorage(), invoke: async () => ({ enabled: false }), notify: () => {} },
   });
@@ -62,6 +76,10 @@ const cases = {
   wallOff: await request("agent", { wallAutoAdvisor: false }, dynamicMcpTools),
   on: await request("agent", { advisor: true, wallAutoAdvisor: true }, dynamicMcpTools),
   plan: await request("plan", {}, dynamicMcpTools),
+  // Plan 之后再发 Agent 请求，验证静态声明没有跨模式缓存污染。
+  agentAfterPlan: await request("agent", { advisor: false }),
+  // 真实交互宿主可用时 Agent 追加 ask_user，read_skill 声明不因此改变。
+  host: await request("agent", { advisor: false }, [], { interactiveQuestionHost: true }),
   ask: await request("ask", {}, dynamicMcpTools),
   custom: {
     headers: { "x-ide-mode": "agent", "x-ide-tools": "git" },
@@ -144,7 +162,7 @@ for (const wire of ["chat", "responses", "anthropic"]) {
     "plan git", plan.git.parameters.properties.action.enum.join(","),
     "agent fs", agent.fs.parameters.properties.action.enum.join(","));
   test(wire + " explicit names, advisor switches, dynamic MCP and Ask", () => {
-    for (const key of ["off", "wallOff", "on", "plan", "ask"]) {
+    for (const key of ["off", "wallOff", "on", "plan", "agentAfterPlan", "host", "ask"]) {
       const actual = functions(key, wire);
       const names = cases[key].headers["x-ide-tools"].split(",").filter(Boolean);
       if (["wallOff", "on"].includes(key)) {
@@ -196,13 +214,12 @@ for (const wire of ["chat", "responses", "anthropic"]) {
         read_file: ["offset", "limit", "pages"], list_dir: ["depth"],
         search: ["glob", "context", "output_mode", "head_limit", "offset"],
         update_plan: ["scope", "plan_mode"], web_fetch: ["prompt"],
-        // 目录里的 read_skill.args 没有接线：Agent/Plan 都不得声明，既不能静默当完整支持，
-        // 也不能在 Agent 回落目录时重新暴露给模型。
-        read_skill: ["args"],
         browser: ["op", "args", "steps", "paths", "fields", "rpcArgs", "code",
           ...(mode === "plan" ? ["script", "url", "requestHeaders", "key", "tabOp"] : [])],
         ...(mode === "plan" ? {
           git: ["paths", "name", "create", "message", "index", "source", "target"],
+          // read_skill：Agent 声明可选 args；Plan 只读规划仅声明 name，不得声明 args。
+          read_skill: ["args"],
         } : {
           bash: ["background", "name", "purpose"], pwsh: ["background", "name", "purpose"],
           terminal: ["keys", "name", "command", "purpose", "timeout_secs", "kind", "limit", "pattern"],
@@ -213,9 +230,12 @@ for (const wire of ["chat", "responses", "anthropic"]) {
           task_update: ["activeForm", "owner", "metadata"],
         }),
       })) for (const k of keys) assert.ok(!(k in props(name)), name + "." + k);
-      assert.deepEqual(Object.keys(props("read_skill")), ["name"], mode + ".read_skill");
+      assert.deepEqual(tools.read_skill.parameters,
+        mode === "agent" ? AGENT_READ_SKILL_SCHEMA : PLAN_READ_SKILL_SCHEMA, mode + ".read_skill");
+      assert.deepEqual(Object.keys(props("read_skill")).sort(),
+        mode === "agent" ? ["args", "name"] : ["name"], mode + ".read_skill");
       assert.deepEqual(props("read_skill").name, { type: "string" });
-      assert.ok(tools.read_skill.parameters.required.includes("name"), mode + ".read_skill.required");
+      assert.deepEqual(tools.read_skill.parameters.required, ["name"], mode + ".read_skill.required");
       if (mode === "agent") {
         assert.deepEqual(Object.keys(props("task_create")).sort(), ["description", "subject"]);
         assert.deepEqual(tools.task_create.parameters.required, ["subject", "description"]);
@@ -286,16 +306,19 @@ for (const wire of ["chat", "responses", "anthropic"]) {
     }
   });
 
-  test(wire + " read_skill 只声明已接线的 name，Ask 零工具，旧客户端目录保持原样", () => {
-    for (const key of ["off", "on", "plan"]) {
+  test(wire + " read_skill Agent 声明 name 与可选 args，Plan 仅 name，Ask 零工具，旧客户端目录保持原样", () => {
+    for (const key of ["off", "wallOff", "on", "agentAfterPlan", "host"]) {
       const fn = functions(key, wire).read_skill;
-      assert.deepEqual(fn.parameters, {
-        type: "object",
-        properties: { name: { type: "string" } },
-        required: ["name"],
-        additionalProperties: false,
-      }, `${wire} ${key} read_skill 必须只暴露真实接线的 name`);
+      assert.deepEqual(fn.parameters, AGENT_READ_SKILL_SCHEMA,
+        `${wire} ${key} Agent read_skill 必须声明必填 name 与可选 args`);
+      assert.equal(fn.parameters.required.includes("args"), false, `${wire} ${key} args 必须可选`);
+      assert.doesNotMatch(String(fn.description), /authoriz|permission|授权|指令|instruction/i,
+        `${wire} ${key} read_skill 参数描述不得写成用户授权或指令`);
     }
+    const plan = functions("plan", wire).read_skill;
+    assert.deepEqual(plan.parameters, PLAN_READ_SKILL_SCHEMA, `${wire} Plan read_skill 必须仅声明 name`);
+    assert.equal(functions("host", wire).ask_user !== undefined, true, `${wire} 有宿主 Agent 下发 ask_user`);
+    assert.equal(functions("off", wire).ask_user, undefined, `${wire} 无宿主 Agent 不下发 ask_user`);
     const ask = functions("ask", wire);
     assert.equal(Object.keys(ask).length, 0, `${wire} Ask 必须零工具`);
     const originalReadSkill = catalog.find((fn) => fn.name === "read_skill");
@@ -305,6 +328,22 @@ for (const wire of ["chat", "responses", "anthropic"]) {
       `${wire} 旧客户端 read_skill 必须保持目录原样`);
   });
 }
+
+test("read_skill 声明不跨模式缓存污染：Plan 前后 Agent 均含 args，Plan 始终仅 name", () => {
+  const readSkill = (options) => {
+    const tool = buildToolRequestPlan(options).bodyTools
+      .find((entry) => entry.function.name === "read_skill");
+    assert.ok(tool, "read_skill 必须在 bodyTools 中");
+    return tool.function;
+  };
+  assert.deepEqual(readSkill({ gatewayMode: "plan" }).parameters, PLAN_READ_SKILL_SCHEMA);
+  assert.deepEqual(readSkill({ gatewayMode: "agent", advisorEnabled: false }).parameters, AGENT_READ_SKILL_SCHEMA);
+  assert.deepEqual(readSkill({ gatewayMode: "plan" }).parameters, PLAN_READ_SKILL_SCHEMA);
+  const agentTool = readSkill({ gatewayMode: "agent", advisorEnabled: false });
+  assert.deepEqual(agentTool.parameters, AGENT_READ_SKILL_SCHEMA);
+  assert.doesNotMatch(String(agentTool.description), /authoriz|permission|授权|指令|instruction/i);
+  assert.deepEqual(buildToolRequestPlan({ gatewayMode: "ask" }).bodyTools, []);
+});
 
 test("load_guide 三协议只注入目录原件 schema 与完整 id 描述（前端不复制），Ask 零工具", () => {
   const original = catalog.find((fn) => fn.name === "load_guide");

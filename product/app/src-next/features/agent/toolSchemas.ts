@@ -204,9 +204,13 @@ export function staticToolSchema(name: string, actions: readonly string[] | unde
         ["query"],
       );
     case "read_skill":
-      // 目录原件还带 args，但 Next 执行器 executeSkillReadTool 只按 name 读取，args 不参与执行。
-      // Agent 与 Plan 都显式声明确实接线的 name，防止 Agent 回落目录把未接线的 args 重新暴露给模型。
-      return schema("Read one installed skill by name.", strings("name"), ["name"]);
+      // 目录原件带 name 与 args。Agent 显式声明必填 name 与可选字符串 args（不再只声明 name
+      // 导致模型看不到目录参数）；Plan 只读规划仍只声明 name，避免把 args 暴露给 Plan；
+      // 两种模式都不声明兼容别名或其他字段。这里只负责三协议静态声明，参数语义与运行时校验
+      // 由执行器与模式守卫在联合接线中处理。
+      return plan
+        ? schema("Read one installed skill by name.", strings("name"), ["name"])
+        : schema("Read one installed skill by name.", strings("name", "args"), ["name"]);
     case "task_create":
       // 目录原件的 activeForm/metadata/scope 未接线（旧版与 Next 只存 subject/description），
       // 显式收窄 schema 防止模型以为这些参数会生效；带这些参数调用会被能力门禁拒绝。

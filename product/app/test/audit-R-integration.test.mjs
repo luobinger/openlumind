@@ -48,6 +48,18 @@ const CATALOG = JSON.parse(
   readFileSync(resolve(PRODUCT_DIR, "server/prompts/tools_01431.json"), "utf8"),
 ).map((entry) => entry.function);
 const CATALOG_MAP = Object.fromEntries(CATALOG.map((fn) => [fn.name, fn]));
+const AGENT_READ_SKILL_SCHEMA = {
+  type: "object",
+  properties: { name: { type: "string" }, args: { type: "string" } },
+  required: ["name"],
+  additionalProperties: false,
+};
+const PLAN_READ_SKILL_SCHEMA = {
+  type: "object",
+  properties: { name: { type: "string" } },
+  required: ["name"],
+  additionalProperties: false,
+};
 
 function resolvePython() {
   const venv = resolve(PRODUCT_DIR, "local_brain_gateway/.venv/bin/python");
@@ -342,6 +354,7 @@ async function captureNextRequest(options = {}) {
     workspaceRoot: options.workspaceRoot ?? "/ws/fixture",
     offlineDemoOnGatewayUnavailable: false,
     toolDispatch: async () => ({ ok: true, content: "fixture" }),
+    interactiveQuestionHost: options.interactiveQuestionHost === true,
     mcpToolsProvider: () => options.dynamic ?? [],
     toolSettingsProvider: () => options.settings ?? {},
     wave3Deps: {
@@ -376,6 +389,12 @@ const CAPTURED = {
     dynamic: DYNAMIC_TOOLS,
   }),
   plan: await captureNextRequest({ mode: "plan", settings: {}, dynamic: DYNAMIC_TOOLS }),
+  // Plan 之后再发 Agent 请求：无宿主请求和有真实交互宿主时的请求都不得受 Plan 缓存污染。
+  agentHost: await captureNextRequest({
+    mode: "agent",
+    settings: { advisor: false },
+    interactiveQuestionHost: true,
+  }),
   ask: await captureNextRequest({ mode: "ask", settings: {}, dynamic: DYNAMIC_TOOLS }),
   chineseRoot: await captureNextRequest({ mode: "agent", workspaceRoot: CHINESE_ROOT }),
 };
@@ -516,6 +535,11 @@ const EXPECTED_AGENT_NO_ADVISOR = advertisedStaticToolNames({
   gatewayMode: "agent",
   advisorEnabled: false,
 });
+const EXPECTED_AGENT_NO_ADVISOR_HOST = advertisedStaticToolNames({
+  gatewayMode: "agent",
+  advisorEnabled: false,
+  interactiveQuestionHost: true,
+});
 const EXPECTED_PLAN = advertisedStaticToolNames({ gatewayMode: "plan" });
 
 function nominalCall(name, action) {
@@ -577,6 +601,16 @@ test("R gateway declarations: Next real requests yield the same wired tool contr
   );
   assert.equal(CAPTURED.ask.headers["x-ide-mode"], "chat");
   assert.equal(CAPTURED.ask.headers["x-ide-tools"], "", "Ask 必须显式发空工具头");
+  assert.equal(CAPTURED.agentHost.headers["x-ide-mode"], "agent");
+  assert.equal(CAPTURED.agentHost.headers["x-ide-tools"], EXPECTED_AGENT_NO_ADVISOR_HOST.join(","));
+  assert.deepEqual(
+    CAPTURED.agentHost.body.tools,
+    buildToolRequestPlan({
+      gatewayMode: "agent",
+      advisorEnabled: false,
+      interactiveQuestionHost: true,
+    }).bodyTools,
+  );
   assert.equal(CAPTURED.ask.body.tools, undefined, "Ask body 不得携带工具 schema");
   assert.equal(CAPTURED.chineseRoot.headers["x-ide-tools"], EXPECTED_AGENT.join(","));
   const encodedRoot = CAPTURED.chineseRoot.headers["x-ide-project-root"];
@@ -622,8 +656,19 @@ test("R gateway declarations: Next real requests yield the same wired tool contr
     const ask = toolMap("ask", wire);
     assert.equal(Object.keys(ask).length, 0, `${wire} Ask 最终工具声明必须为空`);
 
+    const host = toolMap("agentHost", wire);
+    assert.deepEqual(sorted(Object.keys(host)), sorted(EXPECTED_AGENT_NO_ADVISOR_HOST));
+    assert.equal("advisor" in host, false);
+    assert.equal("ask_user" in host, true, wire + " 有真实交互宿主时 Agent 下发 ask_user");
+    assert.equal("ask_user" in agent, false, wire + " 无宿主 Agent 不下发 ask_user");
+    assert.equal(GATEWAY_RESULT.agentHost[wire].auto, false);
+    assert.deepEqual(host.read_skill.parameters, AGENT_READ_SKILL_SCHEMA,
+      wire + " 有宿主 Agent read_skill 仍声明 name 与可选 args");
+
     const chinese = toolMap("chineseRoot", wire);
     assert.deepEqual(sorted(Object.keys(chinese)), sorted(EXPECTED_AGENT));
+    assert.deepEqual(chinese.read_skill.parameters, AGENT_READ_SKILL_SCHEMA,
+      wire + " Plan 之后的 Agent read_skill 仍含 args（无跨模式缓存污染）");
 
     // 三协议最终声明中，动作工具的动作枚举必须等于已接通动作；未接通动作与参数不得被目录补回。
     assert.deepEqual(sorted(agent.git.parameters.properties.action.enum),
@@ -695,10 +740,13 @@ test("R gateway declarations: Next real requests yield the same wired tool contr
     for (const key of ["paths", "name", "create", "message", "index", "source", "target"]) {
       assert.ok(!(key in planProps("git")), wire + ".plan.git." + key);
     }
-    assert.deepEqual(Object.keys(agentProps("read_skill")), ["name"], wire + " agent read_skill 仅声明 name");
-    assert.deepEqual(Object.keys(planProps("read_skill")), ["name"], wire + " plan read_skill 仅声明 name");
-    assert.ok(!("args" in agentProps("read_skill")), wire);
-    assert.ok(!("args" in planProps("read_skill")), wire);
+    assert.deepEqual(agent.read_skill.parameters, AGENT_READ_SKILL_SCHEMA,
+      wire + " agent read_skill 声明必填 name 与可选 args");
+    assert.deepEqual(plan.read_skill.parameters, PLAN_READ_SKILL_SCHEMA,
+      wire + " plan read_skill 仅声明 name");
+    assert.deepEqual(sorted(Object.keys(agentProps("read_skill"))), ["args", "name"], wire);
+    assert.deepEqual(sorted(Object.keys(planProps("read_skill"))), ["name"], wire);
+    assert.equal("args" in planProps("read_skill"), false, wire);
     assert.ok(planProps("browser").selector && planProps("browser").ms && planProps("browser").pick, wire);
   }
 });
@@ -801,6 +849,10 @@ test("R old clients and existing tool sets remain intact across three protocols"
     assert.ok(legacyNames.has("advisor"));
     assert.ok(legacyNames.has("load_guide"));
     assert.equal(legacyNames.has(DYNAMIC_NAME), false);
+    const legacyReadSkill = legacy.find((tool) => tool.name === "read_skill");
+    assert.ok(legacyReadSkill, wire + " 旧客户端 read_skill 仍在目录");
+    assert.deepEqual(legacyReadSkill.parameters, CATALOG_MAP.read_skill.parameters,
+      wire + " 旧客户端 read_skill 参数保持目录原样（含 args）");
   }
 });
 
