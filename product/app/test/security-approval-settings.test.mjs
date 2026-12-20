@@ -21,6 +21,7 @@ const {
 const { SETTINGS_SEARCH_INDEX } = await import(
   "../src-next/features/settings/settingsModel.ts"
 );
+const { zhCN } = await import("../src-next/shared/i18n/messages.zh-CN.ts");
 
 describe("D-group approval settings persistence & controls", () => {
   test("默认审批为 ask 且默认拦截高危命令", () => {
@@ -87,13 +88,19 @@ describe("D-group approval settings persistence & controls", () => {
     assert.ok(source.includes('id: "auto"'));
     assert.ok(source.includes('id: "ask"'));
     assert.ok(source.includes('id: "strict"'));
-    assert.ok(source.includes("低风险工具直接执行，仅拦截高危命令"));
-    assert.ok(source.includes("写入文件或执行命令前请求确认"));
-    assert.ok(source.includes("所有外部修改与 Shell 操作均需人工审批"));
+    assert.ok(source.includes('titleKey: "security.approval.'));
+    assert.ok(source.includes('descKey: "security.approval.'));
+    assert.ok(source.includes("t(opt.titleKey)"));
+    assert.ok(source.includes("t(opt.descKey)"));
+    assert.equal(zhCN["security.approval.auto.desc"], "低风险工具直接执行，仅拦截高危命令");
+    assert.equal(zhCN["security.approval.ask.desc"], "写入文件或执行命令前请求确认");
+    assert.equal(zhCN["security.approval.strict.desc"], "所有外部修改与 Shell 操作均需人工审批");
     assert.ok(source.includes('data-testid="security-block-dangerous"'));
     assert.ok(source.includes("checked={prefs.blockDangerousCommands}"));
-    assert.ok(source.includes("高危命令拦截"));
-    assert.ok(source.includes('"工作与数据"'));
+    assert.equal(zhCN["security.dangerous.label"], "高危命令拦截");
+    assert.ok(source.includes('t("security.dangerous.label")'));
+    assert.equal(zhCN["security.section.workData"], "工作与数据");
+    assert.ok(source.includes('t("security.section.workData")'));
     assert.equal(source.includes("当前固定 default"), false);
     assert.equal(source.includes("尚未把设置页偏好注入"), false);
     assert.equal(source.includes("当前真实策略（只读）"), false);
@@ -114,7 +121,8 @@ describe("D-group approval settings persistence & controls", () => {
     );
 
     const agentSource = readFileSync(join(SETTINGS_DIR, "AgentTab.tsx"), "utf8");
-    assert.ok(agentSource.includes("隐私与安全"));
+    assert.ok(agentSource.includes('t("agent.approval.hint")'));
+    assert.ok(zhCN["agent.approval.hint"].includes("隐私与安全"));
     assert.equal(agentSource.includes("尚未注入 ChatOrchestrator"), false);
   });
 });

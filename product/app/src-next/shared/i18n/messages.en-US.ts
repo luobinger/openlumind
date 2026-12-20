@@ -29,7 +29,7 @@ export const enUS: Record<MessageKey, string> = {
   "settings.loadFailedDefault": "Failed to load settings module",
   "settings.untranslatedTitle": "This page is not translated into English yet",
   "settings.untranslatedBody":
-    "Only General settings and the settings shell are translated so far. This page stays in Simplified Chinese instead of pretending to be supported.",
+    "Only General, Appearance, Editor, Agent, Privacy & Security, and the settings shell are translated so far. Other settings pages and some panels remain in Chinese instead of pretending to be supported.",
   "settings.wholePage": "Whole page",
   "sections.selectPlaceholder": "Select",
   "sections.itemsCount": "{count} items",
@@ -110,7 +110,7 @@ export const enUS: Record<MessageKey, string> = {
   "general.section.team": "Team",
   "general.language.label": "Software language",
   "general.language.hint":
-    "Simplified Chinese by default. Your choice applies immediately and becomes the global preference for AI replies and tool descriptions. Only Simplified Chinese and English are offered: English currently covers General settings, the settings shell, and the workbench core; other settings pages and some panels remain in Chinese.",
+    "Simplified Chinese by default. Your choice applies immediately and becomes the global preference for AI replies and tool descriptions. Only Simplified Chinese and English are offered: English currently covers General settings, Appearance, Editor, Agent, Privacy & Security, the settings shell, and the workbench core; other settings pages and some panels remain in Chinese.",
   "general.language.option.zh": "简体中文 (zh-CN)",
   "general.language.option.en": "English (en-US)",
   "general.language.saved":
@@ -167,6 +167,500 @@ export const enUS: Record<MessageKey, string> = {
     "When enabled, OpenLumind can split work across parallel subagents with multiple models. 团队 多智能体 子智能体 team",
   "search.general.reset.hint":
     "Resets appearance and editor options to defaults without touching AI model switches. 恢复默认设置 恢复默认 重置 语言 缩放 通知 主题 阅读 编辑器 外观",
+
+  // ---- Appearance settings ----
+  "appearance.description":
+    "Choose the app's light or dark appearance from the thumbnails; clicking applies it to the whole IDE immediately.",
+  "appearance.section.reading": "Reading typography",
+  "appearance.section.layout": "Interface mode",
+  "appearance.section.xiaodai": "XiaoDai",
+  "appearance.section.appIcon": "App icon",
+  "appearance.section.skin": "App skin",
+  "appearance.theme.light": "Light",
+  "appearance.theme.dark": "Dark",
+  "appearance.bodyFontSize.label": "Body font size",
+  "appearance.bodyFontSize.hint":
+    "Font size for chat body text and AI replies (14–20 px).",
+  "appearance.readingSettings.label": "Reading settings",
+  "appearance.readingSettings.hint":
+    "Body font, reading density, width, line height, paragraph spacing, palette, and code theme.",
+  "appearance.readingSettings.button": "Reading settings · {font} · {size} px",
+  "appearance.step.decrease": "Decrease {label}",
+  "appearance.step.increase": "Increase {label}",
+  "appearance.step.valueAria": "{label} (px)",
+  "appearance.layout.label": "Layout",
+  "appearance.layout.hint":
+    "Editor arranges files, editor, and assistant side by side; Agent centers the conversation and opens files and terminal on demand.",
+  "appearance.layout.option.ide.label": "Editor",
+  "appearance.layout.option.ide.description":
+    "Files, editor, and assistant side by side",
+  "appearance.layout.option.desktop.label": "Agent",
+  "appearance.layout.option.desktop.description":
+    "Conversation first; files and terminal open on demand",
+  "appearance.newLook.label": "New look",
+  "appearance.newLook.hint":
+    "This version uses the new workbench; switching to the previous version is not supported yet.",
+  "appearance.newLook.badge": "Fixed on",
+  "appearance.uiZoom.label": "Interface zoom",
+  "appearance.uiZoom.hint":
+    "Scales all interface content up or down and applies immediately when selected.",
+  "appearance.openingAnimation.label": "Opening animation",
+  "appearance.openingAnimation.hint":
+    "Playing an animation on first launch is not supported yet.",
+  "appearance.replayIntro.label": "Replay intro",
+  "appearance.replayIntro.hint":
+    "Replaying the layout tour and opening animation is not supported yet.",
+  "appearance.xiaodai.show.label": "Show XiaoDai",
+  "appearance.xiaodai.show.hint": "This version has no desktop pet.",
+  "appearance.xiaodai.workshop.label": "XiaoDai workshop",
+  "appearance.xiaodai.workshop.hint":
+    "Switching characters and independent desktop display are not supported yet.",
+  "appearance.xiaodai.weather.label": "Weather",
+  "appearance.xiaodai.weather.hint": "Weather linkage is not supported yet.",
+  "appearance.xiaodai.reminders.label": "Reminders",
+  "appearance.xiaodai.reminders.hint":
+    "Custom reminder actions are not supported yet.",
+  "appearance.appIcon.label": "App icon",
+  "appearance.appIcon.hint":
+    "Currently uses the OpenLumind icon; customization is not supported yet.",
+  "appearance.skin.label": "Custom app skin",
+  "appearance.skin.hint":
+    "Custom backgrounds and transparency are not supported yet.",
+  "appearance.followSystem.label": "Follow system",
+  "appearance.followSystem.hintSystem":
+    "Appearance currently follows the system.",
+  "appearance.followSystem.hintManual":
+    "Currently using the manually selected appearance.",
+  "appearance.windowMaterial.label": "Window material",
+  "appearance.windowMaterial.hint":
+    "Determined by the current platform and transparency settings.",
+  "appearance.windowMaterial.native": "Native transparent material",
+  "appearance.windowMaterial.solid": "Solid background mode",
+  "appearance.readingDialog.title": "Reading settings",
+  "appearance.readingDialog.subtitle": "Shared by IDE and Agent",
+  "appearance.readingDialog.reset": "Reset to defaults",
+  "appearance.readingDialog.done": "Done",
+  "appearance.field.font": "Body font",
+  "appearance.field.size": "Font size",
+  "appearance.field.density": "Reading density",
+  "appearance.field.width": "Reading width",
+  "appearance.field.leading": "Line height",
+  "appearance.field.gap": "Paragraph spacing",
+  "appearance.field.palette": "Text palette",
+  "appearance.field.codeTheme": "Code theme",
+  "appearance.suffix.px": " px",
+  "appearance.suffix.width": " chars",
+  "appearance.suffix.leading": "×",
+  "appearance.density.compact": "Compact",
+  "appearance.density.standard": "Standard",
+  "appearance.density.comfortable": "Comfortable",
+  "appearance.density.custom": "Custom",
+  "appearance.font.system": "System sans-serif",
+  "appearance.font.songti": "Songti serif",
+  "appearance.font.kaiti": "Kaiti serif",
+  "appearance.palette.rose": "Pine Smoke Rose",
+  "appearance.palette.teal": "Misty Teal",
+  "appearance.palette.caramel": "Cashmere Caramel",
+  "appearance.palette.mono": "Monochrome",
+  "appearance.codeTheme.follow": "Follow interface",
+  "appearance.codeTheme.porcelain": "Porcelain White",
+  "appearance.codeTheme.graphite": "Graphite",
+  "appearance.preview.aria": "Typography sample",
+  "appearance.preview.label": "Live preview · Sample",
+  "appearance.preview.title": "Pump station flow retest",
+  "appearance.preview.p1a":
+    "Retest result: at the same outlet pressure, the second flow reading dropped by ",
+  "appearance.preview.p1b":
+    ", and the oil temperatures of the two runs differed by 8 °C.",
+  "appearance.preview.h2": "How to rule out temperature effects",
+  "appearance.preview.h3": "Retest order",
+  "appearance.preview.p2a":
+    "Unify the test conditions first, then compare flow at different oil temperatures. ",
+  "appearance.preview.p2mark": "Key finding",
+  "appearance.preview.p2b":
+    " should be judged against the test records; ",
+  "appearance.preview.p2em": "temperature rise",
+  "appearance.preview.p2c": " cannot be ignored.",
+  "appearance.preview.li1":
+    "After verifying the shaft speed (±0.2% accuracy), keep it consistent across both runs.",
+  "appearance.preview.li2":
+    "Record the flow once the oil temperature stabilizes.",
+  "appearance.preview.quote":
+    "A difference between two flow readings alone cannot prove the pump is worn.",
+  "appearance.preview.th.condition": "Condition",
+  "appearance.preview.th.temperature": "Temperature",
+  "appearance.preview.th.flow": "Flow",
+  "appearance.preview.td.initial": "Initial run",
+  "appearance.preview.td.retest": "Retest",
+  "appearance.preview.p3a": "Use ",
+  "appearance.preview.p3b": " to recalculate the difference.",
+
+  // ---- Search index (appearance rows) ----
+  "search.appearance.light.hint":
+    "Light theme appearance. 浅色 主题 外观 theme light",
+  "search.appearance.dark.hint":
+    "Dark theme appearance. 深色 主题 外观 theme dark",
+  "search.appearance.followSystem.hint":
+    "Follow the system appearance. 当前使用手动选择的外观。跟随系统 系统浅色 深色 外观 follow system",
+  "search.appearance.windowMaterial.hint":
+    "Determined by the current platform and transparency settings. 由当前平台和透明度设置决定。实底模式 原生透明材质 材质 窗口 window material",
+  "search.appearance.bodyFontSize.hint":
+    "Font size for chat body text and AI replies (14–20 px). 聊天正文和 AI 回复的字号（14–20 px）。对话字号 聊天字号 正文字体大小 正文大小 阅读 字号 body font size",
+  "search.appearance.readingSettings.hint":
+    "Body font, reading density, width, line height, paragraph spacing, palette, and code theme. 正文字体、阅读密度、宽度、行距、段间距、配色和代码主题。正文阅读 正文字体 阅读密度 阅读宽度 行距 段间距 正文配色 代码主题 字体 配色 阅读 reading settings",
+  "search.appearance.layout.hint":
+    "Editor arranges files, editor, and assistant side by side; Agent centers the conversation and opens files and terminal on demand. 编辑器为三栏并排；智能体以对话为中心，文件与终端按需打开。界面模式 布局 IDE Agent 编辑器 智能体 layout",
+  "search.appearance.newLook.hint":
+    "This version uses the new workbench; switching to the previous version is not supported yet. 当前版本使用新版工作台，暂不支持切换旧版。新外观 旧版 外观 界面模式 new look",
+  "search.appearance.uiZoom.hint":
+    "Scales all interface content up or down and applies immediately. 整体放大或缩小所有界面内容，随选择立即生效。缩放 zoom 界面缩放 放大 缩小 界面 ui zoom",
+  "search.appearance.openingAnimation.hint":
+    "Playing an animation on first launch is not supported yet. 暂不支持首次启动时播放动画。开场动画 开场 首次启动 动画 opening animation",
+  "search.appearance.replayIntro.hint":
+    "Replaying the layout tour and opening animation is not supported yet. 暂不支持重播布局引导和开场动画。重看开场 重播 布局引导 播放 开场 replay intro",
+  "search.appearance.showXiaodai.hint":
+    "This version has no desktop pet. 当前版本没有桌面宠物。小戴 吉祥物 桌面宠物 显示小戴 show xiaodai",
+  "search.appearance.xiaodaiWorkshop.hint":
+    "Switching characters and independent desktop display are not supported yet. 暂不支持切换角色和独立桌面显示。小戴工坊 小戴 像素 工坊 角色 xiaodai workshop",
+  "search.appearance.weather.hint":
+    "Weather linkage is not supported yet. 暂不支持天气联动。天气 小戴 换装 温度 提醒 weather",
+  "search.appearance.reminders.hint":
+    "Custom reminder actions are not supported yet. 暂不支持自定义提醒动作。提醒 小戴 带伞 保暖 熬夜 reminders",
+  "search.appearance.appIcon.hint":
+    "Currently uses the OpenLumind icon; customization is not supported yet. 当前使用 OpenLumind 图标，暂不支持自定义。软件图标 应用图标 上传图标 logo 浏览器标签图标 图标 app icon",
+  "search.appearance.skin.hint":
+    "Custom backgrounds and transparency are not supported yet. 暂不支持自定义背景图和透明度。软件皮肤 皮肤 背景图 透明度 自定义软件皮肤 app skin",
+
+  // ---- Editor settings ----
+  "editor.description":
+    "Font, display, and automation for the code editor. These show the real fixed runtime values; writable preference ports are not connected yet.",
+  "editor.section.font": "Font",
+  "editor.section.display": "Display",
+  "editor.section.automation": "Automation",
+  "editor.section.terminal": "Terminal",
+  "editor.font.label": "Font",
+  "editor.font.hint":
+    "The editor currently uses the runtime monospace font stack; selectable fonts have no settings port yet.",
+  "editor.font.value": "Default · system monospace stack",
+  "editor.fontSize.label": "Editor font size",
+  "editor.fontSize.hint":
+    "The real font size EditorPanel uses when creating Monaco.",
+  "editor.lineHeight.label": "Line height",
+  "editor.lineHeight.hint":
+    "No line height is set explicitly; Monaco uses automatic line height.",
+  "editor.lineHeight.value": "0 · Auto",
+  "editor.wordWrap.label": "Word wrap",
+  "editor.wordWrap.hint": "Monaco does not enable word wrap right now.",
+  "editor.wordWrap.value": "Off",
+  "editor.tabSize.label": "Tab width",
+  "editor.tabSize.hint": "Fixed creation parameter in EditorPanel.",
+  "editor.renderWhitespace.label": "Show whitespace",
+  "editor.renderWhitespace.hint": "Monaco default is not overridden.",
+  "editor.renderWhitespace.value": "Hidden",
+  "editor.cursorBlinking.label": "Cursor blinking",
+  "editor.cursorBlinking.hint": "Uses the Monaco default blinking.",
+  "editor.cursorBlinking.value": "Blink",
+  "editor.minimap.label": "Code minimap",
+  "editor.minimap.hint":
+    "EditorPanel explicitly passes minimap.enabled=false.",
+  "editor.minimap.value": "Off",
+  "editor.stickyScroll.label": "Sticky scroll",
+  "editor.stickyScroll.hint": "Currently uses the Monaco default.",
+  "editor.stickyScroll.value": "On",
+  "editor.bracketPairColorization.label": "Bracket pair colorization",
+  "editor.bracketPairColorization.hint": "Currently uses the Monaco default.",
+  "editor.bracketPairColorization.value": "On",
+  "editor.autosave.label": "Auto save",
+  "editor.autosave.detail":
+    "Currently manual save (⌘S) with conflict protection; there is no auto-save interval or save-on-blur port.",
+  "editor.autosave.badge": "Manual save",
+  "editor.rewriteIdentifiers.label": "Automatically rewrite identifier spelling",
+  "editor.rewriteIdentifiers.detail":
+    "Missing the edit_rewrite policy switch and editor write-back confirmation port.",
+  "editor.translateIdentifiers.label": "AI auto-translate Chinese identifiers",
+  "editor.translateIdentifiers.detail":
+    "Missing an explicit enable switch, preview, and rollback port.",
+  "editor.inlineCompletion.label": "Editor inline completion",
+  "editor.inlineCompletion.detail":
+    "Missing the inline completion service and privacy-tier integration.",
+  "editor.terminalFontSize.label": "Terminal font size",
+  "editor.terminalFontSize.hint":
+    "The real value TerminalPanel uses when creating xterm.",
+  "editor.terminalLineHeight.label": "Terminal line height",
+  "editor.terminalLineHeight.hint":
+    "The real value TerminalPanel uses when creating xterm.",
+  "editor.scrollback.label": "Scrollback lines",
+  "editor.scrollback.hint":
+    "TerminalPanel currently fixes scrollback; no settings port is connected yet.",
+  "editor.scrollback.value": "3,500 lines",
+
+  // ---- Search index (editor rows) ----
+  "search.editor.font.hint":
+    "The editor currently uses the runtime monospace font stack; selectable fonts have no settings port yet. 默认 · 系统等宽栈 SF Mono 字体 font monospace",
+  "search.editor.fontSize.hint":
+    "The real font size EditorPanel uses when creating Monaco. 13 px 编辑器字号 字号 px 字体大小 editor font size",
+  "search.editor.lineHeight.hint":
+    "No line height is set explicitly; Monaco uses automatic line height. 0 = 自动 行高 line height",
+  "search.editor.wordWrap.hint":
+    "Monaco does not enable word wrap right now. 关闭 自动换行 wrap word wrap",
+  "search.editor.tabSize.hint":
+    "Fixed creation parameter in EditorPanel. Tab 宽度 缩进 2 tab size",
+  "search.editor.renderWhitespace.hint":
+    "Monaco default is not overridden. 不显示 显示空白字符 仅选区 空白字符 whitespace",
+  "search.editor.cursorBlinking.hint":
+    "Uses the Monaco default blinking. 闪烁 平滑 光标动画 cursor blinking",
+  "search.editor.minimap.hint":
+    "EditorPanel explicitly passes minimap.enabled=false. 关闭 代码缩略图 minimap 缩略图 minimap",
+  "search.editor.stickyScroll.hint":
+    "Currently uses the Monaco default. 开启 粘性滚动 sticky sticky scroll",
+  "search.editor.bracketPairColorization.hint":
+    "Currently uses the Monaco default. 开启 括号配对着色 括号配对 着色 bracket pair",
+  "search.editor.autosave.hint":
+    "Currently manual save (⌘S) with conflict protection; there is no auto-save interval or save-on-blur port. 手动保存 自动保存 保存 autosave auto save",
+  "search.editor.rewriteIdentifiers.hint":
+    "Missing the edit_rewrite policy switch and editor write-back confirmation port. 把只和关键字差一个字母的词改掉。自动改写 标识符 拼写 关键字 rewrite identifier",
+  "search.editor.translateIdentifiers.hint":
+    "Missing an explicit enable switch, preview, and rollback port. 让模型把中文标识符翻成英文名，每次都算一次模型费用。自动保存 翻译 中文标识符 AI 模型 translate chinese identifiers model",
+  "search.editor.inlineCompletion.hint":
+    "Missing the inline completion service and privacy-tier integration. 停止打字后，把光标附近的代码发给模型，补出灰色的建议。灰字补全 补全 建议 模型 inline completion ghost text",
+  "search.editor.terminalFontSize.hint":
+    "The real value TerminalPanel uses when creating xterm. 13 px 终端字号 字号 terminal font size",
+  "search.editor.terminalLineHeight.hint":
+    "The real value TerminalPanel uses when creating xterm. 1.4 终端行高 行高 terminal line height",
+  "search.editor.scrollback.hint":
+    "TerminalPanel currently fixes scrollback; no settings port is connected yet. 终端往上翻最多能看到多少行。3,500 行 回滚行数 回滚 行数 scrollback 终端 scrollback lines",
+
+  // ---- Agent settings ----
+  "agent.description":
+    "How AI talks to you, whether it asks before working, whether it lets you watch, and how many agents it dispatches at once.",
+  "agent.section.speaking": "Speaking",
+  "agent.section.working": "Working",
+  "agent.section.workflow": "Workflow",
+  "agent.section.worktrees": "Remaining Worktrees",
+  "agent.speakingStyle.label": "Speaking style",
+  "agent.speakingStyle.hint":
+    "How AI talks to you: as it does now, more human, or with memes and jokes. The Standard / Natural / Lively options are not persisted to the settings port yet, and this page will not fake a switch result.",
+  "agent.approvalNotice.title": "Current real approval policy",
+  "agent.approvalNotice.body":
+    "Tool execution goes through five security gates and the approval queue by default. Dangerous commands outside full mode must be confirmed or are blocked directly by “Dangerous command blocking”; writes outside the workspace are rejected or require approval by the path gate.",
+  "agent.approval.label": "Approval before changes",
+  "agent.approval.hint":
+    "Asks you before writing files, deleting, or running commands. The Auto / Ask / Strict approval modes and Dangerous command blocking are saved in the Privacy & Security tab.",
+  "agent.approval.value": "Real gates · approval queue",
+  "agent.riskCheck.label": "Assess risk before direct edits",
+  "agent.riskCheck.hint":
+    "When approval is not required, steps such as running commands, deleting, pushing, or touching files outside the project are first reviewed by the current model: risky ones are stopped and the reason is reported to the agent. next has not connected a risk-assessment switch yet.",
+  "agent.follow.label": "Follow in real time",
+  "agent.follow.hint":
+    "When on, the agent automatically opens related files, terminals, or panels while working so you can see each step. Today you switch files, terminals, and the right panel manually; automatic follow is not connected yet.",
+  "agent.newTask.label": "New tasks",
+  "agent.newTask.hint":
+    "What happens when you ask AI to do something unrelated to this conversation (ask every time / always in the current session / always start a new session). Right now the current session is fixed and new chats are started manually.",
+  "agent.initiative.label": "Initiative",
+  "agent.initiative.hint":
+    "How much extra work AI does beyond what you asked (Medium (default) / High). Preference persistence and runtime read ports are missing.",
+  "agent.git.label": "Git",
+  "agent.git.hint":
+    "Whether the agent asks you before committing, pushing, or opening a PR. The Git panel supports real operations, but no persistable commit/push approval policy is exposed yet.",
+  "agent.coauthor.label": "Commit attribution",
+  "agent.coauthor.hint":
+    "Adds OpenLumind attribution (Co-authored-by) to commits and PRs created by AI. The attribution switch and write path are missing.",
+  "agent.dynamicWorkflow.label": "Dynamic workflows",
+  "agent.dynamicWorkflow.hint":
+    "Lets AI orchestrate a batch of agents in one go. next already wires declarative workflow and the test_flow runner, but lacks an auto-orchestration switch and a per-turn model-call entry point.",
+  "agent.ultracode.label": "ultracode keyword",
+  "agent.ultracode.hint":
+    "Typing ultracode in a message orchestrates a batch of agents for that turn. Frontend keyword consumption and sizing policy ports are missing.",
+  "agent.workflowScale.label": "Workflow size",
+  "agent.workflowScale.hint":
+    "Approximately how many agents AI dispatches at once when writing a workflow (Medium (up to 10)). Sizing-policy persistence port is missing.",
+  "agent.worktrees.label": "Remaining worktrees",
+  "agent.worktrees.hint":
+    "Worktrees that sessions and subagents created in this folder and that still exist on disk appear here. The worktree cleanup and “cleaned up” list APIs are missing.",
+  "agent.dailyReminder.label": "Daily reminder card",
+  "agent.dailyReminder.hint":
+    "When on, the “What's next?” area in the conversation lists work paused partway recently and scheduled tasks run since yesterday. No push notifications. The interrupted-task and scheduled-task summary card is not implemented yet.",
+  "agent.connections.label": "Connections it can use",
+  "agent.connections.hint":
+    "For each connected service (email, calendar, …): tools declared read-only always work; for tools that send or change things, you decide how far it can go. Real MCP connections and approval settings are wired on the MCP page, but the original per-service policy model is not yet in place.",
+
+  // ---- Search index (agent rows) ----
+  "search.agent.speakingStyle.hint":
+    "How AI talks to you: current style, more natural, or with memes and jokes. Standard Natural Lively speaking style tone 说话风格 语气 风格",
+  "search.agent.approval.hint":
+    "Asks before writing files, deleting, or running commands. Auto / Ask / Strict default approval mode and dangerous command blocking are saved in Privacy & Security. approval mode automatic auto ask strict approval command dangerous block blocking 审批 改动前审批 门禁 审批队列 自动 询问 严格 高危命令拦截 默认审批模式",
+  "search.agent.riskCheck.hint":
+    "When approval is not required, checks commands, deletes, pushes, and steps outside the project with the current model first: risky actions are stopped and the reason is reported. risk assessment guardrails 未接入 风险 拦截 模型",
+  "search.agent.follow.hint":
+    "Automatically opens related files, terminals, or panels while the agent works so you can see each step. follow live follow 未接入 跟随 自动跟随",
+  "search.agent.newTask.hint":
+    "What happens when you ask AI to do something unrelated to this conversation: ask every time, always in the current session, or always start a new session. new task new session 每次问我 总在当前会话做 总开新会话 新任务 新会话",
+  "search.agent.initiative.hint":
+    "How much extra work AI does beyond what you asked: Medium (default) or High. initiative proactivity 中（默认） 高 主动性",
+  "search.agent.git.hint":
+    "Whether the agent asks before committing, pushing, or opening a PR. Per-session override lives at the bottom of the Git pane. Git commit push PR approval 提交 推送 审批 不问",
+  "search.agent.coauthor.hint":
+    "Adds OpenLumind Co-authored-by attribution to AI-created commits and PRs. commit attribution Co-authored-by 提交署名 署名 提交",
+  "search.agent.dynamicWorkflow.hint":
+    "Lets AI orchestrate a batch of agents at once. dynamic workflow orchestration 动态工作流 编排 智能体 工作流",
+  "search.agent.ultracode.hint":
+    "Typing ultracode in a message orchestrates a batch of agents for that turn. ultracode keyword 关键词 工作流",
+  "search.agent.workflowScale.hint":
+    "How many agents AI dispatches at once when writing a workflow: Medium (up to 10). workflow size scale subagents 中（10 个以内） 工作流规模 规模 子智能体",
+  "search.agent.worktrees.hint":
+    "Worktrees created in this folder by sessions and subagents that still exist on disk. worktree cleanup 未接入 工作树 worktree 清理",
+  "search.agent.dailyReminder.hint":
+    "Shows work paused partway recently and scheduled tasks run since yesterday under “What's next?” in the conversation. No push notifications. daily reminder card reminder scheduled task 提醒卡 提醒 定时任务 停在半路",
+  "search.agent.connections.hint":
+    "For each connected service (email, calendar, …): read-only tools always work; for sending or modifying tools, you decide how far it can go. connections service permissions email calendar MCP 连接 服务权限 邮箱 日历",
+
+  // ---- Privacy & Security settings ----
+  "security.description":
+    "What can be sent to models, where AI commands can connect, and local permissions, boundaries, and credential references.",
+  "security.refresh": "Refresh security status",
+  "security.section.companyData": "Company data protection",
+  "security.section.workData": "Work & Data",
+  "security.section.beforeModel": "Before sending to models",
+  "security.section.vault": "Key Vault",
+  "security.section.network": "AI Network",
+  "security.section.devices": "My Devices",
+  "security.section.logs": "Runtime Logs",
+  "security.section.desktop": "Desktop permissions & sandbox",
+  "security.companyData.label": "Protect company data",
+  "security.companyData.hint":
+    "When on, redaction is stricter and files you list are not sent to cloud models. When off, secrets, passphrases, and sensitive terms are still redacted. Cloud-model path denylists, core-code model routing, and company-data policy storage are missing.",
+  "security.approvalNotice.title": "Approval and dangerous command policy",
+  "security.approvalNotice.body":
+    "Tool calls pass through five gates in order: scope → credentials → path → command → network. Dangerous commands in default / auto mode always request approval or are blocked directly by the switch below; writes outside the workspace are denied by default, and cross-domain network access or credential leaks are intercepted first.",
+  "security.workspaceRoots.label": "Writable workspace roots",
+  "security.workspaceRoots.hintEmpty":
+    "No workspace is open; without a registered root, write-path gates fail closed.",
+  "security.workspaceRoots.countZero": "0 roots",
+  "security.badge.registered": "Registered",
+  "security.gates.label": "Five security gates",
+  "security.gates.hint":
+    "core/security/gates.ts is called directly by ChatOrchestrator and the subagent runtime.",
+  "security.badge.active": "Active",
+  "security.approval.label": "Approval before changes",
+  "security.approval.hint":
+    "Your choice is saved immediately to local security settings and decides whether sensitive tools such as writing files or running commands ask first or execute directly by default.",
+  "security.approval.groupAria": "Default approval mode",
+  "security.approval.auto.title": "Auto",
+  "security.approval.auto.desc": "Low-risk tools run directly; only dangerous commands are blocked",
+  "security.approval.ask.title": "Ask (recommended)",
+  "security.approval.ask.desc": "Requests confirmation before writing files or running commands",
+  "security.approval.strict.title": "Strict",
+  "security.approval.strict.desc": "All external changes and Shell operations require manual approval",
+  "security.dangerous.label": "Dangerous command blocking",
+  "security.dangerous.hint":
+    "When on, blocks dangerous commands such as recursive force deletes, privilege escalation, disk wipes, and overwriting remote history directly; when off, dangerous commands still require manual approval and are never allowed automatically.",
+  "security.sandbox.label": "Local sandbox",
+  "security.sandbox.hint":
+    "sandbox_available reports whether the current host can run isolated executions.",
+  "security.badge.undetected": "Not detected",
+  "security.badge.available": "Available",
+  "security.badge.unavailable": "Unavailable",
+  "security.sensitiveTerms.label": "Sensitive terms replaced before sending",
+  "security.sensitiveTerms.hint":
+    "Terms such as company and customer names are replaced with placeholders before being sent to models. core/security redacts credentials, but a user-defined sensitive-term list is not connected yet.",
+  "security.machineProfile.label": "Tell AI about this computer's condition",
+  "security.machineProfile.hint":
+    "Model, memory, battery, installed browsers and apps, connected devices, and file names when mentioning the desktop and downloads. Machine-profile collection and injection switches are missing.",
+  "security.accountProfile.label": "Tell AI about my signed-in accounts",
+  "security.accountProfile.hint":
+    "gh, git, cloud and deployment CLIs, secret variable names in the shell, saved SSH servers and databases. Account-profile collection and injection switches are missing.",
+  "security.rawConversation.label": "Do not redact conversation content",
+  "security.rawConversation.hint":
+    "When on, secrets you paste into the conversation go to the model unchanged. A raw-conversation passthrough switch is not implemented; redaction is always on by default.",
+  "security.vault.errorTitle": "Failed to read credential references",
+  "security.vault.errorDetail": "Failed to read credential reference list: {message}",
+  "security.vaultStored.label": "Stored secrets",
+  "security.vaultStored.hintLoading": "Reading names and status through secret_vault_list.",
+  "security.vaultStored.hintEmptyList":
+    "Stored in the system keychain and available to every conversation; AI only knows their names. No credential references are registered in the vault yet (only names and notes are shown; plaintext is never displayed).",
+  "security.vaultStored.hintEmptyPreview":
+    "Stored in the system keychain and available to every conversation; AI only knows their names. Web preview cannot read the desktop vault; connect to the desktop app to see real reference names and status.",
+  "security.vaultStored.hintReady":
+    "Stored in the system keychain and available to every conversation; AI only knows their names (only names and notes are shown; plaintext is never displayed).",
+  "security.vault.loading": "Loading…",
+  "security.badge.configured": "Configured",
+  "security.vault.hintPrefix": "Note: {hint}",
+  "security.vault.fallbackHint": "Registered credential reference",
+  "security.allowlist.label": "Addresses AI may send to",
+  "security.allowlist.hint":
+    "Sending project files and secrets to these addresses is not blocked. SSRF guards are active, but a user-maintained allowlist is missing.",
+  "security.blocklist.label": "Websites AI must not open",
+  "security.blocklist.hint":
+    "Sites on the list are neither opened nor read by AI in the built-in browser or your Chrome. SSRF guards are active, but a user-maintained blocklist is missing.",
+  "security.lockdown.label": "Lockdown mode: AI commands cannot access the network",
+  "security.lockdown.hint":
+    "Commands run by AI cannot reach the internet, including npm install and similar tools. System-level network isolation runtime and toggle ports are missing.",
+  "security.deviceName.label": "What this computer is called",
+  "security.deviceName.hint":
+    "Your other devices and AI use this name for it. Device discovery, naming, and pairing-code connection APIs are missing.",
+  "security.remoteDevice.label": "Allow my other devices to operate this computer",
+  "security.remoteDevice.hint":
+    "Off by default; only someone sitting at this computer can turn it on. Remote-device connection APIs are missing.",
+  "security.helpOthers.label": "Help someone else",
+  "security.helpOthers.hint":
+    "Enter the code they read out to you. Their computer appears in the list above and disappears after an hour. Device discovery and pairing-code connection APIs are missing.",
+  "security.runtimeLogs.label": "Send runtime logs",
+  "security.runtimeLogs.hint":
+    "When you report a problem, we can see what was happening at that moment. Local log tails are readable, but remote telemetry upload and 30-day retention are not connected yet.",
+  "security.accessibility.label": "Accessibility",
+  "security.accessibility.hint":
+    "System permission for controlling mouse and keyboard and reading the accessibility tree.",
+  "security.screenRecording.label": "Screen Recording",
+  "security.screenRecording.hint": "System permission required for screenshots and OCR.",
+  "security.automation.label": "Automation (Apple Events)",
+  "security.automation.hint": "Permission required to drive System Events.",
+  "security.badge.authorized": "Authorized",
+  "security.badge.unauthorized": "Not authorized",
+  "security.badge.identityPinned": "Signature pinned to this build",
+
+  // ---- Search index (security rows) ----
+  "search.security.companyData.hint":
+    "When on, redaction is stricter and files you list are not sent to cloud models. When off, secrets, passphrases, and sensitive terms are still redacted. company data protection redaction secret 公司资料保护 打码 密钥 敏感词 云端模型",
+  "search.security.workspaceRoots.hint":
+    "No workspace is open; without a registered root, write-path gates fail closed. writable workspace roots boundary 0 roots 工作区 根目录 可写 边界 0 个",
+  "search.security.gates.hint":
+    "core/security/gates.ts is called directly by ChatOrchestrator and the subagent runtime. five security gates scope credentials path command network active 五项安全门禁 作用域 凭据 路径 命令 出网 真实生效",
+  "search.security.approval.hint":
+    "Asks before writing files or running commands. Auto / Ask / Strict default approval mode is saved to local security settings. approval mode automatic auto ask strict approval before changes 审批 改动前审批 自动模式 自动 询问 严格",
+  "search.security.dangerous.hint":
+    "Directly blocks dangerous commands such as recursive force deletes, privilege escalation, disk wipes, and overwriting remote history; when off, dangerous commands still require manual approval. dangerous command block blocking dangerous commands 高危命令 拦截 危险指令 递归强删 提权 磁盘擦除",
+  "search.security.sandbox.hint":
+    "sandbox_available reports whether the current host can run isolated executions. local sandbox sandbox_available 本地沙箱 沙箱 sandbox",
+  "search.security.sensitiveTerms.hint":
+    "Terms such as company and customer names are replaced with placeholders before being sent to models. sensitive terms redaction placeholder cloud model 发出前替换的敏感词 敏感词 打码 占位符 云端模型",
+  "search.security.machineProfile.hint":
+    "Model, memory, battery, installed browsers and apps, connected devices, and file names for the desktop and downloads. machine profile device info system info 电脑状况 设备信息 系统信息 模型",
+  "search.security.accountProfile.hint":
+    "gh, git, cloud and deployment CLIs, secret variable names in the shell, saved SSH servers and databases. account sign-in token SSH 账号 登录 密钥 令牌 SSH 模型",
+  "search.security.rawConversation.hint":
+    "Secrets pasted into the conversation are sent to the model unchanged. context redaction conversation 对话 内容 打码 密钥 模型",
+  "search.security.vaultStored.hint":
+    "Stored in the system keychain and available to every conversation; AI only knows the names. secret vault keychain credential 密钥 密钥库 钥匙串 凭据 凭据库 secret vault",
+  "search.security.allowlist.hint":
+    "Sending project files and secrets to these addresses is not blocked. allow list send address network egress SSRF 允许 发送 地址 出网 密钥 SSRF",
+  "search.security.blocklist.hint":
+    "Sites on the list are not opened or read by AI in the built-in browser or your Chrome. block list website browser URL 禁止 网站 名单 浏览器 网址",
+  "search.security.lockdown.hint":
+    "Commands run by AI cannot reach the internet, including npm install. lockdown mode network offline 锁定模式 联网 网络 命令",
+  "search.security.deviceName.hint":
+    "Your other devices and AI use this name for it. device computer name local host name 设备 电脑名 本机名称 我的设备",
+  "search.security.remoteDevice.hint":
+    "Off by default; only someone sitting at this computer can turn it on. remote device operate 远程 设备 操作 不允许（默认） 密钥 账号 凭据",
+  "search.security.helpOthers.hint":
+    "Enter the code they read out to you. Their computer appears in the list above and disappears after an hour. pairing code device connect 配对码 设备 连上",
+  "search.security.runtimeLogs.hint":
+    "When you report a problem, we can see what was happening at that moment. Runtime logs telemetry diagnostics 运行日志 日志 遥测 诊断 密钥 敏感词",
+  "search.security.accessibility.hint":
+    "System permission for controlling mouse and keyboard and reading the accessibility tree. accessibility TCC permission 辅助功能 可访问性 TCC 权限",
+  "search.security.screenRecording.hint":
+    "System permission required for screenshots and OCR. screen recording screenshot TCC 屏幕录制 截屏 TCC 权限",
+  "search.security.automation.hint":
+    "Permission required to drive System Events and system menus. automation Apple Events TCC 自动化 Apple Events TCC 权限",
 
   // ---- Menus / window frame ----
   "menu.group.file": "File",

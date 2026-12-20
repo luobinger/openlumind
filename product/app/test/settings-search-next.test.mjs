@@ -271,7 +271,8 @@ describe("P2-5 unregistered pages and PlaceholderTab cleanup", () => {
     const disposable = registerDefaultSettingsTabs(registries.settingsTabs);
     try {
       assert.equal(TRANSLATED_SETTINGS_TABS.has("general"), true);
-      assert.equal(TRANSLATED_SETTINGS_TABS.has("appearance"), false);
+      assert.equal(TRANSLATED_SETTINGS_TABS.has("appearance"), true);
+      assert.equal(TRANSLATED_SETTINGS_TABS.has("editor"), true);
       assert.equal(
         localizeSettingsTabTitle(DEFAULT_SETTINGS_TAB_SPECS[0], "en-US"),
         "General",
@@ -279,17 +280,17 @@ describe("P2-5 unregistered pages and PlaceholderTab cleanup", () => {
       const html = renderToStaticMarkup(
         h(SettingsPage, {
           registry: registries.settingsTabs,
-          initialTabId: "appearance",
+          initialTabId: "computer",
           storage: new MemoryStorage(),
-          customTabRenderers: { appearance: () => h("div", null, "custom-appearance-body") },
+          customTabRenderers: { computer: () => h("div", null, "custom-computer-body") },
         }),
       );
       const root = parse(html);
-      assert.equal(root.querySelector("[data-ol-settings-page]")?.getAttribute("data-ol-settings-page"), "appearance");
+      assert.equal(root.querySelector("[data-ol-settings-page]")?.getAttribute("data-ol-settings-page"), "computer");
       assert.match(root.text, /Settings/);
       assert.match(root.text, /General/);
       assert.match(root.text, /This page is not translated into English yet/);
-      assert.match(root.text, /custom-appearance-body/);
+      assert.match(root.text, /custom-computer-body/);
     } finally {
       disposable.dispose();
       setLocale("zh-CN", { persist: false });
