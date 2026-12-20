@@ -15,7 +15,7 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { deflateRawSync, gzipSync } from "node:zlib";
+import { deflateRawSync, deflateSync, gzipSync } from "node:zlib";
 
 import {
   BUNDLE_REQUIRED_COVERAGE,
@@ -2472,4 +2472,377 @@ test("bundle phase honors --binaries-dir and verifies real codesign re-signed Ma
   assert.equal(badSigCli.status, 1);
   const badSigReport = JSON.parse(badSigCli.stdout);
   assert.ok(badSigReport.missingCoverage.some((e) => e.reason === "sidecar-signature-invalid"));
+});
+
+test("bundle phase --binaries-dir replaces default sidecar-binaries and fails closed when missing or empty", (t) => {
+  const fixture = createFixture(t);
+  createSourceCoverage(fixture.repo);
+  const { bundleDir, extDir } = createBundleCoverage(fixture.repo);
+  const triple = "aarch64-apple-darwin";
+  const sidecarNames = ["automation-server", "openlumind-brain", "openlumind-browser-host"];
+
+  // Poison the default repo binaries directory so any accidental fallback triggers blocking findings.
+  const defaultBinDir = join(fixture.repo, "product/app/src-tauri/binaries");
+  for (const name of sidecarNames) {
+    writeFileSync(join(defaultBinDir, `${name}-${triple}`), "#!/bin/sh\necho zzbrandalpha\n");
+    chmodSync(join(defaultBinDir, `${name}-${triple}`), 0o755);
+  }
+
+  // Create a clean external binaries directory matching the bundle copies.
+  const customBinDir = join(fixture.dir, "clean-binaries");
+  mkdirSync(customBinDir, { recursive: true });
+  for (const name of sidecarNames) {
+    const src = join(bundleDir, "Contents/MacOS", name);
+    copyFileSync(src, join(customBinDir, `${name}-${triple}`));
+    chmodSync(join(customBinDir, `${name}-${triple}`), 0o755);
+  }
+
+  const rules = baseRules({ requiredCoverage: [] });
+  const rulesPath = writeRules(fixture.dir, rules);
+
+  // With --binaries-dir, default poisoned dir must NOT be scanned and coverage must list the override.
+  const okCli = runCli(fixture, [
+    "--phase", "bundle",
+    "--rules", rulesPath,
+    "--root", fixture.repo,
+    "--bundle", bundleDir,
+    "--extension-dir", extDir,
+    "--binaries-dir", customBinDir,
+    "--json",
+  ]);
+  assert.equal(okCli.status, 0, okCli.stderr + okCli.stdout);
+  const okReport = JSON.parse(okCli.stdout);
+  assert.equal(okReport.ok, true);
+  assert.equal(okReport.summary.blockingFindings, 0);
+  const sidecarCoverage = okReport.coverage.filter((e) => e.kind === "sidecar-binaries");
+  assert.equal(sidecarCoverage.length, 1);
+  assert.equal(sidecarCoverage[0].path, customBinDir);
+  assert.equal(sidecarCoverage[0].ok, true);
+  assert.ok(sidecarCoverage[0].filesScanned >= 3);
+  assert.equal(
+    okReport.coverage.some((e) => e.path === "product/app/src-tauri/binaries"),
+    false,
+    "default sidecar directory must be replaced when --binaries-dir is supplied",
+  );
+
+  // Without --binaries-dir, default dir stays in coverage and triggers blocking finding from poisoned sidecars.
+  const defaultCli = runCli(fixture, [
+    "--phase", "bundle",
+    "--rules", rulesPath,
+    "--root", fixture.repo,
+    "--bundle", bundleDir,
+    "--extension-dir", extDir,
+    "--json",
+  ]);
+  assert.equal(defaultCli.status, 1);
+  const defaultReport = JSON.parse(defaultCli.stdout);
+  assert.ok(defaultReport.coverage.some((e) => e.path === "product/app/src-tauri/binaries" && e.kind === "sidecar-binaries"));
+  assert.ok(defaultReport.blockingFindings.some((f) => f.location.startsWith("product/app/src-tauri/binaries/")));
+
+  // Missing --binaries-dir must fail closed with reason=missing.
+  const missingBinDir = join(fixture.dir, "does-not-exist-binaries");
+  const missingCli = runCli(fixture, [
+    "--phase", "bundle",
+    "--rules", rulesPath,
+    "--root", fixture.repo,
+    "--bundle", bundleDir,
+    "--extension-dir", extDir,
+    "--binaries-dir", missingBinDir,
+    "--json",
+  ]);
+  assert.equal(missingCli.status, 1);
+  const missingReport = JSON.parse(missingCli.stdout);
+  assert.ok(missingReport.missingCoverage.some((e) => e.kind === "sidecar-binaries" && e.reason === "missing"));
+
+  // Empty --binaries-dir must fail closed with reason=empty-dir.
+  const emptyBinDir = join(fixture.dir, "empty-binaries");
+  mkdirSync(emptyBinDir, { recursive: true });
+  const emptyCli = runCli(fixture, [
+    "--phase", "bundle",
+    "--rules", rulesPath,
+    "--root", fixture.repo,
+    "--bundle", bundleDir,
+    "--extension-dir", extDir,
+    "--binaries-dir", emptyBinDir,
+    "--json",
+  ]);
+  assert.equal(emptyCli.status, 1);
+  const emptyReport = JSON.parse(emptyCli.stdout);
+  assert.ok(emptyReport.missingCoverage.some((e) => e.kind === "sidecar-binaries" && e.reason === "empty-dir"));
+});
+
+function buildSyntheticLargeMachO64(totalBytes, writes = []) {
+  const buf = Buffer.alloc(totalBytes, 0);
+  // Minimal valid mach_header_64 (LE, MH_EXECUTE, 1 load command LC_UUID of 24 bytes).
+  buf.writeUInt32LE(0xfeedfacf, 0);
+  buf.writeUInt32LE(0x0100000c, 4); // CPU_TYPE_ARM64
+  buf.writeUInt32LE(0, 8);
+  buf.writeUInt32LE(2, 12); // MH_EXECUTE
+  buf.writeUInt32LE(1, 16); // ncmds
+  buf.writeUInt32LE(24, 20); // sizeofcmds
+  buf.writeUInt32LE(0, 24);
+  buf.writeUInt32LE(0, 28);
+  // LC_UUID (cmd=0x1b, cmdsize=24)
+  buf.writeUInt32LE(0x1b, 32);
+  buf.writeUInt32LE(24, 36);
+  for (const { offset, data } of writes) {
+    data.copy(buf, offset);
+  }
+  return buf;
+}
+
+test("large executable Mach-O (>32MB) uses streaming sliding-window scan without dropping cross-boundary hits", (t) => {
+  const fixture = createFixture(t);
+  const size = 33 * 1024 * 1024;
+  const rules = baseRules({
+    requiredCoverage: [{ path: "bins", kind: "build-output" }],
+  });
+  const binDir = join(fixture.repo, "bins");
+  mkdirSync(binDir, { recursive: true });
+
+  // Clean >32MB Mach-O passes with zero partials and zero blocking findings.
+  const cleanMachO = join(binDir, "clean-exe");
+  writeFileSync(cleanMachO, buildSyntheticLargeMachO64(size));
+  const cleanReport = verifyNextIndependence({ rules, root: fixture.repo });
+  assert.equal(cleanReport.ok, true, JSON.stringify(cleanReport.partials));
+  assert.equal(cleanReport.summary.partialCoverage, 0);
+  assert.equal(cleanReport.summary.blockingFindings, 0);
+
+  // Poisoned >32MB Mach-O with ASCII straddling 4MB, UTF-16LE p0 straddling 8MB, and UTF-16LE p1 straddling 12MB.
+  // Prefix UTF-16LE runs with 0x01 so preceding zero padding cannot synthesize a shifted UTF-16BE alias.
+  const asciiToken = Buffer.from("zzbrandalpha", "ascii");
+  const u16p0Token = Buffer.from("zzbrandbeta", "utf16le");
+  const u16p1Token = Buffer.from("zzold-domain.test", "utf16le");
+  const dirtyMachO = join(binDir, "dirty-exe");
+  writeFileSync(dirtyMachO, buildSyntheticLargeMachO64(size, [
+    { offset: 4 * 1024 * 1024 - 5, data: asciiToken },
+    { offset: 8 * 1024 * 1024 - 7, data: Buffer.from([0x01]) },
+    { offset: 8 * 1024 * 1024 - 6, data: u16p0Token },
+    { offset: 12 * 1024 * 1024 - 6, data: Buffer.from([0x01]) },
+    { offset: 12 * 1024 * 1024 - 5, data: u16p1Token },
+  ]));
+  const dirtyReport = verifyNextIndependence({ rules, root: fixture.repo });
+  assert.equal(dirtyReport.ok, false);
+  assert.equal(dirtyReport.partials.some((p) => p.reason === "file-size-limit"), false);
+  const dirtyHits = dirtyReport.blockingFindings.filter((f) => f.location === "bins/dirty-exe");
+  assert.equal(dirtyHits.length, 3, JSON.stringify(dirtyHits));
+  assert.ok(dirtyHits.some((f) => f.category === "brand" && f.occurrences === 1));
+  assert.equal(dirtyHits.filter((f) => f.category === "brand").length, 2);
+  assert.equal(dirtyHits.filter((f) => f.category === "legacy-domain").length, 1);
+  assertNoRuleLeak(JSON.stringify(dirtyReport), rules);
+
+  // >32MB non-Mach-O file and spoofed Mach-O with corrupt load commands still trigger file-size-limit.
+  const plainBig = join(binDir, "plain-big.bin");
+  writeFileSync(plainBig, Buffer.alloc(size, 0x41));
+  const spoofMachO = join(binDir, "spoof-macho");
+  const spoofBuf = Buffer.alloc(size, 0);
+  spoofBuf.writeUInt32LE(0xfeedfacf, 0);
+  spoofBuf.writeUInt32LE(2, 12);
+  spoofBuf.writeUInt32LE(1, 16);
+  spoofBuf.writeUInt32LE(24, 20);
+  spoofBuf.writeUInt32LE(0x1b, 32);
+  spoofBuf.writeUInt32LE(3, 36); // invalid non-multiple-of-4 cmdsize
+  writeFileSync(spoofMachO, spoofBuf);
+
+  rmSync(dirtyMachO, { force: true });
+  const partialReport = verifyNextIndependence({ rules, root: fixture.repo });
+  assert.equal(partialReport.ok, false);
+  assert.ok(partialReport.partials.some((p) => p.path === "bins/plain-big.bin" && p.reason === "file-size-limit"));
+  assert.ok(partialReport.partials.some((p) => p.path === "bins/spoof-macho" && p.reason === "file-size-limit"));
+});
+
+function encodeMarshalShortAscii(str) {
+  const b = Buffer.from(str, "latin1");
+  return Buffer.concat([Buffer.from([0x7a, b.length]), b]);
+}
+
+function encodeMarshalInt(val) {
+  const b = Buffer.alloc(5);
+  b[0] = 0x69;
+  b.writeInt32LE(val, 1);
+  return b;
+}
+
+function buildSyntheticPyz(modules) {
+  // modules: [{ name, ispkg, rawBytes }]
+  const chunks = [];
+  const header = Buffer.alloc(12);
+  header.write("PYZ\0", 0, "latin1");
+  Buffer.from([0xcb, 0x0d, 0x0d, 0x0a]).copy(header, 4);
+  chunks.push(header);
+  let pos = 12;
+  const tocParts = [];
+  const countBuf = Buffer.alloc(5);
+  countBuf[0] = 0x5b; // '[' list
+  countBuf.writeUInt32LE(modules.length, 1);
+  tocParts.push(countBuf);
+  for (const mod of modules) {
+    const compressed = mod.lenOverride !== undefined
+      ? mod.rawBytes
+      : (mod.ispkg === 3 ? Buffer.alloc(0) : deflateSync(mod.rawBytes));
+    chunks.push(compressed);
+    const entryLen = mod.lenOverride ?? compressed.length;
+    tocParts.push(Buffer.from([0x29, 0x02])); // small_tuple(2)
+    tocParts.push(encodeMarshalShortAscii(mod.name));
+    tocParts.push(Buffer.from([0x29, 0x03])); // small_tuple(3)
+    tocParts.push(encodeMarshalInt(mod.ispkg ?? 0));
+    tocParts.push(encodeMarshalInt(pos));
+    tocParts.push(encodeMarshalInt(entryLen));
+    pos += compressed.length;
+  }
+  header.writeInt32BE(pos, 8);
+  chunks.push(...tocParts);
+  return Buffer.concat(chunks);
+}
+
+function buildSyntheticPyInstaller({ bootloaderExtra = Buffer.alloc(0), entries = [], corruptCookie = false, badTocLen = null } = {}) {
+  const headerSize = 32;
+  const cmdSize = 24;
+  const header = Buffer.alloc(headerSize + cmdSize + 64 + bootloaderExtra.length, 0);
+  header.writeUInt32LE(0xfeedfacf, 0);
+  header.writeUInt32LE(0x0100000c, 4);
+  header.writeUInt32LE(2, 12); // MH_EXECUTE
+  header.writeUInt32LE(1, 16);
+  header.writeUInt32LE(cmdSize, 20);
+  header.writeUInt32LE(0x1b, 32); // LC_UUID
+  header.writeUInt32LE(cmdSize, 36);
+  if (bootloaderExtra.length > 0) {
+    bootloaderExtra.copy(header, headerSize + cmdSize + 32);
+  }
+
+  const dataChunks = [];
+  const tocChunks = [];
+  let entryPos = 0;
+  for (const entry of entries) {
+    const rawData = entry.rawData ?? Buffer.alloc(0);
+    const cflag = entry.cflag ?? 0;
+    const stored = entry.storedOverride ?? (cflag === 1 ? deflateSync(rawData) : rawData);
+    const uncmprLen = entry.uncmprLenOverride ?? rawData.length;
+    const nameBuf = Buffer.from(`${entry.name}\0`, "utf8");
+    const entryLen = 18 + nameBuf.length;
+    const tocHeader = Buffer.alloc(18);
+    tocHeader.writeUInt32BE(entryLen, 0);
+    tocHeader.writeUInt32BE(entry.entryPosOverride ?? entryPos, 4);
+    tocHeader.writeUInt32BE(stored.length, 8);
+    tocHeader.writeUInt32BE(uncmprLen, 12);
+    tocHeader[16] = cflag;
+    tocHeader[17] = (entry.typecode ?? "x").charCodeAt(0);
+    tocChunks.push(tocHeader, nameBuf);
+    dataChunks.push(stored);
+    entryPos += stored.length;
+  }
+
+  const tocBuf = Buffer.concat(tocChunks);
+  const cookie = Buffer.alloc(88, 0);
+  Buffer.from([0x4d, 0x45, 0x49, 0x0c, 0x0b, 0x0a, 0x0b, 0x0e]).copy(cookie, 0);
+  const tocLen = badTocLen ?? tocBuf.length;
+  const pkgLen = entryPos + tocBuf.length + 88;
+  cookie.writeUInt32BE(corruptCookie ? pkgLen + 999 : pkgLen, 8);
+  cookie.writeUInt32BE(entryPos, 12);
+  cookie.writeUInt32BE(tocLen, 16);
+  cookie.writeUInt32BE(312, 20);
+  cookie.write("libpython3.12.dylib", 24, "ascii");
+
+  return Buffer.concat([header, ...dataChunks, tocBuf, cookie]);
+}
+
+test("PyInstaller onefile parser scans bootloader, uncompressed/compressed members, PYZ.pyz, exactExemptions, and fails closed", (t) => {
+  const fixture = createFixture(t);
+  const binDir = join(fixture.repo, "bins");
+  mkdirSync(binDir, { recursive: true });
+
+  const exemptedLine = "note: zzbrandalpha reference";
+  const exemptedText = `header\n${exemptedLine}\nfooter\n`;
+  const exemptedBuf = Buffer.from(exemptedText, "utf8");
+  const exemptedFileSha = createHash("sha256").update(exemptedBuf).digest("hex");
+  const exemptedLineSha = createHash("sha256").update(Buffer.from(exemptedLine, "utf8")).digest("hex");
+
+  const rules = baseRules({
+    requiredCoverage: [{ path: "bins", kind: "build-output" }],
+    exactExemptions: [
+      {
+        path: "product/local_brain_gateway/bundled_skills/demo/SKILL.md",
+        line: 2,
+        category: "brand",
+        lineSha256: exemptedLineSha,
+        fileSha256: exemptedFileSha,
+        reason: "synthetic test exemption",
+      },
+    ],
+  });
+
+  // Clean archive with uncompressed, compressed, PYZ (including PEP 420 namespace package), and exact-exempted text member.
+  const cleanPyz = buildSyntheticPyz([
+    { name: "pkg.clean", ispkg: 0, rawBytes: Buffer.from("\x00\x01clean module bytecode\x00") },
+    { name: "pkg.ns", ispkg: 3, rawBytes: Buffer.alloc(0) },
+  ]);
+  const cleanBin = join(binDir, "pyi-clean");
+  writeFileSync(cleanBin, buildSyntheticPyInstaller({
+    entries: [
+      { name: "plain.bin", typecode: "b", cflag: 0, rawData: Buffer.from("\x00clean-uncompressed\x00") },
+      { name: "comp.bin", typecode: "b", cflag: 1, rawData: Buffer.from("\x00clean-compressed\x00") },
+      { name: "bundled_skills/demo/SKILL.md", typecode: "x", cflag: 1, rawData: exemptedBuf },
+      { name: "PYZ.pyz", typecode: "z", cflag: 0, rawData: cleanPyz },
+    ],
+  }));
+  const cleanReport = verifyNextIndependence({ rules, root: fixture.repo });
+  assert.equal(cleanReport.ok, true, JSON.stringify({ blocking: cleanReport.blockingFindings, partials: cleanReport.partials }));
+  assert.ok(cleanReport.summary.archivesScanned >= 2);
+  assert.equal(cleanReport.summary.blockingFindings, 0);
+  assert.equal(cleanReport.summary.partialCoverage, 0);
+  assert.equal(cleanReport.exemptedFindings.length, 1);
+  assert.ok(cleanReport.exemptedFindings[0].location.endsWith("!bundled_skills/demo/SKILL.md:2"));
+  assertNoRuleLeak(JSON.stringify(cleanReport), rules);
+
+  // Dirty archive: bootloader hit + cflag=0 hit + cflag=1 hit + PYZ hit + tampered exempted file + bare filename spoof.
+  const dirtyPyz = buildSyntheticPyz([
+    { name: "pkg.bad", ispkg: 0, rawBytes: Buffer.from("\x00zzold-domain.test\x00") },
+  ]);
+  const tamperedExemptBuf = Buffer.from(`header!\n${exemptedLine}\nfooter\n`, "utf8");
+  const dirtyBin = join(binDir, "pyi-dirty");
+  writeFileSync(dirtyBin, buildSyntheticPyInstaller({
+    bootloaderExtra: Buffer.from("zzbrandbeta\0", "ascii"),
+    entries: [
+      { name: "uncomp.bin", typecode: "b", cflag: 0, rawData: Buffer.from("\x00zzbrandalpha\x00") },
+      { name: "comp.bin", typecode: "b", cflag: 1, rawData: Buffer.from("\x00zzbrandbeta\x00") },
+      { name: "bundled_skills/demo/SKILL.md", typecode: "x", cflag: 1, rawData: tamperedExemptBuf },
+      { name: "SKILL.md", typecode: "x", cflag: 0, rawData: exemptedBuf },
+      { name: "PYZ.pyz", typecode: "z", cflag: 0, rawData: dirtyPyz },
+    ],
+  }));
+  const dirtyReport = verifyNextIndependence({ rules, root: fixture.repo });
+  assert.equal(dirtyReport.ok, false);
+  const locs = dirtyReport.blockingFindings.map((f) => f.location);
+  assert.ok(locs.includes("bins/pyi-dirty"), "bootloader hit must not be missed");
+  assert.ok(locs.includes("bins/pyi-dirty!uncomp.bin"), "uncompressed member hit must be reported");
+  assert.ok(locs.includes("bins/pyi-dirty!comp.bin"), "compressed member hit must be reported");
+  assert.ok(locs.includes("bins/pyi-dirty!bundled_skills/demo/SKILL.md:2"), "tampered exempted member must block");
+  assert.ok(locs.includes("bins/pyi-dirty!SKILL.md:2"), "bare filename must not match suffix exemption");
+  assert.ok(locs.includes("bins/pyi-dirty!PYZ.pyz!pkg.bad"), "nested PYZ hit must be reported");
+  assertNoRuleLeak(JSON.stringify(dirtyReport), rules);
+
+  // Fail-closed on corrupt cookie, corrupt zlib member, oversized uncmprLen, and corrupt PYZ.
+  rmSync(dirtyBin, { force: true });
+  writeFileSync(join(binDir, "pyi-corrupt-cookie"), buildSyntheticPyInstaller({ corruptCookie: true }));
+  writeFileSync(join(binDir, "pyi-corrupt-zlib"), buildSyntheticPyInstaller({
+    entries: [
+      { name: "bad.bin", typecode: "b", cflag: 1, storedOverride: Buffer.from("not-valid-zlib"), uncmprLenOverride: 16 },
+    ],
+  }));
+  writeFileSync(join(binDir, "pyi-over-limit"), buildSyntheticPyInstaller({
+    entries: [
+      { name: "huge.bin", typecode: "b", cflag: 1, rawData: Buffer.from("x"), uncmprLenOverride: 64 * 1024 * 1024 },
+    ],
+  }));
+  writeFileSync(join(binDir, "pyi-corrupt-pyz"), buildSyntheticPyInstaller({
+    entries: [
+      { name: "PYZ.pyz", typecode: "z", cflag: 0, rawData: Buffer.from("PYZ\0\x00\x00\x00\x00\x00\x00\x00\x0cBADMARSHAL") },
+    ],
+  }));
+  const badReport = verifyNextIndependence({ rules, root: fixture.repo });
+  assert.equal(badReport.ok, false);
+  assert.ok(badReport.partials.some((p) => p.path === "bins/pyi-corrupt-cookie" && p.reason === "archive-corrupt"));
+  assert.ok(badReport.partials.some((p) => p.path === "bins/pyi-corrupt-zlib" && p.reason === "inflate-error"));
+  assert.ok(badReport.partials.some((p) => p.path === "bins/pyi-over-limit" && p.reason === "decompressed-size-limit"));
+  assert.ok(badReport.partials.some((p) => p.path === "bins/pyi-corrupt-pyz" && p.reason === "archive-corrupt"));
 });

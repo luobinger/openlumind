@@ -57,7 +57,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { basename, dirname, extname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { inflateRawSync, gunzipSync } from "node:zlib";
+import { gunzipSync, inflateRawSync, inflateSync } from "node:zlib";
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const DEFAULT_REPO_ROOT = resolve(SCRIPT_DIR, "../../..");
@@ -122,6 +122,29 @@ const MAX_STORED_FINDINGS = 50000;
 const MAX_FULLTEXT_VARIANT_BYTES = 2 * 1024 * 1024;
 const MAX_JSON_CONFIG_BYTES = 1024 * 1024;
 const MIN_BINARY_STRING_LENGTH = 3;
+const STREAM_CHUNK_BYTES = 4 * 1024 * 1024;
+const STREAM_OVERLAP_BYTES = 4 * 1024;
+const MAX_STREAM_CHUNKS = 256;
+const MAX_STREAM_STRING_BYTES = 16 * 1024 * 1024;
+const MAX_MACHO_HEADER_BYTES = 4 * 1024 * 1024;
+const MAX_MACHO_LOAD_COMMANDS = 4096;
+const MAX_FAT_ARCHES = 16;
+const PYINSTALLER_MAGIC = Buffer.from([0x4d, 0x45, 0x49, 0x0c, 0x0b, 0x0a, 0x0b, 0x0e]);
+const PYINSTALLER_COOKIE_BYTES = 88;
+const MAX_PYINSTALLER_COOKIE_SEARCH_BYTES = 4 * 1024 * 1024;
+const MAX_PYINSTALLER_TOC_BYTES = 4 * 1024 * 1024;
+const MAX_PYINSTALLER_MEMBERS = 4096;
+const MAX_PYINSTALLER_MEMBER_BYTES = 32 * 1024 * 1024;
+const MAX_PYINSTALLER_TOTAL_BYTES = 128 * 1024 * 1024;
+const MAX_PYZ_TOC_BYTES = 4 * 1024 * 1024;
+const MAX_MARSHAL_DEPTH = 16;
+const MAX_MARSHAL_OBJECTS = 20000;
+const MH_EXECUTE = 2;
+const MH_MAGIC_32 = 0xfeedface;
+const MH_CIGAM_32 = 0xcefaedfe;
+const MH_CIGAM_64 = 0xcffaedfe;
+const FAT_MAGIC = 0xcafebabe;
+const FAT_MAGIC_64 = 0xcafebabf;
 
 const SKIP_DIR_NAMES = new Set([
   ".git",
@@ -1570,6 +1593,8 @@ const ARCHIVE_PARTIAL_REASONS = new Set([
   "member-size-limit",
   "member-limit",
   "archive-depth-limit",
+  "archive-corrupt",
+  "archive-limit",
   "unsupported-compression",
   "encrypted-member",
   "gunzip-error-or-limit",
@@ -2654,7 +2679,7 @@ function scanBuildInputs(strippedText, rel, classification, context, coveredFrag
   }
 }
 
-function scanLegacyTextReferences(lineVariants, rel, line, classification, ctx, coveredFragments, lineStatus = null) {
+function scanLegacyTextReferences(lineVariants, rel, line, classification, ctx, coveredFragments, lineStatus = null, member = null) {
   const covered = coveredFragments.get(`${rel}\u0000${line}`) ?? new Map();
   const lineCounts = new Map();
   for (const variant of lineVariants) {
@@ -2675,6 +2700,7 @@ function scanLegacyTextReferences(lineVariants, rel, line, classification, ctx, 
     kind: "text-reference",
     rule: isGuardLiteral ? "guard-denylist" : "legacy-path",
     file: rel,
+    ...(member ? { member } : {}),
     line,
     column: 1,
     classification: isGuardLiteral ? "guard-denylist" : classification.classification,
@@ -2751,8 +2777,15 @@ function decodeZipName(buffer, flags) {
   return decoded.replace(/\0.*$/, "");
 }
 
-function createArchiveBudget() {
-  return { members: 0, totalBytes: 0, partial: false };
+function createArchiveBudget(limits = null) {
+  return {
+    members: 0,
+    totalBytes: 0,
+    partial: false,
+    maxMembers: limits?.maxMembers ?? MAX_ARCHIVE_MEMBERS,
+    maxMemberBytes: limits?.maxMemberBytes ?? MAX_ARCHIVE_MEMBER_BYTES,
+    maxTotalBytes: limits?.maxTotalBytes ?? MAX_ARCHIVE_TOTAL_BYTES,
+  };
 }
 
 function recordArchivePartial(ctx, rel, member, reason, classification = null) {
@@ -3115,6 +3148,44 @@ function isProbablyBinary(buffer, rel) {
   return false;
 }
 
+function scanBinaryStringRun(text, offset, encoding, rel, member, classification, ctx) {
+  if (!text || text.length < MIN_BINARY_STRING_LENGTH) return;
+  const matches = findRawMatches(text, ctx.compiled, true).hits;
+  for (const hit of matches) {
+    ctx.store.add({
+      category: hit.category,
+      kind: "binary-string",
+      rule: hit.ruleId,
+      file: rel,
+      member,
+      line: null,
+      column: null,
+      offset,
+      classification: classification.classification,
+      area: classification.area,
+      blocking: classification.blocking,
+      occurrences: hit.occurrences,
+    });
+  }
+  const legacy = ctx.matcher.legacyFragmentMatches(text);
+  if (legacy.length > 0) {
+    ctx.store.add({
+      category: "legacy-path",
+      kind: "binary-string",
+      rule: "legacy-path",
+      file: rel,
+      member,
+      line: null,
+      column: null,
+      offset,
+      classification: classification.classification,
+      area: classification.area,
+      blocking: classification.blocking,
+      occurrences: 1,
+    });
+  }
+}
+
 function scanBinaryContent(buffer, rel, member, classification, ctx) {
   const { runs, truncated } = extractStringRuns(buffer);
   if (truncated) {
@@ -3125,41 +3196,808 @@ function scanBinaryContent(buffer, rel, member, classification, ctx) {
     const offsetKey = `${run.encoding}:${run.offset}`;
     if (seen.has(offsetKey)) continue;
     seen.add(offsetKey);
-    const matches = findRawMatches(run.text, ctx.compiled, true).hits;
-    for (const hit of matches) {
-      ctx.store.add({
-        category: hit.category,
-        kind: "binary-string",
-        rule: hit.ruleId,
-        file: rel,
-        member,
-        line: null,
-        column: null,
-        offset: run.offset,
-        classification: classification.classification,
-        area: classification.area,
-        blocking: classification.blocking,
-        occurrences: hit.occurrences,
-      });
+    scanBinaryStringRun(run.text, run.offset, run.encoding, rel, member, classification, ctx);
+  }
+}
+
+function hasAnyMachOMagic(buffer) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 4) return false;
+  const magicLE = buffer.readUInt32LE(0);
+  const magicBE = buffer.readUInt32BE(0);
+  return magicLE === MH_MAGIC_64
+    || magicLE === MH_CIGAM_64
+    || magicLE === MH_MAGIC_32
+    || magicLE === MH_CIGAM_32
+    || magicBE === FAT_MAGIC
+    || magicBE === FAT_MAGIC_64;
+}
+
+function validateThinMachOHeaderFromFd(fd, sliceOffset, sliceSize) {
+  if (sliceSize < 28) return false;
+  const head = Buffer.alloc(Math.min(32, sliceSize));
+  if (readSync(fd, head, 0, head.length, sliceOffset) !== head.length) return false;
+  const magicLE = head.readUInt32LE(0);
+  let is64 = false;
+  let bigEndian = false;
+  if (magicLE === MH_MAGIC_64) {
+    is64 = true;
+    bigEndian = false;
+  } else if (magicLE === MH_CIGAM_64) {
+    is64 = true;
+    bigEndian = true;
+  } else if (magicLE === MH_MAGIC_32) {
+    is64 = false;
+    bigEndian = false;
+  } else if (magicLE === MH_CIGAM_32) {
+    is64 = false;
+    bigEndian = true;
+  } else {
+    return false;
+  }
+  const headerSize = is64 ? 32 : 28;
+  if (sliceSize < headerSize || head.length < headerSize) return false;
+  const readU32 = bigEndian ? (buf, off) => buf.readUInt32BE(off) : (buf, off) => buf.readUInt32LE(off);
+  const filetype = readU32(head, 12);
+  const ncmds = readU32(head, 16);
+  const sizeofcmds = readU32(head, 20);
+  if (filetype !== MH_EXECUTE) return false;
+  if (ncmds === 0 || ncmds > MAX_MACHO_LOAD_COMMANDS) return false;
+  if (sizeofcmds < 8 || sizeofcmds > MAX_MACHO_HEADER_BYTES) return false;
+  if (headerSize + sizeofcmds > sliceSize) return false;
+
+  const cmds = Buffer.alloc(sizeofcmds);
+  if (readSync(fd, cmds, 0, sizeofcmds, sliceOffset + headerSize) !== sizeofcmds) return false;
+  let offset = 0;
+  for (let index = 0; index < ncmds; index += 1) {
+    if (offset + 8 > sizeofcmds) return false;
+    const cmdsize = readU32(cmds, offset + 4);
+    if (cmdsize < 8 || cmdsize % 4 !== 0 || offset + cmdsize > sizeofcmds) return false;
+    offset += cmdsize;
+  }
+  return offset === sizeofcmds;
+}
+
+function isExecutableMachOFile(abs, size) {
+  if (!Number.isFinite(size) || size < 28) return false;
+  let fd;
+  try {
+    fd = openSync(abs, "r");
+  } catch {
+    return false;
+  }
+  try {
+    const head = Buffer.alloc(8);
+    if (readSync(fd, head, 0, 8, 0) !== 8) return false;
+    const magicBE = head.readUInt32BE(0);
+    if (magicBE === FAT_MAGIC || magicBE === FAT_MAGIC_64) {
+      const isFat64 = magicBE === FAT_MAGIC_64;
+      const nfat = head.readUInt32BE(4);
+      if (nfat === 0 || nfat > MAX_FAT_ARCHES) return false;
+      const entrySize = isFat64 ? 32 : 20;
+      const tableEnd = 8 + nfat * entrySize;
+      if (tableEnd > size) return false;
+      const table = Buffer.alloc(nfat * entrySize);
+      if (readSync(fd, table, 0, table.length, 8) !== table.length) return false;
+      for (let index = 0; index < nfat; index += 1) {
+        const off = index * entrySize;
+        const sliceOffset = isFat64 ? Number(table.readBigUInt64BE(off + 8)) : table.readUInt32BE(off + 8);
+        const sliceSize = isFat64 ? Number(table.readBigUInt64BE(off + 16)) : table.readUInt32BE(off + 12);
+        if (!Number.isSafeInteger(sliceOffset) || !Number.isSafeInteger(sliceSize)) return false;
+        if (sliceOffset < tableEnd || sliceSize < 28 || sliceOffset + sliceSize > size) return false;
+        if (!validateThinMachOHeaderFromFd(fd, sliceOffset, sliceSize)) return false;
+      }
+      return true;
     }
-    const legacy = ctx.matcher.legacyFragmentMatches(run.text);
-    if (legacy.length > 0) {
-      ctx.store.add({
-        category: "legacy-path",
-        kind: "binary-string",
-        rule: "legacy-path",
-        file: rel,
-        member,
-        line: null,
-        column: null,
-        offset: run.offset,
-        classification: classification.classification,
-        area: classification.area,
-        blocking: classification.blocking,
-        occurrences: 1,
-      });
+    return validateThinMachOHeaderFromFd(fd, 0, size);
+  } catch {
+    return false;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function scanMachOFileStreaming(abs, rel, size, classification, ctx) {
+  const maxRunChars = 65536;
+  const overlapChars = 128;
+  let extracted = 0;
+  let truncated = false;
+
+  const makeState = (encoding, byteWidth) => ({ encoding, byteWidth, startOffset: -1, text: "" });
+  const asciiState = makeState("ascii", 1);
+  const le0 = makeState("utf16le-0", 2);
+  const be0 = makeState("utf16be-0", 2);
+  const le1 = makeState("utf16le-1", 2);
+  const be1 = makeState("utf16be-1", 2);
+
+  const emitText = (text, offset, encoding) => {
+    if (text.length < MIN_BINARY_STRING_LENGTH) return true;
+    if (extracted >= MAX_STREAM_STRING_BYTES) {
+      truncated = true;
+      return false;
+    }
+    const remaining = MAX_STREAM_STRING_BYTES - extracted;
+    const clipped = text.length > remaining ? text.slice(0, remaining) : text;
+    if (clipped.length < text.length) truncated = true;
+    scanBinaryStringRun(clipped, offset, encoding, rel, null, classification, ctx);
+    extracted += clipped.length;
+    if (extracted >= MAX_STREAM_STRING_BYTES) {
+      truncated = true;
+      return false;
+    }
+    return true;
+  };
+
+  const flushState = (state) => {
+    if (state.startOffset >= 0 && state.text.length > 0) {
+      const ok = emitText(state.text, state.startOffset, state.encoding);
+      state.startOffset = -1;
+      state.text = "";
+      return ok;
+    }
+    state.startOffset = -1;
+    state.text = "";
+    return !truncated;
+  };
+
+  const appendSpan = (state, span, absStart) => {
+    if (!span) return !truncated;
+    if (state.startOffset < 0) state.startOffset = absStart;
+    state.text += span;
+    while (state.text.length >= maxRunChars) {
+      if (!emitText(state.text.slice(0, maxRunChars), state.startOffset, state.encoding)) {
+        state.startOffset = -1;
+        state.text = "";
+        return false;
+      }
+      const keepFrom = maxRunChars - overlapChars;
+      state.startOffset += keepFrom * state.byteWidth;
+      state.text = state.text.slice(keepFrom);
+    }
+    return !truncated;
+  };
+
+  const stepUtf16Pair = (low, high, pairOffset, leState, beState) => {
+    const isLe = high === 0 && low >= 0x20 && low <= 0x7e;
+    const isBe = low === 0 && high >= 0x20 && high <= 0x7e;
+    if (isLe) {
+      if (!appendSpan(leState, String.fromCharCode(low), pairOffset)) return false;
+    } else if (leState.startOffset >= 0) {
+      if (!flushState(leState)) return false;
+    }
+    if (isBe) {
+      if (!appendSpan(beState, String.fromCharCode(high), pairOffset)) return false;
+    } else if (beState.startOffset >= 0) {
+      if (!flushState(beState)) return false;
+    }
+    return true;
+  };
+
+  let fd;
+  try {
+    fd = openSync(abs, "r");
+  } catch {
+    ctx.counters.unreadableFiles += 1;
+    recordPartial(ctx, rel, null, "read-error", classification);
+    return;
+  }
+
+  ctx.counters.binaryFiles += 1;
+  const chunkBuf = Buffer.allocUnsafe(Math.min(STREAM_CHUNK_BYTES, Math.max(1, size)));
+  let filePos = 0;
+  let totalRead = 0;
+  let chunks = 0;
+  let p0Pending = null;
+  let p1Pending = null;
+  let p1Started = false;
+
+  try {
+    while (filePos < size && !truncated) {
+      chunks += 1;
+      if (chunks > MAX_STREAM_CHUNKS) {
+        truncated = true;
+        break;
+      }
+      const toRead = Math.min(chunkBuf.length, size - filePos);
+      let bytesRead;
+      try {
+        bytesRead = readSync(fd, chunkBuf, 0, toRead, filePos);
+      } catch {
+        ctx.counters.unreadableFiles += 1;
+        recordPartial(ctx, rel, null, "read-error", classification);
+        return;
+      }
+      if (bytesRead <= 0) {
+        if (filePos < size) {
+          ctx.counters.unreadableFiles += 1;
+          recordPartial(ctx, rel, null, "read-error", classification);
+          return;
+        }
+        break;
+      }
+      const slice = chunkBuf.subarray(0, bytesRead);
+      const baseOffset = filePos;
+
+      // ASCII pass with contiguous span slicing for speed.
+      let runStart = -1;
+      for (let i = 0; i < bytesRead; i += 1) {
+        const b = slice[i];
+        if (b >= 0x20 && b <= 0x7e) {
+          if (runStart < 0) runStart = i;
+        } else if (runStart >= 0) {
+          if (!appendSpan(asciiState, slice.subarray(runStart, i).toString("latin1"), baseOffset + runStart)) break;
+          if (!flushState(asciiState)) break;
+          runStart = -1;
+        }
+      }
+      if (!truncated && runStart >= 0) {
+        appendSpan(asciiState, slice.subarray(runStart, bytesRead).toString("latin1"), baseOffset + runStart);
+      }
+
+      // UTF-16 parity 0 pass (both LE and BE).
+      if (!truncated) {
+        let p0Idx = 0;
+        if (p0Pending !== null && bytesRead > 0) {
+          if (!stepUtf16Pair(p0Pending, slice[0], baseOffset - 1, le0, be0)) {
+            truncated = true;
+          }
+          p0Pending = null;
+          p0Idx = 1;
+        }
+        for (; !truncated && p0Idx + 1 < bytesRead; p0Idx += 2) {
+          if (!stepUtf16Pair(slice[p0Idx], slice[p0Idx + 1], baseOffset + p0Idx, le0, be0)) break;
+        }
+        if (!truncated && p0Idx < bytesRead) p0Pending = slice[p0Idx];
+      }
+
+      // UTF-16 parity 1 pass (both LE and BE).
+      if (!truncated) {
+        let p1Idx = 0;
+        if (!p1Started) {
+          p1Idx = 1;
+          p1Started = true;
+        } else if (p1Pending !== null && bytesRead > 0) {
+          if (!stepUtf16Pair(p1Pending, slice[0], baseOffset - 1, le1, be1)) {
+            truncated = true;
+          }
+          p1Pending = null;
+          p1Idx = 1;
+        }
+        for (; !truncated && p1Idx + 1 < bytesRead; p1Idx += 2) {
+          if (!stepUtf16Pair(slice[p1Idx], slice[p1Idx + 1], baseOffset + p1Idx, le1, be1)) break;
+        }
+        if (!truncated && p1Idx < bytesRead) p1Pending = slice[p1Idx];
+      }
+
+      filePos += bytesRead;
+      totalRead += bytesRead;
+    }
+
+    if (!truncated) {
+      for (const state of [asciiState, le0, be0, le1, be1]) {
+        if (!flushState(state)) break;
+      }
+    }
+  } finally {
+    closeSync(fd);
+  }
+
+  ctx.counters.bytesScanned += totalRead;
+  if (truncated) {
+    recordPartial(ctx, rel, null, "binary-string-limit", classification);
+  }
+}
+
+function locatePyInstallerArchive(buffer) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < PYINSTALLER_MAGIC.length) {
+    return { kind: "none" };
+  }
+  const searchStart = Math.max(0, buffer.length - MAX_PYINSTALLER_COOKIE_SEARCH_BYTES);
+  const relIdx = buffer.subarray(searchStart).lastIndexOf(PYINSTALLER_MAGIC);
+  if (relIdx < 0) return { kind: "none" };
+  const cookieStart = searchStart + relIdx;
+  const cookieEnd = cookieStart + PYINSTALLER_COOKIE_BYTES;
+  const isMachO = hasAnyMachOMagic(buffer);
+  if (!isMachO && cookieEnd !== buffer.length) {
+    return { kind: "none" };
+  }
+  if (cookieEnd > buffer.length) {
+    return { kind: "corrupt", reason: "archive-corrupt" };
+  }
+
+  let sigOff = buffer.length;
+  let cmdsEnd = 0;
+  if (cookieEnd < buffer.length) {
+    const layout = parseMachOSigningLayout(buffer);
+    if (!layout) return { kind: "corrupt", reason: "archive-corrupt" };
+    if (cookieEnd > layout.codeSig.dataoff || layout.codeSig.dataoff - cookieEnd > 16) {
+      return { kind: "corrupt", reason: "archive-corrupt" };
+    }
+    sigOff = layout.codeSig.dataoff;
+  }
+  if (buffer.length >= 32 && buffer.readUInt32LE(0) === MH_MAGIC_64) {
+    cmdsEnd = 32 + buffer.readUInt32LE(20);
+  }
+
+  const pkgLen = buffer.readUInt32BE(cookieStart + 8);
+  const tocPos = buffer.readUInt32BE(cookieStart + 12);
+  const tocLen = buffer.readUInt32BE(cookieStart + 16);
+  const pyvers = buffer.readUInt32BE(cookieStart + 20);
+
+  if (tocLen > MAX_PYINSTALLER_TOC_BYTES) {
+    return { kind: "corrupt", reason: "archive-limit" };
+  }
+  if (pkgLen < PYINSTALLER_COOKIE_BYTES || pkgLen > cookieEnd) {
+    return { kind: "corrupt", reason: "archive-corrupt" };
+  }
+  if (tocPos + tocLen + PYINSTALLER_COOKIE_BYTES !== pkgLen) {
+    return { kind: "corrupt", reason: "archive-corrupt" };
+  }
+  const archiveStart = cookieEnd - pkgLen;
+  if (archiveStart < 0 || archiveStart < cmdsEnd || archiveStart + tocPos + tocLen !== cookieStart) {
+    return { kind: "corrupt", reason: "archive-corrupt" };
+  }
+  if (pyvers < 20 || pyvers >= 1000) {
+    return { kind: "corrupt", reason: "archive-corrupt" };
+  }
+  return {
+    kind: "valid",
+    archiveStart,
+    cookieStart,
+    cookieEnd,
+    pkgLen,
+    tocPos,
+    tocLen,
+    pyvers,
+    sigOff,
+  };
+}
+
+function readPythonMarshal(buffer) {
+  let cursor = 0;
+  let objects = 0;
+  const refs = [];
+
+  const readByte = () => {
+    if (cursor + 1 > buffer.length) throw new Error("marshal-eof");
+    return buffer[cursor++];
+  };
+  const readU32 = () => {
+    if (cursor + 4 > buffer.length) throw new Error("marshal-eof");
+    const v = buffer.readUInt32LE(cursor);
+    cursor += 4;
+    return v;
+  };
+  const readI32 = () => {
+    if (cursor + 4 > buffer.length) throw new Error("marshal-eof");
+    const v = buffer.readInt32LE(cursor);
+    cursor += 4;
+    return v;
+  };
+  const readSlice = (len) => {
+    if (len < 0 || cursor + len > buffer.length) throw new Error("marshal-eof");
+    const s = buffer.subarray(cursor, cursor + len);
+    cursor += len;
+    return s;
+  };
+
+  const readObject = (depth) => {
+    if (depth > MAX_MARSHAL_DEPTH) throw new Error("marshal-depth");
+    objects += 1;
+    if (objects > MAX_MARSHAL_OBJECTS) throw new Error("marshal-limit");
+    const rawCode = readByte();
+    const flagRef = (rawCode & 0x80) !== 0;
+    const code = rawCode & 0x7f;
+    let refIndex = -1;
+    const reserveRef = (placeholder) => {
+      if (flagRef) {
+        refIndex = refs.length;
+        refs.push(placeholder);
+      }
+    };
+    const setRef = (val) => {
+      if (refIndex >= 0) refs[refIndex] = val;
+      return val;
+    };
+
+    switch (code) {
+      case 0x4e: return null; // 'N' None
+      case 0x46: return false; // 'F' False
+      case 0x54: return true; // 'T' True
+      case 0x69: { // 'i' int32
+        reserveRef(0);
+        return setRef(readI32());
+      }
+      case 0x6c: { // 'l' long
+        reserveRef(0);
+        const ndigits = readI32();
+        const absDigits = Math.abs(ndigits);
+        if (absDigits > 4) throw new Error("marshal-long-limit");
+        let acc = 0n;
+        for (let i = 0; i < absDigits; i += 1) {
+          if (cursor + 2 > buffer.length) throw new Error("marshal-eof");
+          const digit = BigInt(buffer.readUInt16LE(cursor));
+          cursor += 2;
+          acc += digit << BigInt(15 * i);
+        }
+        if (ndigits < 0) acc = -acc;
+        const asNum = Number(acc);
+        if (!Number.isSafeInteger(asNum)) throw new Error("marshal-long-range");
+        return setRef(asNum);
+      }
+      case 0x7a: // 'z' short_ascii
+      case 0x5a: { // 'Z' short_ascii_interned
+        reserveRef("");
+        const len = readByte();
+        return setRef(readSlice(len).toString("latin1"));
+      }
+      case 0x61: // 'a' ascii
+      case 0x41: { // 'A' ascii_interned
+        reserveRef("");
+        const len = readU32();
+        return setRef(readSlice(len).toString("latin1"));
+      }
+      case 0x75: // 'u' unicode
+      case 0x74: { // 't' interned
+        reserveRef("");
+        const len = readU32();
+        return setRef(readSlice(len).toString("utf8"));
+      }
+      case 0x73: { // 's' bytes
+        reserveRef(Buffer.alloc(0));
+        const len = readU32();
+        return setRef(readSlice(len));
+      }
+      case 0x29: { // ')' small_tuple
+        const count = readByte();
+        const arr = new Array(count);
+        reserveRef(arr);
+        for (let i = 0; i < count; i += 1) arr[i] = readObject(depth + 1);
+        return arr;
+      }
+      case 0x28: // '(' tuple
+      case 0x5b: { // '[' list
+        const count = readU32();
+        if (count > MAX_MARSHAL_OBJECTS) throw new Error("marshal-limit");
+        const arr = new Array(count);
+        reserveRef(arr);
+        for (let i = 0; i < count; i += 1) arr[i] = readObject(depth + 1);
+        return arr;
+      }
+      case 0x7b: { // '{' dict
+        const map = new Map();
+        reserveRef(map);
+        while (true) {
+          if (cursor >= buffer.length) throw new Error("marshal-eof");
+          if (buffer[cursor] === 0x30) { // '0' TYPE_NULL
+            cursor += 1;
+            break;
+          }
+          const key = readObject(depth + 1);
+          const val = readObject(depth + 1);
+          map.set(key, val);
+        }
+        return map;
+      }
+      case 0x72: { // 'r' ref
+        const idx = readU32();
+        if (idx >= refs.length) throw new Error("marshal-bad-ref");
+        return refs[idx];
+      }
+      default:
+        throw new Error(`marshal-unsupported:${code}`);
+    }
+  };
+
+  const result = readObject(0);
+  if (cursor !== buffer.length) throw new Error("marshal-trailing");
+  return result;
+}
+
+function findArchiveMemberExemptionPath(compiled, entryName) {
+  const list = compiled?.exactExemptions;
+  if (!Array.isArray(list) || list.length === 0) return null;
+  if (typeof entryName !== "string") return null;
+  if (!entryName || entryName.includes("\\") || entryName.includes("!") || entryName.includes("\0")) return null;
+  if (entryName.startsWith("/")) return null;
+  const normalized = normalizeRelPath(entryName);
+  if (!normalized || !normalized.includes("/")) return null;
+  const parts = normalized.split("/");
+  if (parts.some((p) => !p || p === "." || p === "..")) return null;
+  const suffix = `/${normalized}`;
+  const matches = new Set();
+  for (const entry of list) {
+    if (entry.path === normalized || entry.path.endsWith(suffix)) {
+      matches.add(entry.path);
     }
   }
+  if (matches.size !== 1) return null;
+  return [...matches][0];
+}
+
+function scanArchiveTextContent(text, archiveRel, memberName, classification, ctx, exemptionRel, fileSha256) {
+  if (!text) return;
+  const coveredFragments = new Map();
+  const lineStarts = splitLinesWithStarts(text);
+  const opts = { member: memberName, exemptionRel };
+  for (let index = 0; index < lineStarts.length; index += 1) {
+    const start = lineStarts[index];
+    const rawEnd = index + 1 < lineStarts.length ? lineStarts[index + 1] - 1 : text.length;
+    let line = text.slice(start, rawEnd);
+    if (line.endsWith("\r")) line = line.slice(0, -1);
+    if (!line) continue;
+    scanTextLine(line, index + 1, archiveRel, classification, ctx, coveredFragments, null, fileSha256, opts);
+  }
+}
+
+function parsePyInstallerPyz(pyzBuf, archiveRel, parentMember, classification, ctx, depth, budget) {
+  if (depth > MAX_ARCHIVE_DEPTH) {
+    recordArchivePartial(ctx, archiveRel, parentMember, "archive-depth-limit", classification);
+    budget.partial = true;
+    return true;
+  }
+  if (!Buffer.isBuffer(pyzBuf) || pyzBuf.length < 16) {
+    recordArchivePartial(ctx, archiveRel, parentMember, "archive-corrupt", classification);
+    budget.partial = true;
+    return true;
+  }
+  if (pyzBuf.subarray(0, 4).toString("latin1") !== "PYZ\0") {
+    recordArchivePartial(ctx, archiveRel, parentMember, "archive-corrupt", classification);
+    budget.partial = true;
+    return true;
+  }
+  const tocPos = pyzBuf.readInt32BE(8);
+  if (tocPos < 12 || tocPos >= pyzBuf.length) {
+    recordArchivePartial(ctx, archiveRel, parentMember, "archive-corrupt", classification);
+    budget.partial = true;
+    return true;
+  }
+  const tocBytes = pyzBuf.subarray(tocPos);
+  if (tocBytes.length > MAX_PYZ_TOC_BYTES) {
+    recordArchivePartial(ctx, archiveRel, parentMember, "archive-limit", classification);
+    budget.partial = true;
+    return true;
+  }
+  let toc;
+  try {
+    toc = readPythonMarshal(tocBytes);
+  } catch {
+    recordArchivePartial(ctx, archiveRel, parentMember, "archive-corrupt", classification);
+    budget.partial = true;
+    return true;
+  }
+  let rawEntries;
+  if (Array.isArray(toc)) {
+    rawEntries = toc;
+  } else if (toc instanceof Map) {
+    rawEntries = [...toc.entries()];
+  } else {
+    recordArchivePartial(ctx, archiveRel, parentMember, "archive-corrupt", classification);
+    budget.partial = true;
+    return true;
+  }
+
+  ctx.counters.archivesScanned += 1;
+  for (const item of rawEntries) {
+    if (!Array.isArray(item) || item.length !== 2 || typeof item[0] !== "string" || !Array.isArray(item[1]) || item[1].length !== 3) {
+      recordArchivePartial(ctx, archiveRel, parentMember, "archive-corrupt", classification);
+      budget.partial = true;
+      continue;
+    }
+    const modName = item[0];
+    const [ispkg, pos, len] = item[1];
+    if (!Number.isInteger(ispkg) || !Number.isInteger(pos) || !Number.isInteger(len)) {
+      recordArchivePartial(ctx, archiveRel, parentMember, "archive-corrupt", classification);
+      budget.partial = true;
+      continue;
+    }
+    const modMember = `${parentMember}!${modName}`;
+    budget.members += 1;
+    if (budget.members > budget.maxMembers) {
+      recordArchivePartial(ctx, archiveRel, parentMember, "member-limit", classification);
+      budget.partial = true;
+      break;
+    }
+    scanArchiveMemberName(modMember, archiveRel, classification, ctx);
+    if (pos < 0 || len < 0 || pos + len > tocPos) {
+      recordArchivePartial(ctx, archiveRel, modMember, "archive-corrupt", classification);
+      budget.partial = true;
+      continue;
+    }
+    // PEP 420 namespace packages (ispkg === 3) and zero-length stubs carry no bytecode.
+    if (len === 0) continue;
+    const remaining = budget.maxTotalBytes - budget.totalBytes;
+    if (remaining <= 0) {
+      recordArchivePartial(ctx, archiveRel, modMember, "total-size-limit", classification);
+      budget.partial = true;
+      break;
+    }
+    const maxOut = Math.min(budget.maxMemberBytes, remaining);
+    let modData;
+    try {
+      modData = inflateSync(pyzBuf.subarray(pos, pos + len), { maxOutputLength: maxOut });
+    } catch (err) {
+      const reason = err?.code === "ERR_BUFFER_TOO_LARGE"
+        ? (maxOut < budget.maxMemberBytes ? "total-size-limit" : "decompressed-size-limit")
+        : "inflate-error";
+      recordArchivePartial(ctx, archiveRel, modMember, reason, classification);
+      budget.partial = true;
+      continue;
+    }
+    budget.totalBytes += modData.length;
+    if (budget.totalBytes > budget.maxTotalBytes) {
+      recordArchivePartial(ctx, archiveRel, modMember, "total-size-limit", classification);
+      budget.partial = true;
+      break;
+    }
+    scanBinaryContent(modData, archiveRel, modMember, classification, ctx);
+  }
+  return true;
+}
+
+function parsePyInstallerArchive(buffer, info, archiveRel, parentMember, classification, ctx, depth) {
+  if (depth >= MAX_ARCHIVE_DEPTH) {
+    recordArchivePartial(ctx, archiveRel, parentMember, "archive-depth-limit", classification);
+    return false;
+  }
+  // Always scan the external Mach-O bootloader payload [0, archiveStart).
+  if (info.archiveStart > 0) {
+    scanBinaryContent(buffer.subarray(0, info.archiveStart), archiveRel, parentMember, classification, ctx);
+  }
+  // Scan any trailing bytes after the cookie (alignment padding or signature).
+  if (info.cookieEnd < buffer.length) {
+    scanBinaryContent(buffer.subarray(info.cookieEnd), archiveRel, parentMember, classification, ctx);
+  }
+
+  const tocStart = info.archiveStart + info.tocPos;
+  const tocEnd = tocStart + info.tocLen;
+  if (tocStart < info.archiveStart || tocEnd > info.cookieStart) {
+    recordArchivePartial(ctx, archiveRel, parentMember, "archive-corrupt", classification);
+    return false;
+  }
+
+  const budget = createArchiveBudget({
+    maxMembers: MAX_PYINSTALLER_MEMBERS,
+    maxMemberBytes: MAX_PYINSTALLER_MEMBER_BYTES,
+    maxTotalBytes: MAX_PYINSTALLER_TOTAL_BYTES,
+  });
+
+  ctx.counters.archivesScanned += 1;
+  let offset = tocStart;
+  while (offset < tocEnd) {
+    if (offset + 18 > tocEnd) {
+      recordArchivePartial(ctx, archiveRel, parentMember, "archive-corrupt", classification);
+      budget.partial = true;
+      break;
+    }
+    const entryLen = buffer.readUInt32BE(offset);
+    const entryPos = buffer.readUInt32BE(offset + 4);
+    const cmprLen = buffer.readUInt32BE(offset + 8);
+    const uncmprLen = buffer.readUInt32BE(offset + 12);
+    const cflag = buffer[offset + 16];
+    const typecode = String.fromCharCode(buffer[offset + 17]);
+    if (entryLen < 19 || offset + entryLen > tocEnd) {
+      recordArchivePartial(ctx, archiveRel, parentMember, "archive-corrupt", classification);
+      budget.partial = true;
+      break;
+    }
+    const nameRaw = buffer.subarray(offset + 18, offset + entryLen);
+    const nullAt = nameRaw.indexOf(0);
+    const entryName = (nullAt >= 0 ? nameRaw.subarray(0, nullAt) : nameRaw).toString("utf8");
+    offset += entryLen;
+
+    budget.members += 1;
+    if (budget.members > budget.maxMembers) {
+      recordArchivePartial(ctx, archiveRel, parentMember, "member-limit", classification);
+      budget.partial = true;
+      break;
+    }
+    const memberName = parentMember ? `${parentMember}!${entryName}` : entryName;
+    scanArchiveMemberName(memberName, archiveRel, classification, ctx);
+
+    const dataStart = info.archiveStart + entryPos;
+    const dataEnd = dataStart + cmprLen;
+    if (dataStart < info.archiveStart || dataEnd > tocStart) {
+      recordArchivePartial(ctx, archiveRel, memberName, "archive-corrupt", classification);
+      budget.partial = true;
+      continue;
+    }
+    if (cflag !== 0 && cflag !== 1) {
+      recordArchivePartial(ctx, archiveRel, memberName, "archive-corrupt", classification);
+      budget.partial = true;
+      continue;
+    }
+    // Runtime options ('o') carry their option text in the TOC entry name.
+    if (typecode === "o" && cmprLen === 0) continue;
+
+    let memberData;
+    if (cflag === 0) {
+      if (cmprLen > budget.maxMemberBytes || budget.totalBytes + cmprLen > budget.maxTotalBytes) {
+        recordArchivePartial(ctx, archiveRel, memberName, cmprLen > budget.maxMemberBytes ? "member-size-limit" : "total-size-limit", classification);
+        budget.partial = true;
+        continue;
+      }
+      memberData = buffer.subarray(dataStart, dataEnd);
+    } else {
+      if (uncmprLen > budget.maxMemberBytes) {
+        recordArchivePartial(ctx, archiveRel, memberName, "decompressed-size-limit", classification);
+        budget.partial = true;
+        continue;
+      }
+      const remaining = budget.maxTotalBytes - budget.totalBytes;
+      if (uncmprLen > remaining || remaining <= 0) {
+        recordArchivePartial(ctx, archiveRel, memberName, "total-size-limit", classification);
+        budget.partial = true;
+        continue;
+      }
+      const maxOut = Math.min(budget.maxMemberBytes, remaining);
+      try {
+        memberData = inflateSync(buffer.subarray(dataStart, dataEnd), { maxOutputLength: maxOut });
+      } catch (err) {
+        const reason = err?.code === "ERR_BUFFER_TOO_LARGE"
+          ? (maxOut < budget.maxMemberBytes ? "total-size-limit" : "decompressed-size-limit")
+          : "inflate-error";
+        recordArchivePartial(ctx, archiveRel, memberName, reason, classification);
+        budget.partial = true;
+        continue;
+      }
+      if (memberData.length !== uncmprLen) {
+        recordArchivePartial(ctx, archiveRel, memberName, "archive-corrupt", classification);
+        budget.partial = true;
+      }
+    }
+
+    budget.totalBytes += memberData.length;
+    if (budget.totalBytes > budget.maxTotalBytes) {
+      recordArchivePartial(ctx, archiveRel, memberName, "total-size-limit", classification);
+      budget.partial = true;
+      break;
+    }
+
+    if (typecode === "z" || typecode === "Z") {
+      parsePyInstallerPyz(memberData, archiveRel, memberName, classification, ctx, depth + 1, budget);
+    } else if (isZipBuffer(memberData) || isGzipBuffer(memberData) || isTarBuffer(memberData)) {
+      const innerBudget = createArchiveBudget();
+      scanBufferContent(memberData, archiveRel, memberName, classification, ctx, depth + 1, innerBudget);
+      budget.totalBytes += innerBudget.totalBytes;
+      if (innerBudget.partial) budget.partial = true;
+      if (budget.totalBytes > budget.maxTotalBytes) {
+        recordArchivePartial(ctx, archiveRel, memberName, "total-size-limit", classification);
+        budget.partial = true;
+        break;
+      }
+    } else if (typecode === "x" && !parentMember && !isProbablyBinary(memberData, entryName)) {
+      let text = null;
+      if (memberData.length >= 2 && memberData[0] === 0xff && memberData[1] === 0xfe) {
+        const decoded = memberData.subarray(2).toString("utf16le");
+        if (!decoded.includes("\u0000")) text = decoded;
+      } else if (memberData.length >= 2 && memberData[0] === 0xfe && memberData[1] === 0xff) {
+        const copy = Buffer.from(memberData.subarray(2));
+        for (let i = 0; i + 1 < copy.length; i += 2) {
+          const swap = copy[i];
+          copy[i] = copy[i + 1];
+          copy[i + 1] = swap;
+        }
+        const decoded = copy.toString("utf16le");
+        if (!decoded.includes("\u0000")) text = decoded;
+      } else {
+        text = memberData.toString("utf8");
+      }
+      if (text !== null) {
+        const exemptionRel = findArchiveMemberExemptionPath(ctx.compiled, entryName);
+        const memberSha = exemptionRel ? createHash("sha256").update(memberData).digest("hex") : null;
+        scanArchiveTextContent(text, archiveRel, memberName, classification, ctx, exemptionRel, memberSha);
+      } else {
+        scanBinaryContent(memberData, archiveRel, memberName, classification, ctx);
+      }
+    } else {
+      scanBinaryContent(memberData, archiveRel, memberName, classification, ctx);
+    }
+  }
+
+  if (offset !== tocEnd) {
+    recordArchivePartial(ctx, archiveRel, parentMember, "archive-corrupt", classification);
+  }
+  return true;
 }
 
 function createFindingStore(matcher) {
@@ -3491,16 +4329,18 @@ function findExactExemption(compiled, rel, lineNo, category, line, fileSha256) {
   return candidate;
 }
 
-function scanTextLine(line, lineNo, rel, classification, ctx, coveredFragments, lineStatus = null, fileSha256 = null) {
+function scanTextLine(line, lineNo, rel, classification, ctx, coveredFragments, lineStatus = null, fileSha256 = null, options = null) {
   if (lineStatus && (lineStatus.kind === "excluded-script" || lineStatus.kind === "optional-disabled-dep")) {
     return;
   }
+  const member = options?.member ?? null;
+  const exemptionRel = options?.exemptionRel ?? rel;
   const isGuardLiteral = lineStatus && lineStatus.kind === "guard-denylist";
   const result = aggregateLineMatches(line, ctx.compiled);
   for (const hit of result.hits) {
     const keepBlocking = !(isGuardLiteral && hit.category === "legacy-path");
     const exemption = keepBlocking
-      ? findExactExemption(ctx.compiled, rel, lineNo, hit.category, line, fileSha256)
+      ? findExactExemption(ctx.compiled, exemptionRel, lineNo, hit.category, line, fileSha256)
       : null;
     if (exemption) {
       ctx.store.add({
@@ -3508,6 +4348,7 @@ function scanTextLine(line, lineNo, rel, classification, ctx, coveredFragments, 
         kind: "text",
         rule: "exact-exemption",
         file: rel,
+        ...(member ? { member } : {}),
         line: lineNo,
         column: 1,
         classification: "exact-exemption",
@@ -3516,11 +4357,14 @@ function scanTextLine(line, lineNo, rel, classification, ctx, coveredFragments, 
         occurrences: hit.occurrences,
       });
       if (ctx.exemptedRecords) {
+        const loc = member
+          ? `${ctx.matcher.redactPath(rel)}!${ctx.matcher.redactPath(member)}:${lineNo}`
+          : `${ctx.matcher.redactPath(rel)}:${lineNo}`;
         ctx.exemptedRecords.push({
           category: hit.category,
           kind: "text",
           rule: "exact-exemption",
-          location: `${ctx.matcher.redactPath(rel)}:${lineNo}`,
+          location: loc,
           area: classification.area,
           occurrences: hit.occurrences,
           reason: ctx.matcher.redact(exemption.reason),
@@ -3533,6 +4377,7 @@ function scanTextLine(line, lineNo, rel, classification, ctx, coveredFragments, 
       kind: "text",
       rule: keepBlocking ? hit.ruleId : "guard-denylist",
       file: rel,
+      ...(member ? { member } : {}),
       line: lineNo,
       column: 1,
       classification: keepBlocking ? classification.classification : "guard-denylist",
@@ -3552,7 +4397,7 @@ function scanTextLine(line, lineNo, rel, classification, ctx, coveredFragments, 
   const pathVariants = line.length <= 512 * 1024 && /["'`\/\\]|\b(?:join|resolve|Path|path)\b/i.test(line)
     ? buildPathVariants(line)
     : [line];
-  scanLegacyTextReferences(pathVariants, rel, lineNo, classification, ctx, coveredFragments, lineStatus);
+  scanLegacyTextReferences(pathVariants, rel, lineNo, classification, ctx, coveredFragments, lineStatus, member);
 }
 
 function scanTextContent(text, rel, classification, ctx, fileSha256 = null) {
@@ -3618,6 +4463,22 @@ function scanPathName(rel, classification, ctx) {
 
 function scanBufferContent(buffer, rel, member, classification, ctx, depth, budget) {
   if (!buffer || buffer.length === 0) return;
+  if (!member) {
+    const pyi = locatePyInstallerArchive(buffer);
+    if (pyi.kind === "valid") {
+      ctx.counters.binaryFiles += 1;
+      let handled = false;
+      try {
+        handled = parsePyInstallerArchive(buffer, pyi, rel, null, classification, ctx, depth);
+      } catch {
+        recordArchivePartial(ctx, rel, null, "archive-corrupt", classification);
+        handled = false;
+      }
+      if (handled) return;
+    } else if (pyi.kind === "corrupt") {
+      recordArchivePartial(ctx, rel, null, pyi.reason, classification);
+    }
+  }
   if (isZipBuffer(buffer) || isGzipBuffer(buffer) || isTarBuffer(buffer)) {
     if (depth >= MAX_ARCHIVE_DEPTH) {
       recordArchivePartial(ctx, rel, member, "archive-depth-limit");
@@ -3731,6 +4592,10 @@ function scanFile(abs, rel, size, ctx, options = {}) {
     return;
   }
   if (size > MAX_FILE_BYTES) {
+    if (isExecutableMachOFile(abs, size)) {
+      scanMachOFileStreaming(abs, rel, size, classification, ctx);
+      return;
+    }
     let bounded;
     try {
       bounded = readFileBounded(abs, size);
@@ -3776,12 +4641,22 @@ function checkTargetPath(targetAbs, ctx) {
 }
 
 function isSidecarBinaryLink(rel, targetTriple) {
-  const prefix = "product/app/src-tauri/binaries/";
-  if (!rel.startsWith(prefix)) return false;
-  const name = rel.slice(prefix.length);
-  if (name.includes("/")) return false;
   const suffix = `-${targetTriple || DEFAULT_TARGET_TRIPLE}`;
-  return NEXT_SIDECAR_NAMES.some((sidecar) => name === `${sidecar}${suffix}`);
+  const repoPrefix = "product/app/src-tauri/binaries/";
+  if (rel.startsWith(repoPrefix)) {
+    const name = rel.slice(repoPrefix.length);
+    if (name.includes("/")) return false;
+    return NEXT_SIDECAR_NAMES.some((sidecar) => name === `${sidecar}${suffix}`);
+  }
+  if (rel.startsWith("@binaries/")) {
+    const rest = rel.slice("@binaries/".length);
+    const slash = rest.indexOf("/");
+    if (slash < 0) return false;
+    const name = rest.slice(slash + 1);
+    if (name.includes("/")) return false;
+    return NEXT_SIDECAR_NAMES.some((sidecar) => name === `${sidecar}${suffix}`);
+  }
+  return false;
 }
 
 function scanSymlink(abs, rel, ctx, options = {}) {
@@ -4450,6 +5325,12 @@ function buildEffectiveCoverage(resolvedRoot, compiled, options = {}) {
           absPath: resolve(String(options.extensionDir)),
           kind: base.kind,
           enforceFreshness: true,
+        });
+      } else if (base.kind === "sidecar-binaries" && options.binariesDir) {
+        addEntry({
+          absPath: resolve(String(options.binariesDir)),
+          kind: base.kind,
+          enforceFreshness: false,
         });
       } else {
         addEntry({
@@ -5428,6 +6309,7 @@ export function verifyNextIndependence(options = {}, maybeOptions = {}) {
     targetDir,
     buildMode,
     extensionDir,
+    binariesDir,
     distDir,
     depsDir,
   });
@@ -5455,12 +6337,14 @@ export function verifyNextIndependence(options = {}, maybeOptions = {}) {
     return entry.kind === "next-build-output"
       || entry.kind === "production-dependencies"
       || entry.kind === "browser-extension-output"
+      || entry.kind === "sidecar-binaries"
       || entry.kind === "next-bundle-output";
   });
   const directScanPrefixes = directScanEntries
     .filter((entry) => !entry.external && entry.repoRel)
     .map((entry) => entry.repoRel);
   const extensionEntry = effectiveCoverage.find((entry) => entry.kind === "browser-extension-output");
+  const binariesEntry = effectiveCoverage.find((entry) => entry.kind === "sidecar-binaries");
   const externalDepsEntry = effectiveCoverage.find((entry) => entry.kind === "production-dependencies" && entry.external);
   const dependencyCache = new Map();
   dependencyCache.root = resolvedRoot;
@@ -5473,7 +6357,7 @@ export function verifyNextIndependence(options = {}, maybeOptions = {}) {
     targetTriple,
     minMtimeMs,
     extensionDirAbs: extensionEntry ? extensionEntry.absPath : null,
-    binariesDirAbs: binariesDir ? resolve(String(binariesDir)) : null,
+    binariesDirAbs: binariesDir ? resolve(String(binariesDir)) : (binariesEntry ? binariesEntry.absPath : null),
     protectedPrefixes,
     skipPrefixes,
     directScanPrefixes,
@@ -5543,7 +6427,9 @@ export function verifyNextIndependence(options = {}, maybeOptions = {}) {
           ? "@deps/node_modules"
           : entry.kind === "next-build-output"
             ? "@dist"
-            : `@ext/${basename(entry.absPath)}`)
+            : entry.kind === "sidecar-binaries"
+              ? `@binaries/${basename(entry.absPath)}`
+              : `@ext/${basename(entry.absPath)}`)
       : entry.repoRel;
     const depCacheForEntry = isDeps && entry.external
       ? (() => {
