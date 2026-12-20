@@ -32,7 +32,7 @@ from cryptography.hazmat.primitives.serialization import (
     load_der_private_key, load_der_public_key,
 )
 
-from mse_envelope import aad_req, aad_res, aad_sse, open_, seal
+from next_transport.envelope import aad_req, aad_res, aad_sse, open_, seal
 
 
 def b64u(b: bytes) -> str:

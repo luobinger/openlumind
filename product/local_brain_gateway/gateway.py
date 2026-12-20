@@ -26,10 +26,8 @@ import code_map_bridge
 import models as model_registry
 import sys
 import asyncio
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "recon", "mse"))
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "recon", "protocol"))
-import protocol_wire as P
-import protocol_nonstream as PN
+from next_transport import wire as P
+from next_transport import nonstream as PN
 import mse_server
 import json
 import runtime

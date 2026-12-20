@@ -487,7 +487,7 @@ def freeze_key(manifest: bytes) -> str | None:
     inputs["manifest"] = digest(manifest)
     scripts = PRODUCT / "scripts"
     paths = [Path(__file__), scripts / "brain_next.spec", scripts / "brain-build-requirements.txt"]
-    for root in (GATEWAY, PRODUCT / "recon/mse", PRODUCT / "recon/protocol"):
+    for root in (GATEWAY,):
         for folder, dirs, names in os.walk(root, onerror=raise_walk_error):
             base = Path(folder)
             dirs[:] = [
