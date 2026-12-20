@@ -206,7 +206,7 @@ def knowledge_stats(inputs):
             'positive': bool(hits and hits[0]['domain'] == domain and expected and hits[0]['text'] in expected),
             'negative_empty': not index.search(QUERY, domain=domain),
             'tail_once': sum(m.get('content') == expected for m in request['messages']) == 1,
-            'excluded_from_general': domain in knowledge.GENERAL_EXCLUDE,
+            'excluded_from_general': domain in index.auto_exclude,
             'in_general': any('｜' + domain + '/' in m['content'] for m in neutral['messages'])}
     def _mapped_key(rel_key):
         parts = rel_key.split('/')
