@@ -8,6 +8,7 @@ import {
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -497,7 +498,9 @@ export function SettingsGroupedPage({
     });
   };
 
-  useEffect(() => {
+  // 折叠行仍在 DOM 中，但 display:none 时滚动无效。先让 React 在绘制前提交展开，
+  // 再由下一帧定位，否则窄屏首次搜索可能只展开，要再点一次才滚到目标行。
+  useLayoutEffect(() => {
     if (target) {
       const plan = planSettingsSearchReveal(sections, target);
       if (!plan) {

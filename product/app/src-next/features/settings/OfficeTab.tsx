@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ipc, isTauriRuntime } from "../../core/ipc";
+import { useI18n } from "../../shared/i18n";
 import { Badge, Button } from "../../shared/ui";
 import {
   SettingsGapList,
@@ -25,6 +26,7 @@ interface OfficeAddinStatus {
 }
 
 export function OfficeTab({ storage }: SettingsTabComponentProps) {
+  const { t } = useI18n();
   const [status, setStatus] = useState<OfficeAddinStatus | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -56,93 +58,98 @@ export function OfficeTab({ storage }: SettingsTabComponentProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // 无报告时只保留可检索的产品名；不能用 false 代替未读取的安装状态。
+  const apps = status?.apps ?? ["word", "excel", "powerpoint"].map(app => ({
+    app, name: t(`office.${app}.label`),
+  }));
+  const refreshLabel = t(loading ? "office.loading" : canRead ? "office.refresh" : "office.desktopOnly");
   return (
     <SettingsGroupedPage
       pageId="office"
-      title="Office"
-      description="把 OpenLumind 装进这台电脑上的 Excel、Word、PowerPoint，在打开的文件旁边直接用。"
+      title={t("settings.tab.office.title")}
+      description={t("settings.tab.office.description")}
       storage={storage}
       status={
-        <Button variant="secondary" size="sm" disabled={!canRead || loading} onClick={() => void refresh()}>
-          {loading ? "读取中…" : canRead ? "刷新 Office 状态" : "仅桌面端可读取"}
+        <Button
+          variant="secondary"
+          size="sm"
+          className="@max-sm/ol-settings:w-[100cqw]"
+          disabled={!canRead || loading}
+          aria-busy={loading}
+          title={canRead ? t("office.refresh") : t("office.web.title")}
+          onClick={() => void refresh()}
+        >
+          {refreshLabel}
         </Button>
       }
       sections={[
         {
-          title: "文档能力",
+          title: t("office.section.documents"),
           count: 2,
           collapsible: false,
           children: (
             <>
-              <SettingsRow
-                label="文档读取与预览"
-                hint="docx / xlsx / pptx / pdf / 文本解析与 office_preview IPC 已接入。"
-              >
-                <Badge variant="success">已接入</Badge>
+              <SettingsRow label={t("office.preview.label")} hint={t("office.preview.hint")}>
+                <Badge variant="success">{t("sections.connected")}</Badge>
               </SettingsRow>
-              <SettingsRow
-                label="表格文件生成"
-                hint="office_xlsx_write 与文档工具链已存在，可用于生成真实 Office 文件。"
-              >
-                <Badge variant="success">已接入</Badge>
+              <SettingsRow label={t("office.spreadsheet.label")} hint={t("office.spreadsheet.hint")}>
+                <Badge variant="success">{t("sections.connected")}</Badge>
               </SettingsRow>
             </>
           ),
         },
         {
-          title: "Office 加载项",
-          count: 4,
+          title: t("office.section.addins"),
+          count: apps.length,
           collapsible: false,
           children: (
             <>
               {!canRead ? (
-                <SettingsInlineNotice title="网页预览无法读取 Office 加载项状态" icon="files">
-                  桌面端会通过 office_addin_status 返回真实安装状态；本页不会展示假安装按钮。
+                <SettingsInlineNotice title={t("office.web.title")} icon="files">
+                  {t("office.web.detail")}
                 </SettingsInlineNotice>
               ) : null}
-              {error ? (
-                <SettingsInlineNotice title="读取 Office 加载项状态失败" tone="warning" icon="files">
-                  {error}
-                </SettingsInlineNotice>
+              {error !== null ? (
+                <div role="alert" className="[overflow-wrap:anywhere]">
+                  <SettingsInlineNotice title={t("office.error.title")} tone="warning" icon="files">
+                    {error}
+                  </SettingsInlineNotice>
+                </div>
               ) : null}
               {status && !status.supported ? (
-                <SettingsInlineNotice title="本机版未内置 Office 加载项" icon="files">
-                  当前平台（{status.platform}）的真实状态为 supported=false；原版 Excel / Word /
-                  PowerPoint 任务窗格安装能力尚未随本地版交付。
+                <SettingsInlineNotice title={t("office.unsupported.title")} icon="files">
+                  {t("office.unsupported.detail", { platform: status.platform })}
                 </SettingsInlineNotice>
               ) : null}
-              {(status?.apps ?? [
-                { app: "word", name: "Word", found: false, installed: false, current: false },
-                { app: "excel", name: "Excel", found: false, installed: false, current: false },
-                { app: "powerpoint", name: "PowerPoint", found: false, installed: false, current: false },
-              ]).map((item) => (
-                <SettingsRow
-                  key={item.app}
-                  label={item.name}
-                  hint={
-                    status
-                      ? `应用检测：${item.found ? "已发现" : "未发现"} · 加载项：${item.installed ? "已安装" : "未安装"}`
-                      : "等待桌面宿主返回真实状态"
-                  }
-                >
-                  <SettingsReadOnlyValue>
-                    {status ? (item.installed ? "已安装" : "未安装") : "未知"}
-                  </SettingsReadOnlyValue>
-                </SettingsRow>
-              ))}
+              {apps.map(item => {
+                const installed = "installed" in item
+                  ? t(item.installed ? "office.app.installed" : "office.app.notInstalled")
+                  : t("office.app.unknown");
+                const hint = "found" in item
+                  ? t("office.app.report", {
+                      found: t(item.found ? "office.app.found" : "office.app.notFound"),
+                      installed,
+                    })
+                  : t(loading ? "office.loading" : "office.app.noReport");
+                return (
+                  <SettingsRow key={item.app} label={item.name} hint={hint}>
+                    <SettingsReadOnlyValue>{installed}</SettingsReadOnlyValue>
+                  </SettingsRow>
+                );
+              })}
             </>
           ),
         },
         {
-          title: "尚未接入的安装能力",
+          title: t("office.section.gaps"),
           count: 3,
           collapsible: false,
           children: (
             <SettingsGapList
               items={[
-                { title: "安装到 Word / Excel / PowerPoint", detail: "缺少真实加载项包与安装 IPC。" },
-                { title: "加载项连接状态与更新", detail: "缺少任务窗格会话状态读取与升级接口。" },
-                { title: "Office 商店与诊断", detail: "原版的分发、签名和故障诊断入口尚未接入。" },
+                { title: t("office.install.label"), detail: t("office.install.hint") },
+                { title: t("office.connection.label"), detail: t("office.connection.hint") },
+                { title: t("office.store.label"), detail: t("office.store.hint") },
               ]}
             />
           ),

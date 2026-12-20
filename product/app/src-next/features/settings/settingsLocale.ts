@@ -3,7 +3,7 @@
  *
  * 设置页签与搜索索引在中英文下都要能找到真实条目：
  * - 页签标题、分组标题、通用设置页分组/行标签从 shared/i18n 取词；
- * - `general`、`agent`、`security`、`appearance`、`editor`、`shortcuts`、`about` 页提供完整英文翻译；其它页只翻译导航标题，正文仍在 SettingsPage 标出“未翻译”；
+ * - 仅 TRANSLATED_SETTINGS_TABS 内的页提供完整英文翻译；其余页由 SettingsPage 标出“未翻译”；
  * - 搜索条目保留中文原文并附带可选 labelKey/hintKey/sectionKey，英文查询命中时展示英文，
  *   但检索语料同时包含中英文，避免切英文后中文关键词搜不到。
  */
@@ -87,6 +87,15 @@ const SECTION_KEY_BY_PAGE: Readonly<
   security: SECURITY_SECTION_KEY_BY_TITLE,
   appearance: APPEARANCE_SECTION_KEY_BY_TITLE,
   editor: EDITOR_SECTION_KEY_BY_TITLE,
+  office: {
+    文档能力: "office.section.documents",
+    "Office 加载项": "office.section.addins",
+    尚未接入的安装能力: "office.section.gaps",
+  },
+  labs: {
+    性能: "labs.section.performance",
+    当前运行态: "labs.section.runtime",
+  },
   about: ABOUT_SECTION_KEY_BY_TITLE,
 });
 
@@ -198,6 +207,8 @@ export const TRANSLATED_SETTINGS_TABS: ReadonlySet<string> = new Set([
   "appearance",
   "editor",
   "shortcuts",
+  "office",
+  "labs",
   "about",
 ]);
 
@@ -247,7 +258,8 @@ export function settingsSectionCollapseCandidates(
 ): readonly string[] {
   const canonical = canonicalSettingsSectionTitle(pageId, title);
   const key = SECTION_KEY_BY_PAGE[pageId]?.[canonical];
-  const candidates = new Set<string>([title, canonical]);
+  // 新操作只写规范键，不能让遗留的英文键在切回英文时盖过更新后的值。
+  const candidates = new Set<string>([canonical, title]);
   if (key) {
     candidates.add(translateFor("zh-CN", key));
     candidates.add(translateFor("en-US", key));

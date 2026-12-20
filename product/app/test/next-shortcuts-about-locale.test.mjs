@@ -193,7 +193,7 @@ describe("P1-7 Next settings Shortcuts and About localization", () => {
   test("词表键与占位符双向一致，快捷键与关于页标记为已翻译且覆盖说明同步", () => {
     assert.deepEqual(
       [...TRANSLATED_SETTINGS_TABS].sort(),
-      ["about", "agent", "appearance", "editor", "general", "security", "shortcuts"],
+      ["about", "agent", "appearance", "editor", "general", "labs", "office", "security", "shortcuts"],
     );
     assert.deepEqual(Object.keys(zhCN).sort(), Object.keys(enUS).sort());
     for (const key of Object.keys(zhCN)) {

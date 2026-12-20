@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head><meta charset="utf-8"><title>Office / Labs settings test</title></head>
+  <body>
+    <div id="root"></div>
+    <script type="module">
+      import { createElement } from "react";
+      import { createRoot } from "react-dom/client";
+      import "../../src-next/styles/index.css";
+      import { createContributionRegistries } from "../../src-next/core/registry";
+      import { setLocale } from "../../src-next/shared/i18n";
+      import { SettingsPage } from "../../src-next/features/settings/SettingsPage";
+      import { registerDefaultSettingsTabs } from "../../src-next/features/settings/defaultSettingsTabs";
+
+      const { settingsTabs } = createContributionRegistries();
+      registerDefaultSettingsTabs(settingsTabs);
+      window.changeLanguage = locale => setLocale(locale, { persist: false });
+      createRoot(document.getElementById("root")).render(createElement(SettingsPage, {
+        registry: settingsTabs,
+        initialTabId: new URLSearchParams(location.search).get("tab") || "office",
+        storage: localStorage,
+        onClose: () => window.close(),
+      }));
+    </script>
+  </body>
+</html>
