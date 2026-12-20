@@ -1,0 +1,853 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { deflateRawSync, gzipSync } from "node:zlib";
+
+import {
+  DEFAULT_REQUIRED_COVERAGE,
+  RulesError,
+  UsageError,
+  classifyPath,
+  compileRules,
+  createMatcher,
+  formatHumanReport,
+  isUnderLegacyDirectory,
+  loadRulesFile,
+  validateRules,
+  verifyNextIndependence,
+} from "../scripts/verify-next-independence.mjs";
+
+const TEST_DIR = dirname(fileURLToPath(import.meta.url));
+const APP_ROOT = resolve(TEST_DIR, "..");
+const WORKTREE_ROOT = resolve(APP_ROOT, "../..");
+const SCRIPT = join(APP_ROOT, "scripts", "verify-next-independence.mjs");
+const FIXTURE_BASE = join(APP_ROOT, "target", "test-independence-verifier");
+mkdirSync(FIXTURE_BASE, { recursive: true });
+
+const SECRET_SENTINEL = "zz-secret-sentinel-7b41c2";
+
+function baseRules(overrides = {}) {
+  return {
+    version: 1,
+    patterns: [
+      { id: "rule-brand", category: "brand", match: "token", values: ["zzbrandalpha", "zzbrandbeta"] },
+      { id: "rule-brand-spaced", category: "brand", match: "token", values: ["zz brand two"] },
+      { id: "rule-domain", category: "legacy-domain", match: "domain", values: ["zzold-domain.test"] },
+      {
+        id: "rule-account",
+        category: "legacy-account",
+        match: "email",
+        values: ["zzlegacy-user@zzold-domain.test", "zzgateway-trust@zzold-domain.test"],
+      },
+    ],
+    legacyDirectories: ["product/app/zzlegacy-src", "product/app/zzlegacy-dist"],
+    legacyDirectoryFragments: ["zzlegacy-frag"],
+    requiredCoverage: [],
+    ...overrides,
+  };
+}
+
+function ruleValues(rules) {
+  return [
+    ...rules.patterns.flatMap((pattern) => pattern.values),
+    ...(rules.legacyDirectories ?? []),
+    ...(rules.legacyDirectoryFragments ?? []),
+  ];
+}
+
+function assertNoRuleLeak(output, rules, extras = []) {
+  const haystack = output.toLowerCase();
+  for (const value of [...ruleValues(rules), ...extras]) {
+    assert.equal(haystack.includes(value.toLowerCase()), false, "output must not expose prohibited values or secrets");
+  }
+}
+
+function createFixture(t) {
+  const dir = mkdtempSync(join(FIXTURE_BASE, "case-"));
+  const repo = join(dir, "repo");
+  const home = join(dir, "home");
+  const tmp = join(dir, "tmp");
+  mkdirSync(repo, { recursive: true });
+  mkdirSync(home, { recursive: true });
+  mkdirSync(tmp, { recursive: true });
+  t.after(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+  return { dir, repo, home, tmp };
+}
+
+function writeRel(repo, rel, content) {
+  const abs = join(repo, rel);
+  mkdirSync(dirname(abs), { recursive: true });
+  writeFileSync(abs, content);
+  return abs;
+}
+
+function writeBuffer(repo, rel, content) {
+  const abs = join(repo, rel);
+  mkdirSync(dirname(abs), { recursive: true });
+  writeFileSync(abs, content);
+  return abs;
+}
+
+function writeRules(dir, rules) {
+  const rulesPath = join(dir, "rules.json");
+  writeFileSync(rulesPath, JSON.stringify(rules, null, 2));
+  return rulesPath;
+}
+
+function commandEnv(fixture) {
+  return {
+    ...process.env,
+    HOME: fixture.home,
+    TMPDIR: fixture.tmp,
+    TMP: fixture.tmp,
+    TEMP: fixture.tmp,
+    XDG_CACHE_HOME: join(fixture.home, ".cache"),
+    XDG_CONFIG_HOME: join(fixture.home, ".config"),
+  };
+}
+
+function runCli(fixture, args) {
+  return spawnSync(process.execPath, [SCRIPT, ...args], {
+    cwd: WORKTREE_ROOT,
+    env: commandEnv(fixture),
+    encoding: "utf8",
+    maxBuffer: 16 * 1024 * 1024,
+    timeout: 120000,
+  });
+}
+
+function blockingAt(report, file, line) {
+  const target = line == null ? file : `${file}:${line}`;
+  return report.blockingFindings.filter((finding) => finding.location === target);
+}
+
+function hasKind(findings, kind) {
+  return findings.some((finding) => finding.kind === kind);
+}
+
+function createNeutralCoverage(repo) {
+  for (const entry of DEFAULT_REQUIRED_COVERAGE) {
+    mkdirSync(join(repo, entry.path), { recursive: true });
+  }
+}
+
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let index = 0; index < 256; index += 1) {
+    let value = index;
+    for (let bit = 0; bit < 8; bit += 1) {
+      value = (value & 1) ? (0xedb88320 ^ (value >>> 1)) : (value >>> 1);
+    }
+    table[index] = value >>> 0;
+  }
+  return table;
+})();
+
+function crc32(buffer) {
+  let crc = 0xffffffff;
+  for (const byte of buffer) crc = CRC_TABLE[(crc ^ byte) & 0xff] ^ (crc >>> 8);
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function createZip(entries) {
+  const localChunks = [];
+  const centralChunks = [];
+  let offset = 0;
+  for (const entry of entries) {
+    const name = Buffer.from(entry.name, "utf8");
+    const data = Buffer.from(entry.data);
+    const method = entry.unsupported ? 9 : (entry.method ?? 0);
+    const compressed = method === 8 ? deflateRawSync(data) : data;
+    const checksum = crc32(data);
+
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(0x0800, 6);
+    local.writeUInt16LE(method, 8);
+    local.writeUInt32LE(0, 12);
+    local.writeUInt32LE(checksum, 14);
+    local.writeUInt32LE(compressed.length, 18);
+    local.writeUInt32LE(data.length, 22);
+    local.writeUInt16LE(name.length, 26);
+    local.writeUInt16LE(0, 28);
+    localChunks.push(local, name, compressed);
+
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(0x031e, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(0x0800, 8);
+    central.writeUInt16LE(method, 10);
+    central.writeUInt32LE(0, 12);
+    central.writeUInt32LE(checksum, 16);
+    central.writeUInt32LE(compressed.length, 20);
+    central.writeUInt32LE(data.length, 24);
+    central.writeUInt16LE(name.length, 28);
+    central.writeUInt16LE(0, 30);
+    central.writeUInt16LE(0, 32);
+    central.writeUInt16LE(0, 34);
+    central.writeUInt16LE(0, 36);
+    central.writeUInt32LE(0, 38);
+    central.writeUInt32LE(offset, 42);
+    centralChunks.push(central, name);
+
+    offset += local.length + name.length + compressed.length;
+  }
+  const centralDirectory = Buffer.concat(centralChunks);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(entries.length, 8);
+  eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(centralDirectory.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  return Buffer.concat([...localChunks, centralDirectory, eocd]);
+}
+
+function createTar(entries) {
+  const blocks = [];
+  for (const entry of entries) {
+    const header = Buffer.alloc(512, 0);
+    Buffer.from(entry.name, "utf8").copy(header, 0, 0, 99);
+    header.write("0000644\0", 100, "ascii");
+    header.write("0000000\0", 108, "ascii");
+    header.write("0000000\0", 116, "ascii");
+    const data = Buffer.from(entry.data);
+    header.write(`${data.length.toString(8).padStart(11, "0")}\0`, 124, "ascii");
+    header.write("00000000000\0", 136, "ascii");
+    header.fill(0x20, 148, 156);
+    header.write("0", 156, "ascii");
+    header.write("ustar\0", 257, "ascii");
+    header.write("00", 263, "ascii");
+    let checksum = 0;
+    for (const byte of header) checksum += byte;
+    header.write(`${checksum.toString(8).padStart(6, "0")}\0 `, 148, "ascii");
+    blocks.push(header);
+    if (data.length > 0) {
+      blocks.push(data);
+      const pad = (512 - (data.length % 512)) % 512;
+      if (pad > 0) blocks.push(Buffer.alloc(pad, 0));
+    }
+  }
+  blocks.push(Buffer.alloc(1024, 0));
+  return Buffer.concat(blocks);
+}
+
+test("CLI help and invalid usage return stable exit codes", (t) => {
+  const fixture = createFixture(t);
+  const help = runCli(fixture, ["--help"]);
+  assert.equal(help.status, 0);
+  assert.match(help.stdout, /Usage: node scripts\/verify-next-independence\.mjs/);
+  assert.match(help.stdout, /Exit codes:/);
+
+  for (const args of [[], ["--unknown"], ["--rules"], ["--rules="], ["--root", "."], ["--rules", "--root", "."]]) {
+    const result = runCli(fixture, args);
+    assert.equal(result.status, 2, `expected exit 2 for ${JSON.stringify(args)}`);
+    assert.match(result.stderr, /verify-next-independence:/);
+    assert.equal(result.stdout, "");
+  }
+});
+
+test("rule validation rejects malformed external rules without echoing values", (t) => {
+  const fixture = createFixture(t);
+  const invalidCases = [
+    [null, /rules root must be a JSON object/],
+    [{ version: 2, patterns: [] }, /rules\.version must be 1/],
+    [{ version: 1 }, /rules\.patterns must be an array/],
+    [{ version: 1, patterns: [{ id: "dup", category: "brand", match: "token", values: ["zzbrandalpha"] }, { id: "dup", category: "brand", match: "token", values: ["zzbrandbeta"] }] }, /must be unique/],
+    [{ version: 1, patterns: [{ id: "x", category: "brand", match: "regex", values: ["zzbrandalpha"] }] }, /match must be token, domain, email or path/],
+    [{ version: 1, patterns: [{ id: "x", category: "brand", match: "token", values: [] }] }, /values must be a non-empty array/],
+    [{ version: 1, patterns: [], legacyDirectories: ["../escape"] }, /must stay inside the repository/],
+    [{ version: 1, patterns: [], legacyDirectories: ["/abs/path"] }, /must be repo-relative paths/],
+    [{ version: 1, patterns: [], requiredCoverage: [{ path: "../out", kind: "x" }] }, /must stay inside the repository/],
+    [{ version: 1, patterns: [], requiredCoverage: [{ path: "product/app/dist-next", kind: "" }] }, /must be a non-empty string/],
+  ];
+  for (const [rules, expected] of invalidCases) {
+    assert.throws(() => validateRules(rules), (error) => error instanceof RulesError && expected.test(error.message));
+  }
+
+  const missingPath = join(fixture.dir, "missing-rules.json");
+  const missing = runCli(fixture, ["--rules", missingPath, "--root", fixture.repo]);
+  assert.equal(missing.status, 2);
+  assert.match(missing.stderr, /unable to read external rules file/);
+
+  const badJsonPath = join(fixture.dir, "bad.json");
+  writeFileSync(badJsonPath, `{"version": 1, "patterns": ["zzbrandalpha"`);
+  const badJson = runCli(fixture, ["--rules", badJsonPath, "--root", fixture.repo]);
+  assert.equal(badJson.status, 2);
+  assert.match(badJson.stderr, /not valid JSON/);
+  assert.equal(badJson.stderr.includes("zzbrandalpha"), false);
+
+  const invalidRules = baseRules({ version: 2 });
+  const invalidPath = writeRules(fixture.dir, invalidRules);
+  const invalidRun = runCli(fixture, ["--rules", invalidPath, "--root", fixture.repo]);
+  assert.equal(invalidRun.status, 2);
+  assert.match(invalidRun.stderr, /rules\.version must be 1/);
+  assert.equal(invalidRun.stderr.includes("zzbrandalpha"), false);
+
+  assert.throws(() => loadRulesFile(invalidPath), (error) => error instanceof RulesError && /rules\.version must be 1/.test(error.message));
+  const loaded = loadRulesFile(writeRules(fixture.dir, baseRules()));
+  assert.equal(loaded.version, 1);
+  assert.equal(validateRules({ version: 1, patterns: loaded.patterns, legacyDirectories: ["product/app/zzlegacy-src"] }).legacyDirectories.length, 1);
+  assert.ok(compileRules(baseRules()).tokenMap.size > 0);
+});
+
+test("clean fixture passes with full required coverage and direct API parity", (t) => {
+  const fixture = createFixture(t);
+  createNeutralCoverage(fixture.repo);
+  writeRel(fixture.repo, "product/app/src-next/App.tsx", "export function App() { return null; }\n");
+  writeRel(fixture.repo, "product/app/dist-next/index.html", "<!doctype html><title>neutral</title>\n");
+  writeRel(fixture.repo, "product/app/node_modules/neutral-pkg/index.js", "export const value = 1;\n");
+  writeRel(fixture.repo, "product/app/node_modules/neutral-pkg/LICENSE", "MIT\n");
+  writeRel(fixture.repo, "product/app/package.json", JSON.stringify({ dependencies: { "neutral-pkg": "1.0.0" } }));
+
+  const rules = baseRules({ requiredCoverage: DEFAULT_REQUIRED_COVERAGE.map((entry) => ({ ...entry })) });
+  assert.equal(DEFAULT_REQUIRED_COVERAGE.length, 6);
+  const rulesPath = writeRules(fixture.dir, rules);
+
+  const jsonRun = runCli(fixture, ["--rules", rulesPath, "--root", fixture.repo, "--json"]);
+  assert.equal(jsonRun.status, 0, jsonRun.stderr);
+  assert.equal(jsonRun.stderr, "");
+  const report = JSON.parse(jsonRun.stdout);
+  assert.equal(report.ok, true);
+  assert.equal(report.summary.blockingFindings, 0);
+  assert.equal(report.summary.missingCoverage, 0);
+  assert.equal(report.summary.partialCoverage, 0);
+  assert.equal(report.missingCoverage.length, 0);
+  assert.ok(report.summary.filesScanned >= 4);
+
+  const humanRun = runCli(fixture, ["--rules", rulesPath, "--root", fixture.repo]);
+  assert.equal(humanRun.status, 0);
+  assert.match(humanRun.stdout, /Next independence scan: PASS/);
+  assert.equal(humanRun.stderr, "");
+
+  const directA = verifyNextIndependence({ rules, root: fixture.repo });
+  const directB = verifyNextIndependence(rules, { root: fixture.repo });
+  assert.equal(directA.ok, directB.ok);
+  assert.deepEqual(directA.summary, directB.summary);
+  assert.equal(formatHumanReport(directA).includes("Next independence scan: PASS"), true);
+  assert.throws(
+    () => verifyNextIndependence({ rules, root: join(fixture.dir, "missing-root") }),
+    (error) => error instanceof UsageError && /root directory does not exist/.test(error.message),
+  );
+  assert.throws(
+    () => verifyNextIndependence({ rules, root: SCRIPT }),
+    (error) => error instanceof UsageError && /root must be a directory/.test(error.message),
+  );
+});
+
+test("missing required coverage fails, redacts its path and stays non-zero", (t) => {
+  const fixture = createFixture(t);
+  const rules = baseRules({
+    requiredCoverage: [
+      { path: "product/app/zzlegacy-dist", kind: "next-build-output" },
+      { path: "product/app/dist-next", kind: "next-build-output" },
+    ],
+  });
+  mkdirSync(join(fixture.repo, "product/app/dist-next"), { recursive: true });
+  const rulesPath = writeRules(fixture.dir, rules);
+  const jsonRun = runCli(fixture, ["--rules", rulesPath, "--root", fixture.repo, "--json"]);
+  assert.equal(jsonRun.status, 1);
+  assertNoRuleLeak(jsonRun.stdout, rules);
+  const report = JSON.parse(jsonRun.stdout);
+  assert.equal(report.ok, false);
+  assert.equal(report.summary.missingCoverage, 1);
+  assert.deepEqual(report.missingCoverage, [{ path: "<redacted>", kind: "next-build-output" }]);
+
+  const humanRun = runCli(fixture, ["--rules", rulesPath, "--root", fixture.repo]);
+  assert.equal(humanRun.status, 1);
+  assertNoRuleLeak(humanRun.stdout, rules);
+  assert.match(humanRun.stdout, /Missing required coverage \(1\):/);
+  assert.match(humanRun.stdout, /<redacted>/);
+});
+
+test("matcher handles variants, boundaries and ordinary English false positives", () => {
+  const rules = baseRules({
+    patterns: [
+      ...baseRules().patterns,
+      { id: "rule-short", category: "short-token", match: "token", values: ["zed"] },
+      { id: "rule-path", category: "legacy-path", match: "path", values: ["zzlegacy-pathmark"] },
+    ],
+    legacyDirectories: ["product/app/zzlegacy-src"],
+    legacyDirectoryFragments: ["zzlegacy-frag"],
+  });
+  const matcher = createMatcher(rules);
+  const positive = [
+    "zzbrandalpha",
+    "ZZBRANDALPHA",
+    "zz-brand-alpha",
+    "zz_brand_alpha",
+    "zz.brand.alpha",
+    "zzBrandAlpha",
+    "zz br%61ndalpha",
+    "zzbr\\u0061ndalpha",
+    "zz&#98;randalpha",
+    '"zzbr" + "andal" + "pha"',
+    "zz brand two",
+    "zed",
+    "dir/zzlegacy-pathmark/file",
+    "https://api.zzold-domain.test/path",
+    "mailto:zzlegacy-user@zzold-domain.test",
+  ];
+  for (const sample of positive) assert.equal(matcher.hasMatch(sample), true, "variant should be detected");
+  const negative = [
+    "amazed",
+    "educate",
+    "category",
+    "zedx",
+    "z ed",
+    "zzbrandalphax",
+    "zzold-domain.testing",
+    "zzlegacy-pathmarkx",
+    "neutral product copy",
+  ];
+  for (const sample of negative) assert.equal(matcher.hasMatch(sample), false, "ordinary text must not match");
+
+  const emailOnly = createMatcher({
+    version: 1,
+    patterns: [{ id: "mail", category: "legacy-account", match: "email", values: ["zzlegacy-user@zzold-domain.test"] }],
+  });
+  assert.equal(emailOnly.hasMatch("azzlegacy-user@zzold-domain.test"), false);
+  assert.equal(emailOnly.hasMatch("zzlegacy-user@zzold-domain.testing"), false);
+  assert.equal(emailOnly.hasMatch("prefix zzlegacy-user@zzold-domain.test suffix"), true);
+
+  const redacted = matcher.redact("before zzbrandalpha after");
+  assert.equal(redacted, "before <redacted> after");
+  assert.equal(matcher.redact("plain safe text"), "plain safe text");
+  assert.equal(matcher.redact("zzbr%61ndalpha"), "<redacted>");
+  assert.equal(matcher.redactPath("product/app/zzlegacy-src/a.js"), "<redacted>/a.js");
+  assert.equal(matcher.redactPath("other/zzlegacy-frag/x.js"), "other/<redacted>/x.js");
+  assert.equal(matcher.redactPath("other/zzlegacy%2Dfrag/x.js"), "other/<redacted>/x.js");
+  assert.equal(matcher.redactPath("other/zzbrand%61lpha/x.js"), "other/<redacted>/x.js");
+  assert.equal(matcher.redactPath("product/app/src-next/safe.ts"), "product/app/src-next/safe.ts");
+
+  const compiled = compileRules(rules);
+  assert.equal(isUnderLegacyDirectory("product/app/zzlegacy-src/legacy.ts", compiled), true);
+  assert.equal(isUnderLegacyDirectory("product/app/src-next/legacy.ts", compiled), false);
+  assert.equal(matcher.legacyPath("product/app/src-next/zzlegacy-frag-util.ts"), true);
+  assert.equal(matcher.legacyPath("product/app/src-next/util.ts"), false);
+  assert.deepEqual(matcher.legacyFragmentMatches("a/zzlegacy-frag/b"), ["zzlegacy-frag"]);
+});
+
+test("path classification separates active, frozen, history, attribution and dependency classes", (t) => {
+  const fixture = createFixture(t);
+  writeRel(fixture.repo, "product/app/package.json", JSON.stringify({
+    dependencies: { "zz-prod": "1.0.0", "@scope/zz-scoped": "1.0.0" },
+    devDependencies: { "zz-dev": "1.0.0" },
+  }));
+  writeRel(fixture.repo, "product/app/package-lock.json", JSON.stringify({
+    packages: {
+      "node_modules/zz-prod": { dev: false },
+      "node_modules/zz-scoped": { dev: false },
+      "node_modules/zz-dev": { dev: true },
+      "node_modules/zz-lock-dev": { dev: true },
+    },
+  }));
+  const rules = baseRules();
+  const compiled = compileRules(rules);
+  const context = { root: fixture.repo, compiled };
+  const cases = [
+    ["product/app/src-next/App.tsx", "active", true],
+    ["product/app/zzlegacy-src/legacy.ts", "frozen-legacy", false],
+    ["product/app/zzlegacy-src/dist-next/out.js", "build-artifact", true],
+    ["product/app/dist-next/assets/app.js", "build-artifact", true],
+    ["design/archive/old.md", "history-docs", false],
+    ["product/recon/notes.md", "history-docs", false],
+    ["product/recon/mse/report.md", "active", true],
+    ["design/status/HANDOFF.md", "active", true],
+    ["product/server/prompts/system.txt", "active", true],
+    ["product/server/prompts/history/old.md", "active", true],
+    ["product/openlumind_browser/extension/manifest.json", "active", true],
+    ["product/openlumind_browser/extension-next/manifest.json", "build-artifact", true],
+    ["product/app/test/example.test.mjs", "test-tooling", false],
+    ["product/app/public/tests/helper.js", "active", true],
+    ["product/app/vendor/lib/LICENSE", "third-party-attribution", false],
+    ["product/app/vendor/lib/index.js", "active", true],
+    ["product/app/node_modules/zz-prod/index.js", "production-dependency", true],
+    ["product/app/node_modules/zz-prod/LICENSE", "third-party-attribution", false],
+    ["product/app/node_modules/zz-dev/index.js", "dev-dependency", false],
+    ["product/app/node_modules/zz-lock-dev/index.js", "dev-dependency", false],
+    ["product/app/node_modules/@scope/zz-scoped/index.js", "production-dependency", true],
+    ["product/app/node_modules/zz-unknown/index.js", "production-dependency", true],
+  ];
+  for (const [rel, classification, blocking] of cases) {
+    const result = classifyPath(rel, context);
+    assert.equal(result.classification, classification, rel);
+    assert.equal(result.blocking, blocking, rel);
+  }
+});
+
+test("build inputs are extracted from imports, styles, markup, configs, scripts and native code", (t) => {
+  const fixture = createFixture(t);
+  const rules = baseRules();
+  writeRel(fixture.repo, "product/app/src-next/imports.ts", [
+    'import a from "../zzlegacy-src/a.js";',
+    'export { b } from \'../zzlegacy-src/b.js\';',
+    'const c = import("../zzlegacy-src/c.js");',
+    'const d = import(`../zzlegacy-src/${name}.js`);',
+    'const e = require("../zzlegacy-src/e.js");',
+    'const f = new URL("../zzlegacy-src/f.png", import.meta.url);',
+    'const g = import.meta.glob(["../zzlegacy-src/**/*.ts"]);',
+    'const h = path.join(__dirname, "..", "zzlegacy-src", "h.js");',
+    'const i = import("./zzlegacy-src");',
+    'const j = fetch("../zzlegacy-src/j.json");',
+    'const k = import("..%2Fzzlegacy-src/k.js");',
+    'const ok = import("./safe-local.js");',
+    '// const commented = import.meta.glob(["../zzlegacy-frag/**"]);',
+  ].join("\n") + "\n");
+  writeRel(fixture.repo, "product/app/src-next/styles.css", [
+    '@import "../zzlegacy-src/site.css";',
+    '.a { background: url("../zzlegacy-src/bg.png"); }',
+    '.b { background: url(../zzlegacy-frag/icon.svg); }',
+  ].join("\n") + "\n");
+  writeRel(fixture.repo, "product/app/src-next/index.html", [
+    '<script src="../zzlegacy-src/app.js"></script>',
+    "<link href='../zzlegacy-src/site.css' rel=\"stylesheet\">",
+    "<img src=../zzlegacy-src/plain.png>",
+    '<img srcset="../zzlegacy-src/a.png 1x, ../zzlegacy-src/b.png 2x">',
+    '<a href="../zzlegacy-frag/page.html">x</a>',
+    '<img src="../zzlegacy&#45;src/encoded.png">',
+  ].join("\n") + "\n");
+  writeRel(fixture.repo, "product/app/vite.next.config.ts", [
+    'import { resolve } from "node:path";',
+    "export default {",
+    '  build: { outDir: "zzlegacy-frag" },',
+    '  resolve: { alias: { "@": "./zzlegacy-src", legacyKit: "../zzlegacy-src/kit", "zzlegacy-frag": "../safe-dir" } },',
+    "};",
+  ].join("\n") + "\n");
+  writeRel(fixture.repo, "product/app/tsconfig.next.json", JSON.stringify({
+    compilerOptions: { paths: { "@zzlegacy-frag/*": ["../zzlegacy-src/*"] } },
+  }, null, 2));
+  writeRel(fixture.repo, "product/app/src-tauri/tauri.conf.json", JSON.stringify({
+    build: {
+      frontendDist: "../zzlegacy-dist",
+      beforeBuildCommand: "cp -r ../zzlegacy-src dist",
+    },
+    bundle: { externalBin: ["../zzlegacy-src/sidecar"] },
+  }, null, 2));
+  writeRel(fixture.repo, "product/app/package.json", JSON.stringify({
+    scripts: { build: "node scripts/copy.mjs ../zzlegacy-src" },
+  }, null, 2));
+  writeRel(fixture.repo, "product/app/scripts/copy.py", [
+    "from pathlib import Path",
+    'target = Path("..") / "zzlegacy-src" / "files"',
+    'other = os.path.join("..", "zzlegacy-src", "more")',
+  ].join("\n") + "\n");
+  writeRel(fixture.repo, "product/app/scripts/build.sh", "cp -r ../zzlegacy-src ./out\n");
+  writeRel(fixture.repo, "product/app/src-tauri/src/helper.rs", 'fn run() { let p = Path::new("..").join("zzlegacy-src").join("data"); }\n');
+  writeRel(fixture.repo, "product/app/packaging/app.spec", "datas = [('../zzlegacy-src/assets', 'assets')]\n");
+
+  const report = verifyNextIndependence({ rules, root: fixture.repo });
+  assert.equal(report.ok, false);
+  for (let line = 1; line <= 11; line += 1) {
+    const findings = blockingAt(report, "product/app/src-next/imports.ts", line);
+    assert.ok(findings.some((finding) => finding.category === "build-input"), `line ${line} should produce a build input finding`);
+  }
+  assert.equal(blockingAt(report, "product/app/src-next/imports.ts", 4).filter((f) => f.kind === "dynamic-import").length, 1);
+  assert.equal(hasKind(blockingAt(report, "product/app/src-next/imports.ts", 12), "import"), false);
+  assert.equal(hasKind(blockingAt(report, "product/app/src-next/imports.ts", 13), "glob"), false);
+  assert.equal(hasKind(blockingAt(report, "product/app/src-next/imports.ts", 9), "dynamic-import"), true);
+  assert.equal(hasKind(blockingAt(report, "product/app/src-next/imports.ts", 11), "dynamic-import"), true);
+
+  assert.equal(hasKind(blockingAt(report, "product/app/src-next/styles.css", 1), "css-import"), true);
+  assert.equal(hasKind(blockingAt(report, "product/app/src-next/styles.css", 2), "css-url"), true);
+  assert.equal(hasKind(blockingAt(report, "product/app/src-next/styles.css", 3), "css-url"), true);
+
+  for (let line = 1; line <= 6; line += 1) {
+    const findings = blockingAt(report, "product/app/src-next/index.html", line);
+    assert.equal(hasKind(findings, "html-attr"), true, `html line ${line}`);
+    assert.equal(findings.some((finding) => finding.category === "legacy-path"), false, `html line ${line} must not double report generic paths`);
+  }
+  assert.equal(blockingAt(report, "product/app/src-next/index.html", 4).filter((f) => f.kind === "html-attr").length, 2);
+
+  const viteFindings = blockingAt(report, "product/app/vite.next.config.ts", 3);
+  assert.equal(hasKind(viteFindings, "config-dir"), true);
+  const viteLine4 = blockingAt(report, "product/app/vite.next.config.ts", 4);
+  assert.ok(viteLine4.some((f) => f.kind === "config-path"));
+  assert.ok(viteLine4.some((f) => f.kind === "config-alias"));
+  assert.equal(blockingAt(report, "product/app/tsconfig.next.json", 4).some((f) => f.kind === "config-alias"), true);
+  assert.equal(blockingAt(report, "product/app/tsconfig.next.json", 5).some((f) => f.kind === "config-path"), true);
+  assert.equal(blockingAt(report, "product/app/src-tauri/tauri.conf.json", 3).some((f) => f.kind === "config-path"), true);
+  assert.equal(blockingAt(report, "product/app/src-tauri/tauri.conf.json", 4).some((f) => f.kind === "script-path"), true);
+  assert.equal(blockingAt(report, "product/app/src-tauri/tauri.conf.json", 4).some((f) => f.kind === "config-path"), false);
+  assert.equal(blockingAt(report, "product/app/src-tauri/tauri.conf.json", 8).some((f) => f.kind === "config-path"), true);
+  assert.equal(hasKind(blockingAt(report, "product/app/package.json", 3), "script-path"), true);
+  assert.equal(hasKind(blockingAt(report, "product/app/scripts/copy.py", 2), "path-join"), true);
+  assert.equal(hasKind(blockingAt(report, "product/app/scripts/copy.py", 3), "path-join"), true);
+  assert.equal(blockingAt(report, "product/app/scripts/build.sh", 1).some((f) => f.category === "build-input"), true);
+  assert.equal(hasKind(blockingAt(report, "product/app/src-tauri/src/helper.rs", 1), "path-join"), true);
+  assert.equal(blockingAt(report, "product/app/packaging/app.spec", 1).some((f) => f.category === "build-input"), true);
+});
+
+test("content, comments, names, resources, persistence, docs, dependencies and secrets classify correctly", (t) => {
+  const fixture = createFixture(t);
+  const rules = baseRules({
+    patterns: [
+      ...baseRules().patterns,
+      { id: "rule-short", category: "short-token", match: "token", values: ["zed"] },
+    ],
+  });
+  writeRel(fixture.repo, "product/app/package.json", JSON.stringify({
+    dependencies: { "zz-prod": "1.0.0" },
+    devDependencies: { "zz-dev": "1.0.0" },
+  }));
+  writeRel(fixture.repo, "product/app/package-lock.json", JSON.stringify({
+    packages: {
+      "node_modules/zz-prod": { dev: false },
+      "node_modules/zz-dev": { dev: true },
+      "node_modules/zz-lock-dev": { dev: true },
+    },
+  }));
+
+  writeRel(fixture.repo, "product/app/src-next/app.ts", [
+    'export const brand = "zzbrandalpha";',
+    "// comment keeps zzbrandbeta visible",
+    'export const spaced = "zz brand two";',
+    'export const mail = "zzlegacy-user@zzold-domain.test";',
+    'export const host = "https://api.zzold-domain.test/v1";',
+  ].join("\n") + "\n");
+  writeRel(fixture.repo, "product/app/src-next/english.ts", [
+    'export const words = "amazed educate category zedx z ed zzbrandalphax zzold-domain.testing";',
+  ].join("\n") + "\n");
+  writeRel(fixture.repo, "product/local_brain_gateway/data/store.json", JSON.stringify({
+    storageKey: "zzbrandalpha",
+    "zzlegacy-frag": "state",
+  }, null, 2));
+  writeRel(fixture.repo, "product/local_brain_gateway/config/trusted.json", JSON.stringify({
+    trusted: ["zzgateway-trust@zzold-domain.test"],
+  }, null, 2));
+  writeRel(fixture.repo, "product/app/src-tauri/src/main.rs", "// native zzbrandalpha marker\nfn main() {}\n");
+  writeRel(fixture.repo, "product/server/gateway/trust.json", JSON.stringify({ account: "zzlegacy-user@zzold-domain.test" }));
+  writeRel(fixture.repo, "product/openlumind_browser/extension/manifest.json", JSON.stringify({ name: "zzbrandalpha" }));
+  writeRel(fixture.repo, "product/local_brain_gateway/bundled_skills/demo/SKILL.md", "# skill zzbrandalpha\n");
+  writeRel(fixture.repo, "product/local_brain_gateway/legacy_resources/template.txt", "zzbrandalpha\n");
+  writeRel(fixture.repo, "product/server/prompts/system.txt", "zzbrandalpha\n");
+  writeRel(fixture.repo, "product/app/src-next/generated/client.ts", 'export const name = "zzbrandalpha";\n');
+  writeRel(fixture.repo, "product/app/src-next/brand-dir/zzbrandalpha-helper.ts", "export const ok = true;\n");
+  writeRel(fixture.repo, "product/app/src-next/legacy-dir/zzlegacy-frag-util.ts", "export const ok = true;\n");
+
+  writeRel(fixture.repo, "product/app/zzlegacy-src/legacy.ts", 'export const legacy = "zzbrandalpha";\n');
+  writeRel(fixture.repo, "product/app/zzlegacy-src/dist-next/out.js", 'export const bundled = "zzbrandalpha";\n');
+  writeRel(fixture.repo, "design/archive/old.md", "historical zzbrandalpha note\n");
+  writeRel(fixture.repo, "product/recon/notes.md", "historical zzbrandalpha note\n");
+  writeRel(fixture.repo, "product/app/docs/history/old.md", "historical zzbrandalpha note\n");
+  writeRel(fixture.repo, "design/status/HANDOFF.md", "current zzbrandalpha note\n");
+  writeRel(fixture.repo, "product/app/test/fixture.test.mjs", 'const value = "zzbrandalpha";\n');
+  writeRel(fixture.repo, "product/app/public/tests/helper.js", 'const value = "zzbrandalpha";\n');
+  writeRel(fixture.repo, "product/app/vendor/lib/LICENSE", "third party zzbrandalpha\n");
+  writeRel(fixture.repo, "product/app/vendor/lib/index.js", 'const value = "zzbrandalpha";\n');
+
+  writeRel(fixture.repo, "product/app/node_modules/zz-prod/index.js", 'export const value = "zzbrandalpha";\n');
+  writeRel(fixture.repo, "product/app/node_modules/zz-prod/LICENSE", "MIT zzbrandalpha\n");
+  writeRel(fixture.repo, "product/app/node_modules/zz-prod/assets/zzbrandalpha.js", "export const neutral = 1;\n");
+  writeRel(fixture.repo, "product/app/node_modules/zz-dev/index.js", 'export const value = "zzbrandalpha";\n');
+  writeRel(fixture.repo, "product/app/node_modules/zz-lock-dev/index.js", 'export const value = "zzbrandalpha";\n');
+  writeRel(fixture.repo, "product/app/node_modules/zz-unknown/index.js", 'export const value = "zzbrandalpha";\n');
+
+  writeRel(fixture.repo, ".env", `TOKEN=${SECRET_SENTINEL}\nBRAND=zzbrandalpha\n`);
+  writeRel(fixture.repo, "product/app/src-tauri/keys/server.pem", `key ${SECRET_SENTINEL} zzbrandalpha\n`);
+
+  const report = verifyNextIndependence({ rules, root: fixture.repo });
+  assert.equal(report.ok, false);
+  assert.equal(report.summary.skippedSecrets, 2);
+  assert.equal(report.classifications.active > 0, true);
+  assert.equal(report.classifications["frozen-legacy"] >= 1, true);
+  assert.equal(report.classifications["history-docs"] >= 3, true);
+  assert.equal(report.classifications["test-tooling"] >= 1, true);
+  assert.equal(report.classifications["third-party-attribution"] >= 2, true);
+  assert.equal(report.classifications["production-dependency"] >= 3, true);
+  assert.equal(report.classifications["dev-dependency"] >= 2, true);
+  assert.equal(report.classifications["build-artifact"] >= 1, true);
+
+  assert.equal(hasKind(blockingAt(report, "product/app/src-next/app.ts", 1), "text"), true);
+  assert.equal(hasKind(blockingAt(report, "product/app/src-next/app.ts", 2), "text"), true);
+  assert.ok(blockingAt(report, "product/app/src-next/app.ts", 3).some((finding) => finding.category === "brand"));
+  assert.ok(blockingAt(report, "product/app/src-next/app.ts", 4).some((finding) => finding.category === "legacy-account"));
+  assert.ok(blockingAt(report, "product/app/src-next/app.ts", 5).some((finding) => finding.category === "legacy-domain"));
+  assert.equal(report.blockingFindings.some((finding) => finding.location.startsWith("product/app/src-next/english.ts")), false);
+
+  assert.ok(blockingAt(report, "product/local_brain_gateway/data/store.json", 2).some((finding) => finding.category === "brand"));
+  assert.ok(blockingAt(report, "product/local_brain_gateway/data/store.json", 3).some((finding) => finding.category === "legacy-path"));
+  assert.ok(blockingAt(report, "product/local_brain_gateway/config/trusted.json", 3).some((finding) => finding.category === "legacy-account"));
+  assert.ok(blockingAt(report, "product/app/src-tauri/src/main.rs", 1).some((finding) => finding.category === "brand"));
+  assert.ok(blockingAt(report, "product/server/gateway/trust.json", 1).some((finding) => finding.category === "legacy-account"));
+  assert.ok(blockingAt(report, "product/openlumind_browser/extension/manifest.json", 1).some((finding) => finding.category === "brand"));
+  assert.ok(blockingAt(report, "product/local_brain_gateway/bundled_skills/demo/SKILL.md", 1).some((finding) => finding.category === "brand"));
+  assert.ok(blockingAt(report, "product/local_brain_gateway/legacy_resources/template.txt", 1).some((finding) => finding.category === "brand"));
+  assert.ok(blockingAt(report, "product/server/prompts/system.txt", 1).some((finding) => finding.category === "brand"));
+  assert.ok(blockingAt(report, "product/app/src-next/generated/client.ts", 1).some((finding) => finding.category === "brand"));
+  assert.ok(blockingAt(report, "product/app/src-next/brand-dir/<redacted>").some((finding) => finding.kind === "path-name" && finding.category === "brand"));
+  assert.ok(blockingAt(report, "product/app/src-next/legacy-dir/<redacted>").some((finding) => finding.kind === "path-name" && finding.category === "legacy-path"));
+  assert.ok(blockingAt(report, "design/status/HANDOFF.md", 1).some((finding) => finding.category === "brand"));
+  assert.ok(blockingAt(report, "product/app/public/tests/helper.js", 1).some((finding) => finding.category === "brand"));
+  assert.ok(blockingAt(report, "product/app/vendor/lib/index.js", 1).some((finding) => finding.category === "brand"));
+
+  assert.equal(report.blockingFindings.some((finding) => finding.location.startsWith("product/app/zzlegacy-src/legacy.ts")), false);
+  assert.ok(blockingAt(report, "<redacted>/dist-next/out.js", 1).some((finding) => finding.category === "brand"));
+  assert.equal(report.blockingFindings.some((finding) => finding.location.startsWith("design/archive/old.md")), false);
+  assert.equal(report.blockingFindings.some((finding) => finding.location.startsWith("product/recon/notes.md")), false);
+  assert.equal(report.blockingFindings.some((finding) => finding.location.startsWith("product/app/docs/history/old.md")), false);
+  assert.equal(report.blockingFindings.some((finding) => finding.location.startsWith("product/app/test/fixture.test.mjs")), false);
+  assert.equal(report.blockingFindings.some((finding) => finding.location.startsWith("product/app/vendor/lib/LICENSE")), false);
+  assert.equal(report.blockingFindings.some((finding) => finding.location.startsWith("product/app/node_modules/zz-prod/LICENSE")), false);
+
+  assert.ok(blockingAt(report, "product/app/node_modules/zz-prod/index.js", 1).some((finding) => finding.category === "brand"));
+  assert.ok(blockingAt(report, "product/app/node_modules/zz-prod/assets/<redacted>").length >= 1);
+  assert.ok(blockingAt(report, "product/app/node_modules/zz-unknown/index.js", 1).some((finding) => finding.category === "brand"));
+  assert.equal(report.blockingFindings.some((finding) => finding.location.startsWith("product/app/node_modules/zz-dev/")), false);
+  assert.equal(report.blockingFindings.some((finding) => finding.location.startsWith("product/app/node_modules/zz-lock-dev/")), false);
+
+  assert.equal(report.blockingFindings.some((finding) => finding.location.includes(".env")), false);
+  assert.equal(report.blockingFindings.some((finding) => finding.location.includes("server.pem")), false);
+  assertNoRuleLeak(JSON.stringify(report), rules, [SECRET_SENTINEL]);
+});
+
+test("binary strings, UTF-16 payloads and ZIP, gzip and tar archives stay bounded and scanned", (t) => {
+  const fixture = createFixture(t);
+  const rules = baseRules();
+  writeRel(fixture.repo, "product/app/dist-next/assets/app.js", 'export const marker = "zzbrandalpha";\n');
+  writeRel(fixture.repo, "product/app/dist-next/assets/zzbrandalpha.js", "export const neutral = 1;\n");
+  writeBuffer(fixture.repo, "product/app/dist-next/strings.bin", Buffer.concat([
+    Buffer.from([0x00, 0x01, 0x02]),
+    Buffer.from("prefix zzbrandbeta suffix", "latin1"),
+    Buffer.from([0x00, 0x03]),
+  ]));
+  writeBuffer(fixture.repo, "product/app/dist-next/wide.bin", Buffer.concat([
+    Buffer.from([0x01, 0x02]),
+    Buffer.from("zzbrandalpha", "utf16le"),
+    Buffer.from([0x03, 0x04]),
+  ]));
+  writeBuffer(fixture.repo, "product/app/dist-next/bom.txt", Buffer.concat([
+    Buffer.from([0xff, 0xfe]),
+    Buffer.from("zzbrandalpha", "utf16le"),
+  ]));
+  writeBuffer(fixture.repo, "product/app/dist-next/payload.dat", Buffer.concat([
+    Buffer.from([0x00, 0x7f]),
+    Buffer.from("binary zzbrandbeta payload", "latin1"),
+    Buffer.from([0x00]),
+  ]));
+  writeBuffer(fixture.repo, "product/app/dist-next/archive-stored.zip", createZip([
+    { name: "zzlegacy-frag/pkg.txt", data: "stored zzbrandalpha", method: 0 },
+    { name: "zzbrandalpha.txt", data: "neutral member", method: 0 },
+  ]));
+  writeBuffer(fixture.repo, "product/app/dist-next/archive-deflate.zip", createZip([
+    { name: "deflated.js", data: "compressed zzbrandbeta payload", method: 8 },
+  ]));
+  writeBuffer(fixture.repo, "product/app/dist-next/bundle.js.gz", gzipSync(Buffer.from("gzip zzbrandalpha payload")));
+  writeBuffer(fixture.repo, "product/app/dist-next/bundle.tar", createTar([
+    { name: "zzlegacy-frag/inside.txt", data: "tar zzbrandalpha payload" },
+  ]));
+  writeBuffer(fixture.repo, "product/app/dist-next/unsupported.zip", createZip([
+    { name: "zzbrandalpha.bin", data: "not deflate", method: 0, unsupported: true },
+  ]));
+
+  const report = verifyNextIndependence({ rules, root: fixture.repo });
+  assert.equal(report.ok, false);
+  assert.ok(report.summary.archivesScanned >= 5);
+  assert.ok(report.summary.binaryFiles >= 3);
+  assert.equal(report.summary.partialCoverage >= 1, true);
+  assert.ok(report.partials.some((entry) => entry.reason === "unsupported-compression"));
+
+  assert.ok(blockingAt(report, "product/app/dist-next/assets/app.js", 1).some((finding) => finding.category === "brand"));
+  assert.ok(blockingAt(report, "product/app/dist-next/assets/<redacted>").some((finding) => finding.kind === "path-name" && finding.category === "brand"));
+  assert.ok(report.blockingFindings.some((finding) => finding.location.startsWith("product/app/dist-next/strings.bin") && finding.kind === "binary-string" && finding.category === "brand"));
+  assert.ok(report.blockingFindings.some((finding) => finding.location.startsWith("product/app/dist-next/wide.bin") && finding.kind === "binary-string" && finding.category === "brand"));
+  assert.ok(blockingAt(report, "product/app/dist-next/bom.txt", 1).some((finding) => finding.category === "brand"));
+
+  const stored = report.blockingFindings.filter((finding) => finding.location.startsWith("product/app/dist-next/archive-stored.zip!"));
+  assert.ok(stored.some((finding) => finding.kind === "archive-member" && finding.category === "legacy-path"));
+  assert.ok(stored.some((finding) => finding.kind === "archive-member" && finding.category === "brand"));
+  assert.ok(stored.some((finding) => finding.category === "brand" && finding.kind !== "archive-member"));
+  assert.ok(report.blockingFindings.some((finding) => finding.location.startsWith("product/app/dist-next/archive-deflate.zip!") && finding.category === "brand"));
+  assert.ok(report.blockingFindings.some((finding) => finding.location.startsWith("product/app/dist-next/bundle.js.gz") && finding.category === "brand"));
+  const tarFindings = report.blockingFindings.filter((finding) => finding.location.startsWith("product/app/dist-next/bundle.tar!"));
+  assert.ok(tarFindings.some((finding) => finding.kind === "archive-member" && finding.category === "legacy-path"));
+  assert.ok(tarFindings.some((finding) => finding.category === "brand"));
+  assert.ok(report.blockingFindings.some((finding) => finding.location.startsWith("product/app/dist-next/unsupported.zip!") && finding.kind === "archive-member"));
+  assertNoRuleLeak(JSON.stringify(report), rules);
+});
+
+test("symlinks pointing at legacy trees block, while broken and cyclic links degrade to partial coverage", (t) => {
+  const fixture = createFixture(t);
+  const rules = baseRules();
+  writeRel(fixture.repo, "product/app/src-next/real.ts", "export const ok = true;\n");
+  mkdirSync(join(fixture.repo, "product/app/zzlegacy-src"), { recursive: true });
+  mkdirSync(join(fixture.repo, "product/app/src-next"), { recursive: true });
+  symlinkSync("../zzlegacy-src", join(fixture.repo, "product/app/src-next/link-legacy"));
+  symlinkSync("./real.ts", join(fixture.repo, "product/app/src-next/link-safe"));
+
+  const report = verifyNextIndependence({ rules, root: fixture.repo });
+  assert.equal(report.ok, false);
+  assert.ok(report.summary.symlinksScanned >= 2);
+  assert.equal(report.summary.brokenSymlinks, 0);
+  assert.ok(report.blockingFindings.some((finding) => finding.category === "symlink" && finding.location === "product/app/src-next/link-legacy"));
+  assert.equal(report.blockingFindings.some((finding) => finding.location === "product/app/src-next/link-safe"), false);
+
+  const rulesPath = writeRules(fixture.dir, rules);
+  symlinkSync("../missing-target", join(fixture.repo, "product/app/src-next/link-broken"));
+  const brokenRun = runCli(fixture, ["--rules", rulesPath, "--root", fixture.repo, "--json"]);
+  assert.equal(brokenRun.status, 1);
+  const brokenReport = JSON.parse(brokenRun.stdout);
+  assert.equal(brokenReport.summary.brokenSymlinks, 1);
+  assert.ok(brokenReport.summary.partialCoverage >= 1);
+  assert.ok(brokenReport.partials.some((entry) => entry.reason === "broken-symlink"));
+
+  const cycleFixture = createFixture(t);
+  writeRel(cycleFixture.repo, "product/app/src-next/real.ts", "export const ok = true;\n");
+  symlinkSync("cycle-b", join(cycleFixture.repo, "product/app/src-next/cycle-a"));
+  symlinkSync("cycle-a", join(cycleFixture.repo, "product/app/src-next/cycle-b"));
+  const cycleReport = verifyNextIndependence({ rules, root: cycleFixture.repo });
+  assert.equal(cycleReport.ok, false);
+  assert.ok(cycleReport.summary.cyclicSymlinks >= 1);
+  assert.ok(cycleReport.summary.partialCoverage >= 1);
+  assert.ok(cycleReport.partials.some((entry) => entry.reason === "cyclic-symlink"));
+});
+
+test("CLI human and JSON output only expose category counts and redacted locations", (t) => {
+  const fixture = createFixture(t);
+  const rules = baseRules();
+  writeRel(fixture.repo, "product/app/src-next/zzlegacy-frag-entry.ts", [
+    'import x from "../zzlegacy-src/x.js";',
+    'export const value = "zzbrandalpha";',
+    'export const account = "zzlegacy-user@zzold-domain.test";',
+  ].join("\n") + "\n");
+  writeRel(fixture.repo, ".env", `SECRET=${SECRET_SENTINEL}\nBRAND=zzbrandalpha\n`);
+  const rulesPath = writeRules(fixture.dir, rules);
+
+  const human = runCli(fixture, ["--rules", rulesPath, "--root", fixture.repo]);
+  assert.equal(human.status, 1);
+  assert.equal(human.stderr, "");
+  assert.match(human.stdout, /Next independence scan: FAIL/);
+  assert.match(human.stdout, /By classification:/);
+  assert.match(human.stdout, /By category:/);
+  assert.match(human.stdout, /brand: 1 total, 1 blocking, 0 non-blocking/);
+  assert.match(human.stdout, /<redacted>/);
+  assertNoRuleLeak(human.stdout, rules, [SECRET_SENTINEL]);
+
+  const jsonRun = runCli(fixture, ["--rules", rulesPath, "--root", fixture.repo, "--json"]);
+  assert.equal(jsonRun.status, 1);
+  assert.equal(jsonRun.stderr, "");
+  assertNoRuleLeak(jsonRun.stdout, rules, [SECRET_SENTINEL]);
+  const report = JSON.parse(jsonRun.stdout);
+  assert.equal(report.ok, false);
+  assert.ok(report.summary.blockingFindings >= 3);
+  assert.equal(report.categories.brand.total, 1);
+  assert.equal(report.categories["legacy-account"].total, 1);
+  assert.equal(report.categories["build-input"].total, 1);
+  for (const finding of report.blockingFindings) {
+    assert.equal(typeof finding.location, "string");
+    assert.equal(finding.location.includes("zzlegacy-src"), false);
+    assert.equal(finding.location.includes("zzlegacy-frag"), false);
+  }
+});

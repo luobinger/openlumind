@@ -1,0 +1,3049 @@
+#!/usr/bin/env node
+/**
+ * Offline independence verifier for the Next track.
+ *
+ * The verifier reads every category of residue from an external, non-shipped
+ * rule file. It never embeds product-specific prohibited words in source code:
+ * that keeps the scanner itself from becoming a copy of the residue it is
+ * meant to block, and lets an audit environment update rules without changing
+ * release code.
+ *
+ * Security and reporting invariants:
+ * - Default output contains category counts and redacted locations only. The
+ *   raw matching text, rule values and secret file contents are never printed.
+ * - Token matching is word/camelCase/separator aware instead of raw substring
+ *   matching, so short legacy names do not fire inside ordinary English words.
+ * - Frozen legacy trees, pure history documents and third-party attribution
+ *   files are counted separately from actionable residue. Production
+ *   dependencies are never exempted by directory name alone.
+ * - Symlinks are inspected without following them; broken or cyclic links
+ *   cannot crash the run. Binary strings, UTF-16LE strings, ZIP, gzip and tar
+ *   payloads are covered within explicit memory bounds.
+ * - Missing required release coverage, unreadable inputs, blocking findings
+ *   and partial archive/read coverage all produce a non-zero exit.
+ *
+ * Usage:
+ *   node scripts/verify-next-independence.mjs --rules <rules.json>
+ *     [--root <repo-root>] [--json]
+ *
+ * External rules schema (version 1):
+ *   {
+ *     "version": 1,
+ *     "patterns": [
+ *       { "id": "opaque-id", "category": "brand", "match": "token|domain|email|path", "values": ["..."] }
+ *     ],
+ *     "legacyDirectories": ["repo/relative/dir-or-file"],
+ *     "legacyDirectoryFragments": ["relative/fragment"],
+ *     "requiredCoverage": [{ "path": "repo/relative/output", "kind": "build-output" }]
+ *   }
+ *
+ * Exit codes: 0 = clean and fully covered, 1 = blocking findings or missing
+ * coverage, 2 = invalid usage or rules.
+ */
+
+import {
+  closeSync,
+  existsSync,
+  lstatSync,
+  openSync,
+  readFileSync,
+  readdirSync,
+  readSync,
+  readlinkSync,
+  realpathSync,
+} from "node:fs";
+import { basename, dirname, extname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { inflateRawSync, gunzipSync } from "node:zlib";
+
+const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
+const DEFAULT_REPO_ROOT = resolve(SCRIPT_DIR, "../../..");
+
+export const DEFAULT_REQUIRED_COVERAGE = Object.freeze([
+  Object.freeze({ path: "product/app/dist-next", kind: "next-build-output" }),
+  Object.freeze({ path: "product/app/src-tauri/binaries", kind: "sidecar-binaries" }),
+  Object.freeze({ path: "product/app/src-tauri/target", kind: "rust-build-output" }),
+  Object.freeze({ path: "product/app/target/release", kind: "next-bundle-output" }),
+  Object.freeze({ path: "product/openlumind_browser/extension-next", kind: "browser-extension-output" }),
+  Object.freeze({ path: "product/app/node_modules", kind: "production-dependencies" }),
+]);
+
+const VALID_MATCH_MODES = new Set(["token", "domain", "email", "path"]);
+const MAX_FILE_BYTES = 32 * 1024 * 1024;
+const MAX_HEAD_BYTES = 16 * 1024 * 1024;
+const MAX_TAIL_BYTES = 4 * 1024 * 1024;
+const MAX_ARCHIVE_MEMBERS = 2000;
+const MAX_ARCHIVE_MEMBER_BYTES = 8 * 1024 * 1024;
+const MAX_ARCHIVE_TOTAL_BYTES = 32 * 1024 * 1024;
+const MAX_ARCHIVE_DEPTH = 2;
+const MAX_STRING_BYTES = 4 * 1024 * 1024;
+const MAX_FINDINGS_IN_TEXT = 50;
+const MAX_STORED_FINDINGS = 50000;
+const MAX_FULLTEXT_VARIANT_BYTES = 2 * 1024 * 1024;
+const MAX_JSON_CONFIG_BYTES = 1024 * 1024;
+const MIN_BINARY_STRING_LENGTH = 3;
+
+const SKIP_DIR_NAMES = new Set([
+  ".git",
+  "__pycache__",
+  ".pytest_cache",
+  ".mypy_cache",
+  ".venv",
+  ".cache",
+  ".vite",
+  ".vite-temp",
+]);
+
+const SKIP_REL_PREFIXES = [
+  "product/app/target/test-independence-verifier",
+  "product/app/target/test-clean-build-verifier",
+  "product/app/target/next-clean-build",
+  "product/app/target/independence-audit",
+];
+
+const BINARY_EXTENSIONS = new Set([
+  ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".icns", ".bmp", ".tif", ".tiff",
+  ".woff", ".woff2", ".ttf", ".otf", ".eot", ".pdf", ".wasm", ".node", ".dll", ".dylib",
+  ".so", ".exe", ".bin", ".dat", ".dmg", ".app", ".class", ".jar", ".zip", ".gz", ".tgz",
+  ".tar", ".bz2", ".xz", ".7z", ".rar", ".sqlite", ".db", ".pdb", ".rlib", ".rmeta",
+  ".a", ".o", ".obj", ".lib", ".mp3", ".mp4", ".mov", ".wav", ".ogg", ".webm", ".flac",
+]);
+
+const SECRET_BASENAME_RE = /^(?:\.env(?:\..+)?|secrets?(?:\..+)?|credentials?(?:\..+)?|id_rsa(?:\..+)?|id_ed25519(?:\..+)?|\.npmrc|\.netrc)$/i;
+const SECRET_EXTENSIONS = new Set([".key", ".pem", ".p12", ".pfx", ".jks", ".keystore", ".der"]);
+
+const SHIPPED_RESOURCE_PREFIXES = [
+  "product/app/public/",
+  "product/app/src-tauri/templates/",
+  "product/app/src-tauri/extensions/",
+  "product/local_brain_gateway/bundled_skills/",
+  "product/local_brain_gateway/legacy_resources/",
+  "product/server/knowledge/",
+  "product/server/prompts/",
+  "product/scripts/prompt_v3_oracle/",
+  "product/tools/doc_agent/prompts/",
+  "product/tools/doc_agent/templates/",
+  "product/openlumind_browser/extension/",
+  "product/openlumind_browser/extension-next/",
+];
+
+const PATH_CONFIG_KEYS = new Set([
+  "frontenddist", "beforebuildcommand", "beforedevcommand", "externalbin", "resources",
+  "icon", "icons", "include", "includes", "exclude", "excludes", "paths", "path", "root",
+  "outdir", "publicdir", "input", "inputs", "alias", "aliases", "files", "file", "baseurl",
+  "main", "module", "browser", "types", "typings", "bin", "workspaces", "exports", "scripts",
+  "entry", "entries", "source", "sources", "dest", "destination", "copy", "from", "to",
+  "config", "configfile", "assets", "asset", "static", "dist", "build", "bundle", "webroot",
+  "devurl", "url", "target", "targets", "preset", "public", "staticdir", "assetsdir",
+]);
+
+const DIRECTORY_CONFIG_KEYS = new Set([
+  "frontenddist", "publicdir", "outdir", "assetsdir", "staticdir", "root", "dist",
+  "build", "source", "sources", "assets", "input", "public", "static", "target",
+  "paths", "alias", "aliases", "workspaces", "resources", "externalbin",
+]);
+
+const COMMAND_CONFIG_KEYS = new Set([
+  "scripts", "beforebuildcommand", "beforedevcommand", "command", "cmd", "exec",
+]);
+
+const JS_IMPORT_PATTERNS = [
+  { re: /\b(?:import|export)\b[\s\S]{0,2000}?\bfrom\s*(["'`])([^"'`\n]+)\1/g, kind: "import", group: 2 },
+  { re: /\bimport\s*(["'`])([^"'`\n]+)\1/g, kind: "import", group: 2 },
+  { re: /\bimport\s*\(\s*(["'`])([^"'`\n]+)\1/g, kind: "dynamic-import", group: 2 },
+  { re: /\brequire(?:\.resolve)?\s*\(\s*(["'`])([^"'`\n]+)\1/g, kind: "require", group: 2 },
+  { re: /\bnew\s+URL\s*\(\s*(["'`])([^"'`\n]+)\1/g, kind: "asset-url", group: 2 },
+  { re: /\bimport\.meta\.(?:glob|globEager|resolve)\s*\(\s*(["'`])([^"'`\n]+)\1/g, kind: "glob", group: 2 },
+  { re: /\b(?:fetch|axios\.get)\s*\(\s*(["'`])([^"'`\n]+)\1/g, kind: "asset-url", group: 2 },
+];
+
+const JS_TEMPLATE_IMPORT_RE = /\bimport\s*\(\s*`([^`]*)`/g;
+const JS_GLOB_ARRAY_RE = /\bimport\.meta\.(?:glob|globEager)\s*\(\s*\[([\s\S]*?)\]\s*[,)]/g;
+const QUOTED_STRING_RE = /(["'`])([^"'`\n]+)\1/g;
+const CSS_URL_RE = /\burl\(\s*(["']?)([^"')]+)\1\s*\)/gi;
+const CSS_IMPORT_RE = /@import\s+(?:url\(\s*)?(["']?)([^"')\s;]+)\1/gi;
+const HTML_ATTR_RE = /\b(?:src|href|poster|data-src|srcset|action)\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/gi;
+const BARE_PATH_TOKEN_RE = /(?:^|[\s=(,:])((?:\.{1,2}\/|~\/|\/)?(?:[A-Za-z0-9_.@${}-]+\/)+[A-Za-z0-9_.@${}*-]*|(?:\.{1,2}\/|\/)?[A-Za-z0-9_.@${}-]+\.(?:json|js|mjs|cjs|ts|tsx|jsx|css|html|rs|py|sh|toml|yaml|yml|spec|conf|patch|lock|md|sql|txt))/g;
+const PATH_JOIN_RE = /\b(?:path\.(?:join|resolve)|os\.path\.join|join)\s*\(([^)\n]{1,500})\)|\bPath(?:::new)?\s*\(([^)\n]{1,500})\)/g;
+
+export class UsageError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "UsageError";
+  }
+}
+
+export class RulesError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "RulesError";
+  }
+}
+
+function toPosix(value) {
+  return String(value).split(sep).join("/").replace(/\\/g, "/");
+}
+
+function normalizeRelPath(value) {
+  let normalized = toPosix(value).trim();
+  while (normalized.startsWith("./")) normalized = normalized.slice(2);
+  normalized = normalized.replace(/\/+/g, "/");
+  if (normalized.length > 1 && normalized.endsWith("/")) normalized = normalized.slice(0, -1);
+  return normalized;
+}
+
+function normalizeRulePath(value, field) {
+  if (typeof value !== "string" || value.trim() === "") {
+    throw new RulesError(`${field} entries must be non-empty strings`);
+  }
+  const normalized = normalizeRelPath(value);
+  if (isAbsolute(normalized) || /^[A-Za-z]:\//.test(normalized)) {
+    throw new RulesError(`${field} entries must be repo-relative paths`);
+  }
+  if (normalized === ".." || normalized.startsWith("../") || normalized.includes("/../")) {
+    throw new RulesError(`${field} entries must stay inside the repository`);
+  }
+  return normalized;
+}
+
+function isStrictlyInside(parentDir, childPath) {
+  const rel = relative(parentDir, childPath);
+  return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+}
+
+function isInsideOrEqual(parentDir, childPath) {
+  const rel = relative(parentDir, childPath);
+  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+}
+
+function compareText(a, b) {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function splitLinesWithStarts(text) {
+  const starts = [0];
+  for (let index = 0; index < text.length; index += 1) {
+    if (text.charCodeAt(index) === 10) starts.push(index + 1);
+  }
+  return starts;
+}
+
+function lineNumberAt(starts, offset) {
+  let low = 0;
+  let high = starts.length - 1;
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    if (starts[mid] <= offset) low = mid + 1;
+    else high = mid - 1;
+  }
+  return Math.max(1, high + 1);
+}
+
+function columnAt(starts, offset) {
+  const line = lineNumberAt(starts, offset);
+  return offset - starts[line - 1] + 1;
+}
+
+function decodePercentOnce(text) {
+  let out = text.replace(/%([0-9a-fA-F]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+  try {
+    const decoded = decodeURIComponent(text);
+    if (decoded && decoded !== text) out = decoded;
+  } catch {
+    // Malformed percent escapes are common in minified bundles; the byte-level
+    // replacement above still recovers ASCII residues without throwing.
+  }
+  return out;
+}
+
+function decodeEscapes(text) {
+  return text
+    .replace(/\\+u\{([0-9a-fA-F]+)\}/g, (_, hex) => {
+      const cp = Number.parseInt(hex, 16);
+      return Number.isFinite(cp) && cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
+    })
+    .replace(/\\+u([0-9a-fA-F]{4})/g, (_, hex) => String.fromCharCode(Number.parseInt(hex, 16)))
+    .replace(/\\+x([0-9a-fA-F]{2})/g, (_, hex) => String.fromCharCode(Number.parseInt(hex, 16)));
+}
+
+function decodeHtmlEntities(text) {
+  const named = {
+    period: ".", lowbar: "_", hyphen: "-", dash: "-", commat: "@", colon: ":", sol: "/",
+    bsol: "\\", quest: "?", equals: "=", amp: "&", quot: '"', apos: "'",
+  };
+  return text
+    .replace(/&#x([0-9a-fA-F]+);?/g, (_, hex) => {
+      const cp = Number.parseInt(hex, 16);
+      return Number.isFinite(cp) && cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
+    })
+    .replace(/&#([0-9]+);?/g, (_, dec) => {
+      const cp = Number.parseInt(dec, 10);
+      return Number.isFinite(cp) && cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
+    })
+    .replace(/&([a-zA-Z]+);/g, (match, name) => named[name.toLowerCase()] ?? match);
+}
+
+function joinStringLiterals(text) {
+  return text.replace(/(["'`])\s*\+\s*(["'`])/g, "");
+}
+
+function stripTemplateExpressions(text) {
+  return text.replace(/\$\{[^}]*\}/g, "");
+}
+
+function buildMatchVariants(text) {
+  if (text.length > MAX_FULLTEXT_VARIANT_BYTES) return [text];
+  const hasTransformers = /%(?:[0-9a-fA-F]{2})|\\u|\\x|&#|&[a-zA-Z]+;|["'`]\s*\+\s*["'`]|\$\{/.test(text);
+  if (!hasTransformers) return [text];
+  const variants = new Set([text]);
+  let current = text;
+  for (let round = 0; round < 2; round += 1) {
+    const next = decodeHtmlEntities(decodeEscapes(decodePercentOnce(current)));
+    variants.add(next);
+    current = next;
+  }
+  const joined = joinStringLiterals(stripTemplateExpressions(text));
+  variants.add(joined);
+  let decoded = joined;
+  for (let round = 0; round < 2; round += 1) {
+    decoded = decodeHtmlEntities(decodeEscapes(decodePercentOnce(decoded)));
+    variants.add(decoded);
+  }
+  return [...variants];
+}
+
+function buildPathVariants(text) {
+  const variants = new Set(buildMatchVariants(text));
+  for (const value of [...variants]) {
+    variants.add(value.replace(/\\/g, "/"));
+  }
+  // "a" / "b" and path.join("a", "b") forms are common in native and Python
+  // code; checking the joined variant catches legacy paths split over lines.
+  const slashJoined = text.replace(/(["'`])\s*\/\s*(["'`])/g, "");
+  variants.add(slashJoined.replace(/\\/g, "/"));
+  const pythonSlashJoined = text.replace(/(["'`])\s*\)?\s*\/\s*\(?\s*(["'`])/g, "/");
+  variants.add(pythonSlashJoined.replace(/\\/g, "/"));
+  for (const variant of [...variants]) {
+    variants.add(joinStringLiterals(stripTemplateExpressions(variant)));
+    variants.add(variant.replace(/\/+/g, "/"));
+  }
+  return [...variants];
+}
+
+function normalizeToken(value) {
+  return String(value)
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "");
+}
+
+function escapeRegex(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function compilePattern(pattern, index) {
+  const values = pattern.values
+    .map((value) => String(value).normalize("NFKC").trim())
+    .filter((value) => value.length > 0);
+  if (values.length === 0) {
+    throw new RulesError(`pattern[${index}] values must contain at least one non-empty string`);
+  }
+  if (pattern.match === "token") {
+    const tokens = [];
+    const seen = new Set();
+    for (const value of values) {
+      const normalized = normalizeToken(value);
+      if (!normalized || seen.has(normalized)) continue;
+      seen.add(normalized);
+      tokens.push(normalized);
+    }
+    if (tokens.length === 0) {
+      throw new RulesError(`pattern[${index}] token values contain no alphanumeric characters`);
+    }
+    return {
+      id: pattern.id,
+      category: pattern.category,
+      match: "token",
+      tokens,
+      maxTokenLength: Math.max(...tokens.map((token) => token.length)),
+      regex: null,
+    };
+  }
+
+  const unique = [...new Set(values.map((value) => value.toLowerCase()))].sort((a, b) => b.length - a.length);
+  const alternation = unique.map((value) => escapeRegex(value)).join("|");
+  let regex;
+  if (pattern.match === "domain") {
+    regex = new RegExp(`(?<![a-z0-9-])(?:${alternation})(?![a-z0-9-])`, "giu");
+  } else if (pattern.match === "email") {
+    regex = new RegExp(`(?<![a-z0-9._%+-])(?:${alternation})(?![a-z0-9-])`, "giu");
+  } else {
+    regex = new RegExp(`(?<![a-z0-9_-])(?:${alternation})(?![a-z0-9_-])`, "giu");
+  }
+  return { id: pattern.id, category: pattern.category, match: pattern.match, tokens: [], maxTokenLength: 0, regex };
+}
+
+export function validateRules(rules) {
+  if (!rules || typeof rules !== "object" || Array.isArray(rules)) {
+    throw new RulesError("rules root must be a JSON object");
+  }
+  if (rules.version !== 1) {
+    throw new RulesError("rules.version must be 1");
+  }
+  if (!Array.isArray(rules.patterns)) {
+    throw new RulesError("rules.patterns must be an array");
+  }
+  const seenIds = new Set();
+  const patterns = rules.patterns.map((pattern, index) => {
+    if (!pattern || typeof pattern !== "object" || Array.isArray(pattern)) {
+      throw new RulesError(`pattern[${index}] must be an object`);
+    }
+    if (typeof pattern.id !== "string" || pattern.id.trim() === "") {
+      throw new RulesError(`pattern[${index}].id must be a non-empty string`);
+    }
+    if (seenIds.has(pattern.id)) {
+      throw new RulesError(`pattern[${index}].id must be unique`);
+    }
+    seenIds.add(pattern.id);
+    if (typeof pattern.category !== "string" || pattern.category.trim() === "") {
+      throw new RulesError(`pattern[${index}].category must be a non-empty string`);
+    }
+    if (!VALID_MATCH_MODES.has(pattern.match)) {
+      throw new RulesError(`pattern[${index}].match must be token, domain, email or path`);
+    }
+    if (!Array.isArray(pattern.values) || pattern.values.length === 0) {
+      throw new RulesError(`pattern[${index}].values must be a non-empty array`);
+    }
+    for (const value of pattern.values) {
+      if (typeof value !== "string" || value.trim() === "") {
+        throw new RulesError(`pattern[${index}].values must contain non-empty strings`);
+      }
+    }
+    return {
+      id: pattern.id,
+      category: pattern.category,
+      match: pattern.match,
+      values: [...pattern.values],
+    };
+  });
+
+  const readStringArray = (field, required = false) => {
+    const value = rules[field];
+    if (value === undefined) {
+      if (required) throw new RulesError(`rules.${field} must be an array`);
+      return [];
+    }
+    if (!Array.isArray(value)) throw new RulesError(`rules.${field} must be an array`);
+    for (const entry of value) {
+      if (typeof entry !== "string" || entry.trim() === "") {
+        throw new RulesError(`rules.${field} must contain non-empty strings`);
+      }
+    }
+    return [...value];
+  };
+
+  const legacyDirectories = readStringArray("legacyDirectories").map((entry) =>
+    normalizeRulePath(entry, "rules.legacyDirectories"),
+  );
+  const legacyDirectoryFragments = readStringArray("legacyDirectoryFragments").map((entry) =>
+    normalizeRulePath(entry, "rules.legacyDirectoryFragments"),
+  );
+
+  let requiredCoverage = [];
+  if (rules.requiredCoverage !== undefined) {
+    if (!Array.isArray(rules.requiredCoverage)) {
+      throw new RulesError("rules.requiredCoverage must be an array");
+    }
+    requiredCoverage = rules.requiredCoverage.map((entry, index) => {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+        throw new RulesError(`rules.requiredCoverage[${index}] must be an object`);
+      }
+      const normalizedPath = normalizeRulePath(entry.path, `rules.requiredCoverage[${index}].path`);
+      if (entry.kind !== undefined && (typeof entry.kind !== "string" || entry.kind.trim() === "")) {
+        throw new RulesError(`rules.requiredCoverage[${index}].kind must be a non-empty string`);
+      }
+      return { path: normalizedPath, kind: entry.kind ?? "build-output" };
+    });
+  }
+
+  return {
+    version: 1,
+    patterns,
+    legacyDirectories: [...new Set(legacyDirectories)],
+    legacyDirectoryFragments: [...new Set(legacyDirectoryFragments)],
+    requiredCoverage,
+  };
+}
+
+export function loadRulesFile(rulesPath) {
+  let text;
+  try {
+    text = readFileSync(rulesPath, "utf8");
+  } catch {
+    throw new RulesError("unable to read external rules file");
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new RulesError("external rules file is not valid JSON");
+  }
+  return validateRules(parsed);
+}
+
+function boundaryFragmentMatch(haystackLower, fragmentLower) {
+  if (!fragmentLower) return false;
+  // Short fragments stay restricted to full path-segment boundaries so names
+  // such as "src" do not match "src-next". Longer fragments are specific
+  // identifiers and may be embedded with separator boundaries to cover
+  // compound directory and file names.
+  const allowSeparators = fragmentLower.length >= 6;
+  let index = haystackLower.indexOf(fragmentLower);
+  while (index >= 0) {
+    const before = index === 0 ? "" : haystackLower[index - 1];
+    const after = haystackLower[index + fragmentLower.length] ?? "";
+    const boundaryRe = allowSeparators ? /[a-z0-9]/ : /[a-z0-9_-]/;
+    const beforeOk = before === "" || !boundaryRe.test(before);
+    const afterOk = after === "" || !boundaryRe.test(after);
+    if (beforeOk && afterOk) return true;
+    index = haystackLower.indexOf(fragmentLower, index + 1);
+  }
+  return false;
+}
+
+function splitCamelParts(segment) {
+  const marked = segment
+    .replace(/([a-z0-9])([A-Z])/g, "$1\u0000$2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1\u0000$2")
+    .replace(/([A-Za-z])([0-9])/g, "$1\u0000$2")
+    .replace(/([0-9])([A-Za-z])/g, "$1\u0000$2");
+  return marked.split("\u0000").filter(Boolean).map((part) => part.toLowerCase());
+}
+
+export function compileRules(rulesInput) {
+  const rules = validateRules(rulesInput);
+  const patterns = rules.patterns.map((pattern, index) => compilePattern(pattern, index));
+  const tokenMap = new Map();
+  let maxTokenLength = 0;
+  for (const pattern of patterns) {
+    if (pattern.match !== "token") continue;
+    maxTokenLength = Math.max(maxTokenLength, pattern.maxTokenLength);
+    for (const token of pattern.tokens) {
+      const hits = tokenMap.get(token) ?? [];
+      hits.push({ ruleId: pattern.id, category: pattern.category });
+      tokenMap.set(token, hits);
+    }
+  }
+  const legacyDirectories = rules.legacyDirectories.map((entry) => ({ raw: entry, lower: entry.toLowerCase() }));
+  const legacyFragments = rules.legacyDirectoryFragments.map((entry) => ({ raw: entry, lower: entry.toLowerCase() }));
+  const rulesPathPatterns = patterns.filter((pattern) => pattern.match === "path");
+  const multiPartTokens = new Set();
+  for (const raw of rules.patterns) {
+    if (raw.match !== "token") continue;
+    for (const value of raw.values) {
+      const normalized = normalizeToken(value);
+      const segments = String(value)
+        .normalize("NFKC")
+        .split(/[^A-Za-z0-9]+/)
+        .filter(Boolean);
+      if (segments.length >= 2 && normalized) multiPartTokens.add(normalized);
+    }
+  }
+  return {
+    version: rules.version,
+    patterns,
+    tokenMap,
+    maxTokenLength,
+    multiPartTokens,
+    regexPatterns: patterns.filter((pattern) => pattern.match !== "token"),
+    pathPatterns: rulesPathPatterns,
+    legacyDirectories,
+    legacyFragments,
+    legacyFragmentRegexes: legacyFragments.map((entry) => compileLegacyFragmentRegex(entry.lower)),
+    legacyDirectoryRegexes: legacyDirectories.map((entry) => compileLegacyFragmentRegex(entry.lower)),
+    requiredCoverage: rules.requiredCoverage,
+  };
+}
+
+function compileLegacyFragmentRegex(fragmentLower) {
+  // Fragments may contain slashes; short fragments match on segment boundaries
+  // while keeping `src` from matching `src-next`. Longer specific fragments
+  // also match across separator characters in compound names.
+  const escaped = escapeRegex(fragmentLower);
+  if (fragmentLower.length >= 6) {
+    return new RegExp(`(?<![a-z0-9])${escaped}(?![a-z0-9])`, "gi");
+  }
+  return new RegExp(`(?<![a-z0-9_-])${escaped}(?![a-z0-9_-])`, "gi");
+}
+
+function pathContainsSegmentSequence(normalizedPath, sequenceLower) {
+  if (!normalizedPath || !sequenceLower) return false;
+  let index = normalizedPath.indexOf(sequenceLower);
+  while (index >= 0) {
+    const before = index === 0 ? "" : normalizedPath[index - 1];
+    const after = normalizedPath[index + sequenceLower.length] ?? "";
+    if ((before === "" || before === "/") && (after === "" || after === "/")) return true;
+    index = normalizedPath.indexOf(sequenceLower, index + 1);
+  }
+  return false;
+}
+
+export function isUnderLegacyDirectory(relPath, compiled) {
+  const normalized = normalizeRelPath(relPath).toLowerCase();
+  if (!normalized || normalized === ".") return false;
+  for (const entry of compiled.legacyDirectories) {
+    if (normalized === entry.lower || normalized.startsWith(`${entry.lower}/`)) return true;
+  }
+  return false;
+}
+
+export function isLegacyPath(relPath, compiled) {
+  const normalized = normalizeRelPath(relPath).toLowerCase();
+  if (!normalized || normalized === ".") return false;
+  for (const entry of compiled.legacyDirectories) {
+    if (pathContainsSegmentSequence(normalized, entry.lower)) return true;
+  }
+  for (const entry of compiled.legacyFragments) {
+    if (boundaryFragmentMatch(normalized, entry.lower)) return true;
+  }
+  return false;
+}
+
+function findTokenHits(text, compiled) {
+  if (compiled.tokenMap.size === 0 || !text) return [];
+  const normalizedText = text.normalize("NFKC");
+  const hits = [];
+  const wordRe = /[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*/g;
+  let wordMatch;
+  while ((wordMatch = wordRe.exec(normalizedText)) !== null) {
+    const unit = wordMatch[0];
+    if (!unit) continue;
+    const segments = unit.split(/[._-]+/).filter(Boolean);
+    const parts = [];
+    for (const segment of segments) parts.push(...splitCamelParts(segment));
+    if (parts.length === 0) continue;
+    const unitHits = new Map();
+    for (const part of parts) {
+      const exact = compiled.tokenMap.get(part);
+      if (exact) {
+        for (const hit of exact) unitHits.set(`${hit.category}\u0000${hit.ruleId}`, hit);
+      }
+    }
+    const maxParts = Math.min(parts.length, 48);
+    for (let start = 0; start < maxParts; start += 1) {
+      let combined = "";
+      for (let end = start; end < maxParts; end += 1) {
+        combined += parts[end];
+        if (combined.length > compiled.maxTokenLength) break;
+        const found = compiled.tokenMap.get(combined);
+        if (found) {
+          for (const hit of found) unitHits.set(`${hit.category}\u0000${hit.ruleId}`, hit);
+        }
+      }
+    }
+    if (unitHits.size > 0) {
+      hits.push({
+        start: wordMatch.index,
+        end: wordMatch.index + unit.length,
+        hits: [...unitHits.values()],
+      });
+    }
+  }
+  // Space-separated spellings only bridge short windows of whole words, with
+  // a minimum joined length unless the rules explicitly declare a separated
+  // variant. This keeps short tokens from matching ordinary sentences while
+  // still covering space variants.
+  const words = [];
+  const wordOnlyRe = /[A-Za-z0-9]+/g;
+  let wordOnly;
+  while ((wordOnly = wordOnlyRe.exec(normalizedText)) !== null) {
+    words.push({ start: wordOnly.index, end: wordOnly.index + wordOnly[0].length, text: wordOnly[0].toLowerCase() });
+  }
+  for (let startIndex = 0; startIndex < words.length; startIndex += 1) {
+    let combined = words[startIndex].text;
+    for (let endIndex = startIndex + 1; endIndex < words.length && endIndex <= startIndex + 3; endIndex += 1) {
+      const gap = normalizedText.slice(words[endIndex - 1].end, words[endIndex].start);
+      if (!/^ +$/.test(gap)) break;
+      combined += words[endIndex].text;
+      if (combined.length > compiled.maxTokenLength) break;
+      if (combined.length < 6 && !compiled.multiPartTokens.has(combined)) continue;
+      const found = compiled.tokenMap.get(combined);
+      if (!found) continue;
+      const start = words[startIndex].start;
+      const end = words[endIndex].end;
+      const existing = hits.find((hit) => hit.start === start && hit.end === end);
+      if (existing) {
+        const seen = new Set(existing.hits.map((hit) => `${hit.category}\u0000${hit.ruleId}`));
+        for (const hit of found) {
+          const key = `${hit.category}\u0000${hit.ruleId}`;
+          if (!seen.has(key)) {
+            seen.add(key);
+            existing.hits.push(hit);
+          }
+        }
+      } else {
+        hits.push({ start, end, hits: [...found] });
+      }
+    }
+  }
+  return hits;
+}
+
+function findRegexHits(text, compiled) {
+  const hits = [];
+  for (const pattern of compiled.regexPatterns) {
+    pattern.regex.lastIndex = 0;
+    let match;
+    while ((match = pattern.regex.exec(text)) !== null) {
+      if (!match[0]) {
+        pattern.regex.lastIndex += 1;
+        continue;
+      }
+      hits.push({
+        start: match.index,
+        end: match.index + match[0].length,
+        hits: [{ category: pattern.category, ruleId: pattern.id }],
+      });
+    }
+  }
+  return hits;
+}
+
+function summarizeHits(spanHits) {
+  const byKey = new Map();
+  const spans = [];
+  for (const span of spanHits) {
+    spans.push({ start: span.start, end: span.end });
+    for (const hit of span.hits) {
+      const key = `${hit.category}\u0000${hit.ruleId}`;
+      const existing = byKey.get(key);
+      if (existing) existing.occurrences += 1;
+      else byKey.set(key, { category: hit.category, ruleId: hit.ruleId, occurrences: 1 });
+    }
+  }
+  return {
+    hits: [...byKey.values()],
+    spans,
+    occurrences: byKey.size === 0 ? 0 : [...byKey.values()].reduce((sum, item) => sum + item.occurrences, 0),
+  };
+}
+
+function findRawMatches(text, compiled, includeVariants = true) {
+  if (!text) return { hits: [], spans: [], occurrences: 0 };
+  // Variant decoding multiplies memory; long minified lines are scanned in
+  // bounded chunks by the caller instead of building whole-line variants.
+  const variants = includeVariants && text.length <= MAX_FULLTEXT_VARIANT_BYTES ? buildMatchVariants(text) : [text];
+  const allSpans = [];
+  const byKey = new Map();
+  for (const variant of variants) {
+    const variantCounts = new Map();
+    const tokenHits = findTokenHits(variant, compiled);
+    const regexHits = findRegexHits(variant, compiled);
+    for (const span of [...tokenHits, ...regexHits]) {
+      allSpans.push(span);
+      for (const hit of span.hits) {
+        const key = `${hit.category}\u0000${hit.ruleId}`;
+        variantCounts.set(key, (variantCounts.get(key) ?? 0) + 1);
+        let existing = byKey.get(key);
+        if (!existing) {
+          existing = { category: hit.category, ruleId: hit.ruleId, occurrences: 0 };
+          byKey.set(key, existing);
+        }
+      }
+    }
+    for (const [key, count] of variantCounts) {
+      const existing = byKey.get(key);
+      existing.occurrences = Math.max(existing.occurrences, count);
+    }
+  }
+  return {
+    hits: [...byKey.values()],
+    spans: allSpans,
+    occurrences: byKey.size === 0 ? 0 : [...byKey.values()].reduce((sum, item) => sum + item.occurrences, 0),
+  };
+}
+
+function redactMatchedSpans(text, spans) {
+  if (spans.length === 0) return text;
+  const merged = spans
+    .filter((span) => Number.isInteger(span.start) && span.end > span.start)
+    .sort((a, b) => a.start - b.start || b.end - a.end);
+  if (merged.length === 0) return text;
+  let out = "";
+  let cursor = 0;
+  let lastWasRedacted = false;
+  for (const span of merged) {
+    const start = Math.max(cursor, Math.min(text.length, span.start));
+    const end = Math.max(start, Math.min(text.length, span.end));
+    if (start > cursor) {
+      out += text.slice(cursor, start);
+      lastWasRedacted = false;
+    }
+    if (lastWasRedacted) {
+      cursor = Math.max(cursor, end);
+      continue;
+    }
+    out += "<redacted>";
+    lastWasRedacted = true;
+    cursor = Math.max(cursor, end);
+  }
+  if (cursor < text.length) out += text.slice(cursor);
+  return out;
+}
+
+export function createMatcher(rulesInput) {
+  const compiled = compileRules(rulesInput);
+  return {
+    compiled,
+    matches(text) {
+      return findRawMatches(String(text ?? ""), compiled, true).hits;
+    },
+    hasMatch(text) {
+      return findRawMatches(String(text ?? ""), compiled, true).hits.length > 0;
+    },
+    redact(text) {
+      const value = String(text ?? "");
+      const any = findRawMatches(value, compiled, true);
+      if (any.hits.length === 0) return value;
+      const raw = findRawMatches(value, compiled, false);
+      if (raw.spans.length === 0) return "<redacted>";
+      if (value.normalize("NFKC") !== value) return "<redacted>";
+      return redactMatchedSpans(value, raw.spans);
+    },
+    redactPath(relPath) {
+      const normalized = normalizeRelPath(relPath);
+      if (!normalized) return normalized;
+      const lower = normalized.toLowerCase();
+      const segments = normalized.split("/");
+      const ranges = [];
+      let offset = 0;
+      for (const segment of segments) {
+        ranges.push({ start: offset, end: offset + segment.length });
+        offset += segment.length + 1;
+      }
+      const marked = new Array(segments.length).fill(false);
+      const markSpan = (start, end) => {
+        if (!Number.isInteger(start) || !Number.isInteger(end) || end <= start) return;
+        for (let index = 0; index < ranges.length; index += 1) {
+          const range = ranges[index];
+          if (range.end > range.start && range.start < end && range.end > start) marked[index] = true;
+        }
+      };
+      for (const regex of compiled.legacyDirectoryRegexes) {
+        regex.lastIndex = 0;
+        let match;
+        while ((match = regex.exec(lower)) !== null) {
+          if (!match[0]) {
+            regex.lastIndex += 1;
+            continue;
+          }
+          markSpan(match.index, match.index + match[0].length);
+        }
+      }
+      for (const regex of compiled.legacyFragmentRegexes) {
+        regex.lastIndex = 0;
+        let match;
+        while ((match = regex.exec(lower)) !== null) {
+          if (!match[0]) {
+            regex.lastIndex += 1;
+            continue;
+          }
+          markSpan(match.index, match.index + match[0].length);
+        }
+      }
+      const raw = findRawMatches(normalized, compiled, false);
+      for (const span of raw.spans) markSpan(span.start, span.end);
+      const decodedSegments = segments.map((segment) => {
+        let decoded = decodeHtmlEntities(decodeEscapes(decodePercentOnce(segment)));
+        for (let round = 0; round < 2 && /%[0-9a-fA-F]{2}/.test(decoded); round += 1) {
+          decoded = decodePercentOnce(decoded);
+        }
+        return decoded;
+      });
+      const decodedLowerJoined = decodedSegments.join("/").toLowerCase();
+      if (decodedLowerJoined !== lower) {
+        const decodedRanges = [];
+        let decodedOffset = 0;
+        for (const segment of decodedSegments) {
+          decodedRanges.push({ start: decodedOffset, end: decodedOffset + segment.length });
+          decodedOffset += segment.length + 1;
+        }
+        const markDecodedSpan = (start, end) => {
+          if (!Number.isInteger(start) || !Number.isInteger(end) || end <= start) return;
+          for (let index = 0; index < decodedRanges.length; index += 1) {
+            const range = decodedRanges[index];
+            if (range.end > range.start && range.start < end && range.end > start) marked[index] = true;
+          }
+        };
+        for (const regex of compiled.legacyDirectoryRegexes) {
+          regex.lastIndex = 0;
+          let match;
+          while ((match = regex.exec(decodedLowerJoined)) !== null) {
+            if (!match[0]) {
+              regex.lastIndex += 1;
+              continue;
+            }
+            markDecodedSpan(match.index, match.index + match[0].length);
+          }
+        }
+        for (const regex of compiled.legacyFragmentRegexes) {
+          regex.lastIndex = 0;
+          let match;
+          while ((match = regex.exec(decodedLowerJoined)) !== null) {
+            if (!match[0]) {
+              regex.lastIndex += 1;
+              continue;
+            }
+            markDecodedSpan(match.index, match.index + match[0].length);
+          }
+        }
+        const decodedRaw = findRawMatches(decodedLowerJoined, compiled, false);
+        for (const span of decodedRaw.spans) markDecodedSpan(span.start, span.end);
+      }
+      const anyVariantHit = findRawMatches(normalized, compiled, true).hits.length > 0;
+      if (anyVariantHit && !marked.some(Boolean)) {
+        for (let index = 0; index < segments.length; index += 1) {
+          const segment = segments[index];
+          if (!segment) continue;
+          const decoded = decodeHtmlEntities(decodeEscapes(decodePercentOnce(segment)));
+          if (findRawMatches(decoded, compiled, true).hits.length > 0) marked[index] = true;
+        }
+        if (!marked.some(Boolean)) return "<redacted>";
+      }
+      const output = [];
+      for (let index = 0; index < segments.length; index += 1) {
+        const segment = segments[index];
+        let redact = marked[index];
+        if (!redact && segment) {
+          const decoded = decodeHtmlEntities(decodeEscapes(decodePercentOnce(segment)));
+          redact = findRawMatches(decoded, compiled, true).hits.length > 0
+            || findRawMatches(segment, compiled, true).hits.length > 0;
+        }
+        if (redact) {
+          if (output.length === 0 || output[output.length - 1] !== "<redacted>") output.push("<redacted>");
+        } else {
+          output.push(segment);
+        }
+      }
+      return output.join("/");
+    },
+    legacyPath(relPath) {
+      return isLegacyPath(relPath, compiled);
+    },
+    legacyFragmentMatches(text) {
+      const normalized = toPosix(text).toLowerCase();
+      const matched = [];
+      for (let index = 0; index < compiled.legacyDirectories.length; index += 1) {
+        const regex = compiled.legacyDirectoryRegexes[index];
+        regex.lastIndex = 0;
+        if (regex.test(normalized)) matched.push(compiled.legacyDirectories[index].raw);
+      }
+      for (let index = 0; index < compiled.legacyFragments.length; index += 1) {
+        const regex = compiled.legacyFragmentRegexes[index];
+        regex.lastIndex = 0;
+        if (regex.test(normalized)) matched.push(compiled.legacyFragments[index].raw);
+      }
+      return matched;
+    },
+  };
+}
+
+const TEST_PATH_RE = /(?:^|\/)(?:test|tests|testdata|__tests__|__fixtures__)\/|(?:^|\/)\.playwright-cli\/|(?:^|\/)test_[^/]+\.(?:py|mjs|js|ts)$|\.(?:test|spec)\.[A-Za-z0-9]+$/i;
+const ATTRIBUTION_BASENAME_RE = /^(?:licen[cs]e|copying|notice|authors?|contributors?|patents?|third[-_ ]?party)(?:[-_.].*)?$/i;
+const BUILD_ARTIFACT_PREFIXES = [
+  "product/app/dist-next/",
+  "product/app/src-tauri/target/",
+  "product/app/src-tauri/binaries/",
+  "product/app/target/",
+  "product/openlumind_browser/extension-next/",
+  "product/app/automation-framework/target/",
+  "product/scripts/prompt_v3_oracle/target/",
+];
+
+function isShippedResource(rel) {
+  return SHIPPED_RESOURCE_PREFIXES.some((prefix) => rel === prefix.slice(0, -1) || rel.startsWith(prefix));
+}
+
+function isThirdPartyAttribution(rel) {
+  const name = basename(rel);
+  const isLicenseLike = ATTRIBUTION_BASENAME_RE.test(name) || /(?:^|\/)licen[cs]es\//i.test(rel);
+  if (!isLicenseLike) return false;
+  if (/(^|\/)node_modules\//.test(rel)) return true;
+  if (/^third[-_ ]?party(?:[-_.]|$)/i.test(name)) return true;
+  return /(?:^|\/)(?:bundled_skills|extensions|templates|vendor|third[-_]?party|licen[cs]es)\//i.test(rel);
+}
+
+function isBuildArtifact(rel) {
+  if (BUILD_ARTIFACT_PREFIXES.some((prefix) => rel === prefix.slice(0, -1) || rel.startsWith(prefix))) return true;
+  if (/(?:^|\/)(?:dist-next|extension-next)\//.test(rel)) return true;
+  if (/^product\/(?:app|server)\/[^/]+\/dist\//.test(rel)) return true;
+  if (/^product\/recon\/frontend_extract\/out[^/]*\//.test(rel)) return true;
+  return false;
+}
+
+function isHistoryDoc(rel) {
+  if (isShippedResource(rel)) return false;
+  // Only genuinely historical trees are exempt from blocking. Active design
+  // documents and product docs are still product-owned content: exempting all
+  // Markdown let stale branding survive in shipped/legal/current docs.
+  if (rel.startsWith("design/archive/")) return true;
+  if (rel.startsWith("product/recon/")) {
+    if (rel.startsWith("product/recon/mse/") || rel.startsWith("product/recon/protocol/")) return false;
+    return true;
+  }
+  if (/^session_log_.*\.(?:md|mdx|txt)$/i.test(rel)) return true;
+  if (/(?:^|\/)(?:history|historical)\/[^/]+\.(?:md|mdx|markdown|rst|adoc|txt)$/i.test(rel)) return true;
+  return false;
+}
+
+function isTestTooling(rel) {
+  if (isShippedResource(rel)) return false;
+  return TEST_PATH_RE.test(rel);
+}
+
+function inferArea(rel) {
+  if (rel.includes("/node_modules/") || rel.startsWith("node_modules/")) return "dependencies";
+  if (rel.startsWith("product/app/src-next/") || rel.startsWith("product/app/public/") || /^product\/app\/(?:vite\.next|tsconfig\.next|index\.html)/.test(rel)) return "next-frontend";
+  if (rel.startsWith("product/app/scripts/") || rel.startsWith("product/scripts/") || rel.startsWith("product/app/test/") || rel.startsWith("product/app/build/")) return "build-scripts";
+  if (rel.startsWith("product/app/src-tauri/") || rel.startsWith("product/app/automation-framework/") || rel.startsWith("product/app/gate/")) return "native";
+  if (rel.startsWith("product/local_brain_gateway/") || rel.startsWith("product/server/")) return "gateway-and-server";
+  if (rel.startsWith("product/openlumind_browser/")) return "browser-extension";
+  if (isShippedResource(rel)) return "builtin-resources";
+  if (isBuildArtifact(rel)) return "build-output";
+  if (rel.startsWith("design/") || rel.startsWith("product/app/docs/")) return "docs-history";
+  if (rel.startsWith("product/recon/")) return "recon-history";
+  if (rel.startsWith("website/") || rel.startsWith("product/ide/")) return "web-properties";
+  if (rel.startsWith("product/app/")) return "app-other";
+  return "repo-other";
+}
+
+function readJsonSafe(filePath) {
+  try {
+    return JSON.parse(readFileSync(filePath, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function parsePackageNameFromNodeModules(rel) {
+  const marker = "/node_modules/";
+  const index = rel.lastIndexOf(marker);
+  if (index < 0) return null;
+  const rest = rel.slice(index + marker.length).split("/").filter(Boolean);
+  if (rest.length === 0) return null;
+  if (rest[0].startsWith(".")) return null;
+  if (rest[0].startsWith("@")) return rest.length >= 2 ? `${rest[0]}/${rest[1]}` : null;
+  return rest[0];
+}
+
+function parsePnpmStorePackage(rel) {
+  const marker = "/node_modules/.pnpm/";
+  const index = rel.indexOf(marker);
+  if (index < 0) return null;
+  const encoded = rel.slice(index + marker.length).split("/")[0];
+  if (!encoded) return null;
+  const withoutPeer = encoded.split("_")[0];
+  const at = withoutPeer.lastIndexOf("@");
+  if (at <= 0) return null;
+  const namePart = withoutPeer.slice(0, at);
+  const versionPart = withoutPeer.slice(at + 1);
+  if (!namePart || !versionPart) return null;
+  if (namePart.startsWith("@")) return namePart.replace("+", "/");
+  return namePart;
+}
+
+function loadProjectDependencyInfo(root, projectRel) {
+  const packagePath = join(root, projectRel, "package.json");
+  const lockPath = join(root, projectRel, "package-lock.json");
+  const pkg = readJsonSafe(packagePath);
+  const lock = readJsonSafe(lockPath);
+  const prod = new Set();
+  const dev = new Set();
+  if (pkg && typeof pkg === "object") {
+    for (const field of ["dependencies", "optionalDependencies", "peerDependencies"]) {
+      if (pkg[field] && typeof pkg[field] === "object") {
+        for (const name of Object.keys(pkg[field])) prod.add(name);
+      }
+    }
+    if (pkg.devDependencies && typeof pkg.devDependencies === "object") {
+      for (const name of Object.keys(pkg.devDependencies)) dev.add(name);
+    }
+  }
+  const lockDev = new Map();
+  if (lock && typeof lock === "object" && lock.packages && typeof lock.packages === "object") {
+    for (const [entryPath, entry] of Object.entries(lock.packages)) {
+      if (!entry || typeof entry !== "object") continue;
+      const normalized = normalizeRelPath(entryPath);
+      if (!normalized.startsWith("node_modules/")) continue;
+      const rest = normalized.slice("node_modules/".length);
+      if (!rest || rest.includes("/node_modules/")) continue;
+      if (rest.startsWith(".")) continue;
+      const name = rest.startsWith("@") ? rest.split("/").slice(0, 2).join("/") : rest.split("/")[0];
+      if (!name) continue;
+      if (entry.dev === true && entry.devOptional !== true) lockDev.set(name, true);
+      else lockDev.set(name, false);
+    }
+  }
+  return { prod, dev, lockDev };
+}
+
+function classifyDependency(rel, dependencyCache) {
+  if (!/(^|\/)node_modules\//.test(rel)) return null;
+  const marker = rel.indexOf("node_modules/");
+  const projectRel = marker === 0 ? "" : rel.slice(0, marker - 1);
+  let info = dependencyCache.get(projectRel);
+  if (!info) {
+    info = loadProjectDependencyInfo(dependencyCache.root, projectRel);
+    dependencyCache.set(projectRel, info);
+  }
+  const packageName = parsePackageNameFromNodeModules(rel) ?? parsePnpmStorePackage(rel);
+  const firstMarker = rel.indexOf("node_modules/");
+  const firstRest = firstMarker >= 0 ? rel.slice(firstMarker + "node_modules/".length).split("/")[0] : "";
+  let topPackage = null;
+  if (firstRest && !firstRest.startsWith(".")) {
+    const after = rel.slice(firstMarker + "node_modules/".length).split("/");
+    topPackage = after[0].startsWith("@") ? after.slice(0, 2).join("/") : after[0];
+  } else if (firstRest === ".pnpm") {
+    topPackage = parsePnpmStorePackage(rel);
+  }
+  let kind = "production-dependency";
+  if (packageName && info.prod.has(packageName)) kind = "production-dependency";
+  else if (packageName && info.lockDev.get(packageName) === true) kind = "dev-dependency";
+  else if (packageName && info.dev.has(packageName) && info.lockDev.get(packageName) !== false) kind = "dev-dependency";
+  else if (topPackage && info.lockDev.get(topPackage) === true && !(packageName && info.prod.has(packageName))) kind = "dev-dependency";
+  else if (topPackage && info.dev.has(topPackage) && !(packageName && info.prod.has(packageName)) && packageName !== topPackage) kind = "dev-dependency";
+  return {
+    classification: kind,
+    area: "dependencies",
+    blocking: kind === "production-dependency",
+  };
+}
+
+export function classifyPath(relPath, rulesOrContext = {}) {
+  const rel = normalizeRelPath(relPath);
+  let context = rulesOrContext;
+  let compiled;
+  if (context && context.compiled) compiled = context.compiled;
+  else if (context && context.tokenMap instanceof Map && Array.isArray(context.patterns)) compiled = context;
+  else compiled = compileRules(rulesOrContext);
+  // classifyDependency caches per-project package metadata with Map#get/set;
+  // a plain object here crashed every node_modules classification.
+  let dependencyCache = context && context.dependencyCache instanceof Map ? context.dependencyCache : null;
+  if (!dependencyCache) {
+    dependencyCache = new Map();
+    dependencyCache.root = context?.root ?? DEFAULT_REPO_ROOT;
+  } else if (!dependencyCache.root) {
+    dependencyCache.root = context?.root ?? DEFAULT_REPO_ROOT;
+  }
+  context = { ...context, compiled, dependencyCache };
+  const area = inferArea(rel);
+  if (isThirdPartyAttribution(rel)) {
+    return { classification: "third-party-attribution", area, blocking: false };
+  }
+  if (/(^|\/)node_modules\//.test(rel)) {
+    const dependency = classifyDependency(rel, context.dependencyCache);
+    if (dependency) return dependency;
+  }
+  if (isHistoryDoc(rel)) {
+    return { classification: "history-docs", area, blocking: false };
+  }
+  if (isBuildArtifact(rel)) {
+    return { classification: "build-artifact", area: "build-output", blocking: true };
+  }
+  if (isShippedResource(rel)) {
+    return { classification: "active", area: "builtin-resources", blocking: true };
+  }
+  if (isUnderLegacyDirectory(rel, context.compiled)) {
+    return { classification: "frozen-legacy", area, blocking: false };
+  }
+  if (isTestTooling(rel)) {
+    return { classification: "test-tooling", area, blocking: false };
+  }
+  return { classification: "active", area, blocking: true };
+}
+
+function resolvePathCandidates(value, fileRel, context, options = {}) {
+  const allowBare = Boolean(options.allowBareDirectory);
+  let decoded = decodeHtmlEntities(decodeEscapes(decodePercentOnce(String(value)))).trim();
+  for (let round = 0; round < 2 && /%[0-9a-fA-F]{2}/.test(decoded); round += 1) {
+    decoded = decodePercentOnce(decoded);
+  }
+  if (!decoded) return { matched: false };
+  if (/^(?:[a-z][a-z0-9+.-]*:)?\/\//i.test(decoded) && !decoded.startsWith("file://")) return { matched: false };
+  if (/^(?:data|blob|about|mailto|tel|javascript|chrome|tauri|asset|node):/i.test(decoded)) return { matched: false };
+  let pathValue = decoded;
+  if (pathValue.startsWith("file://")) {
+    try {
+      pathValue = decodeURIComponent(new URL(pathValue).pathname);
+    } catch {
+      pathValue = pathValue.slice("file://".length);
+    }
+  }
+  pathValue = pathValue.replace(/\\/g, "/");
+  const explicitlyRelative = pathValue.startsWith("./") || pathValue.startsWith("../");
+  const wildcardIndex = pathValue.search(/[*?[]|\$\{/);
+  if (wildcardIndex >= 0) {
+    const prefix = pathValue.slice(0, wildcardIndex);
+    if (!prefix.includes("/")) return { matched: false };
+    pathValue = prefix.slice(0, prefix.lastIndexOf("/") + 1);
+  }
+  pathValue = pathValue.replace(/[?#].*$/, "");
+  pathValue = posix.normalize(pathValue);
+  if (!pathValue || pathValue === ".") return { matched: false };
+
+  let aliasRelative = false;
+  if (pathValue.startsWith("~/")) return { matched: false };
+  if (pathValue.startsWith("@/")) {
+    aliasRelative = true;
+    pathValue = pathValue.slice(2).replace(/^\/+/, "");
+    if (!pathValue || pathValue === ".") return { matched: false };
+  }
+
+  const rootPosix = toPosix(context.root);
+  const checkAbsolute = (absolutePath) => {
+    const normalizedAbs = posix.normalize(absolutePath.replace(/\\/g, "/"));
+    if (normalizedAbs === rootPosix || normalizedAbs.startsWith(`${rootPosix}/`)) {
+      const inner = normalizedAbs.slice(rootPosix.length + 1);
+      if (inner && isLegacyPath(inner, context.compiled)) return true;
+    }
+    const lower = normalizedAbs.toLowerCase();
+    for (const entry of context.compiled.legacyDirectories) {
+      if (boundaryFragmentMatch(lower, entry.lower)) return true;
+    }
+    for (const entry of context.compiled.legacyFragments) {
+      if (boundaryFragmentMatch(lower, entry.lower)) return true;
+    }
+    return false;
+  };
+
+  if (pathValue.startsWith("/") || /^[a-z]:\//i.test(pathValue)) {
+    return { matched: checkAbsolute(pathValue) };
+  }
+  if (!allowBare && !explicitlyRelative && !pathValue.includes("/") && !pathValue.startsWith(".") && !/\.[a-z0-9]{1,8}$/i.test(pathValue)) {
+    return { matched: false };
+  }
+
+  const bases = [];
+  if (fileRel) bases.push(posix.dirname(fileRel) === "." ? "" : posix.dirname(fileRel));
+  if (aliasRelative) bases.push("product/app", "");
+  else bases.push("product/app", "", "product", "product/scripts", "product/app/src-tauri");
+  const uniqueBases = [...new Set(bases)];
+  for (const base of uniqueBases) {
+    const candidate = posix.normalize(base ? posix.join(base, pathValue) : pathValue);
+    if (!candidate || candidate === ".." || candidate.startsWith("../") || candidate.startsWith("/")) continue;
+    if (isLegacyPath(candidate, context.compiled)) return { matched: true };
+  }
+  return { matched: false };
+}
+
+function stripCodeComments(text, options = {}) {
+  const lineComments = options.lineComments ?? true;
+  const hashComments = options.hashComments ?? false;
+  const htmlComments = options.htmlComments ?? false;
+  const chars = text.split("");
+  const length = text.length;
+  if (htmlComments) {
+    let index = 0;
+    while ((index = text.indexOf("<!--", index)) >= 0) {
+      const end = text.indexOf("-->", index + 4);
+      const stop = end < 0 ? length : end + 3;
+      for (let i = index; i < stop; i += 1) {
+        if (chars[i] !== "\n" && chars[i] !== "\r") chars[i] = " ";
+      }
+      index = stop;
+    }
+  }
+  let state = "code";
+  let quote = "";
+  for (let i = 0; i < length; i += 1) {
+    const ch = chars[i];
+    const next = chars[i + 1];
+    if (state === "code") {
+      if (lineComments && ch === "/" && next === "/") {
+        chars[i] = " ";
+        chars[i + 1] = " ";
+        i += 2;
+        while (i < length && chars[i] !== "\n") {
+          if (chars[i] !== "\r") chars[i] = " ";
+          i += 1;
+        }
+        i -= 1;
+        continue;
+      }
+      if (ch === "/" && next === "*") {
+        chars[i] = " ";
+        chars[i + 1] = " ";
+        i += 2;
+        while (i < length && !(chars[i] === "*" && chars[i + 1] === "/")) {
+          if (chars[i] !== "\n" && chars[i] !== "\r") chars[i] = " ";
+          i += 1;
+        }
+        if (i < length) {
+          chars[i] = " ";
+          if (i + 1 < length) chars[i + 1] = " ";
+          i += 1;
+        }
+        continue;
+      }
+      if (hashComments && ch === "#" && (i === 0 || /\s/.test(chars[i - 1]))) {
+        while (i < length && chars[i] !== "\n") {
+          if (chars[i] !== "\r") chars[i] = " ";
+          i += 1;
+        }
+        i -= 1;
+        continue;
+      }
+      if (ch === '"' || ch === "'" || ch === "`") {
+        state = "string";
+        quote = ch;
+      }
+    } else {
+      if (ch === "\\") {
+        i += 1;
+        continue;
+      }
+      if (ch === quote) state = "code";
+    }
+  }
+  return chars.join("");
+}
+
+function looksLikePathValue(value) {
+  if (!value || typeof value !== "string") return false;
+  const trimmed = value.trim();
+  if (!trimmed || /^(?:https?|data|blob|mailto|tel|javascript):/i.test(trimmed)) return false;
+  return trimmed.includes("/") || trimmed.includes("\\") || trimmed.startsWith(".") || /\.[A-Za-z0-9]{1,10}$/.test(trimmed);
+}
+
+function tokenizeCommand(command) {
+  const tokens = [];
+  const tokenRe = /"([^"]*)"|'([^']*)'|([^\s]+)/g;
+  let match;
+  while ((match = tokenRe.exec(command)) !== null) {
+    let token = match[1] ?? match[2] ?? match[3] ?? "";
+    if (!token || token.startsWith("#")) continue;
+    if (token.includes("=") && (token.startsWith("-") || /^[A-Za-z_][A-Za-z0-9_]*=/.test(token))) {
+      const equals = token.indexOf("=");
+      if (equals >= 0) token = token.slice(equals + 1);
+    }
+    token = token.replace(/[;&|),]+$/g, "").replace(/^[(]+/, "");
+    if (!token || token.startsWith("-")) continue;
+    if (!looksLikePathValue(token)) continue;
+    tokens.push(token);
+  }
+  return tokens;
+}
+
+function locateValueInText(text, value, cursor) {
+  const quoted = JSON.stringify(value);
+  let index = text.indexOf(quoted, cursor.pos);
+  if (index < 0) index = text.indexOf(quoted);
+  if (index < 0) index = text.indexOf(value, cursor.pos);
+  if (index < 0) index = text.indexOf(value);
+  if (index < 0) return 0;
+  cursor.pos = index + Math.max(1, quoted === undefined ? value.length : quoted.length);
+  return index;
+}
+
+function walkJsonConfig(node, context, output, text, cursor, state = {}) {
+  const {
+    key = "",
+    inPath = false,
+    inCommand = false,
+    inDirectory = false,
+    inAlias = false,
+    parentKey = "",
+  } = state;
+  const lowerKey = key.toLowerCase();
+  if (typeof node === "string") {
+    if (inCommand) {
+      pushCommandTokens(node, text, cursor, output);
+      return;
+    }
+    if (inAlias) {
+      output.push({ value: node, index: locateValueInText(text, node, cursor), kind: "config-path", length: node.length });
+      return;
+    }
+    const directoryContext = inDirectory || DIRECTORY_CONFIG_KEYS.has(lowerKey);
+    if (inPath || directoryContext || looksLikePathValue(node)) {
+      output.push({
+        value: node,
+        index: locateValueInText(text, node, cursor),
+        kind: directoryContext && !looksLikePathValue(node) ? "config-dir" : (lowerKey === "scripts" ? "script-path" : "config-path"),
+        length: node.length,
+      });
+    }
+    return;
+  }
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      walkJsonConfig(item, context, output, text, cursor, { key, inPath, inCommand, inDirectory, inAlias, parentKey });
+    }
+    return;
+  }
+  if (node && typeof node === "object") {
+    for (const [childKey, childValue] of Object.entries(node)) {
+      const lower = childKey.toLowerCase();
+      const isScripts = lower === "scripts" && childValue && typeof childValue === "object" && !Array.isArray(childValue);
+      if (isScripts) {
+        for (const [scriptName, scriptValue] of Object.entries(childValue)) {
+          if (typeof scriptValue === "string") {
+            pushCommandTokens(scriptValue, text, cursor, output, scriptName);
+          } else {
+            walkJsonConfig(scriptValue, context, output, text, cursor, { key: scriptName, inPath: true, inCommand: false, inDirectory: false, inAlias: false, parentKey: "scripts" });
+          }
+        }
+        continue;
+      }
+      if (inAlias) {
+        if (childKey && childKey.length <= 500) {
+          output.push({ value: childKey, index: locateValueInText(text, childKey, cursor), kind: "config-alias", length: childKey.length });
+        }
+        walkJsonConfig(childValue, context, output, text, cursor, {
+          key: childKey,
+          inPath: true,
+          inCommand: false,
+          inDirectory: false,
+          inAlias: true,
+          parentKey: key,
+        });
+        continue;
+      }
+      const commandValue = inCommand || COMMAND_CONFIG_KEYS.has(lower) || lower.endsWith("command");
+      const pathValue = inPath || PATH_CONFIG_KEYS.has(lower) || lower === "alias" || lower === "aliases" || lower === "paths" || lower === "exports" || lower === "workspaces";
+      const directoryValue = inDirectory || DIRECTORY_CONFIG_KEYS.has(lower);
+      const aliasValue = lower === "alias" || lower === "aliases" || lower === "paths";
+      if (pathValue && childKey && childKey.length <= 500 && (looksLikePathValue(childKey) || /[*@~]/.test(childKey))) {
+        output.push({ value: childKey, index: locateValueInText(text, childKey, cursor), kind: "config-alias", length: childKey.length });
+      }
+      walkJsonConfig(childValue, context, output, text, cursor, {
+        key: childKey,
+        inPath: pathValue,
+        inCommand: commandValue,
+        inDirectory: directoryValue,
+        inAlias: aliasValue,
+        parentKey: key,
+      });
+    }
+  }
+}
+
+function pushCommandTokens(command, text, cursor, output, scriptName) {
+  const commandIndex = locateValueInText(text, command, cursor);
+  let searchFrom = 0;
+  for (const token of tokenizeCommand(command)) {
+    let localIndex = command.indexOf(token, searchFrom);
+    if (localIndex < 0) localIndex = command.indexOf(token);
+    if (localIndex >= 0) searchFrom = localIndex + token.length;
+    const entry = {
+      value: token,
+      index: commandIndex + Math.max(0, localIndex),
+      kind: "script-path",
+      length: token.length,
+    };
+    if (scriptName) entry.script = scriptName;
+    output.push(entry);
+  }
+}
+
+function extractQuotedCandidates(text, output, kind = "path-string") {
+  const re = new RegExp(QUOTED_STRING_RE.source, "g");
+  let match;
+  while ((match = re.exec(text)) !== null) {
+    const value = match[2];
+    let candidateKind = kind;
+    if (!looksLikePathValue(value) && !value.includes("..")) {
+      if (kind !== "config-path") continue;
+      const before = text.slice(Math.max(0, match.index - 80), match.index);
+      if (!/(?:^|[,{]\s*)(?:outDir|publicDir|assetsDir|staticDir|root|dist|build|source|sources|assets|input|public|static|target|paths|alias|aliases)\s*:\s*$/i.test(before)) continue;
+      candidateKind = "config-dir";
+    }
+    const valueOffset = match.index + match[0].indexOf(value);
+    output.push({ value, index: valueOffset, kind: candidateKind, length: match[0].length });
+  }
+}
+
+function extractBarePathCandidates(text, output, kind = "path-reference") {
+  const re = new RegExp(BARE_PATH_TOKEN_RE.source, "g");
+  let match;
+  while ((match = re.exec(text)) !== null) {
+    const token = match[1];
+    if (!token || token.startsWith("//") || /^[a-z][a-z0-9+.-]*:\/\//i.test(token)) continue;
+    const offset = match.index + match[0].lastIndexOf(token);
+    output.push({ value: token, index: offset, kind, length: token.length });
+  }
+}
+
+function extractJoinCandidates(text, output) {
+  let match;
+  const joinRe = new RegExp(PATH_JOIN_RE.source, "g");
+  while ((match = joinRe.exec(text)) !== null) {
+    const args = match[1] ?? match[2] ?? "";
+    const parts = [];
+    const quoted = new RegExp(QUOTED_STRING_RE.source, "g");
+    let item;
+    while ((item = quoted.exec(args)) !== null) parts.push(item[2]);
+    if (parts.length >= 2) {
+      output.push({ value: parts.join("/"), index: match.index, kind: "path-join", length: match[0].length });
+    }
+  }
+  // Rust chains: Path::new("a").join("b")
+  const rustChainRe = /\bPath(?:::new)?\s*\(([^)\n]{1,500})\)(?:\s*\.join\s*\(([^)\n]{1,500})\))+/g;
+  while ((match = rustChainRe.exec(text)) !== null) {
+    const parts = [];
+    const quoted = new RegExp(QUOTED_STRING_RE.source, "g");
+    let item;
+    while ((item = quoted.exec(match[0])) !== null) parts.push(item[2]);
+    if (parts.length >= 2) {
+      output.push({ value: parts.join("/"), index: match.index, kind: "path-join", length: match[0].length });
+    }
+  }
+  // Python literal division chains: Path("a") / "b"
+  const pyChainRe = /\bPath\s*\(([^)\n]{1,500})\)\s*\/\s*(["'])([^"'\n]+)\2(?:\s*\/\s*(["'])([^"'\n]+)\4)*/g;
+  while ((match = pyChainRe.exec(text)) !== null) {
+    const parts = [];
+    let item;
+    const quoted = new RegExp(QUOTED_STRING_RE.source, "g");
+    while ((item = quoted.exec(match[0])) !== null) parts.push(item[2]);
+    if (parts.length >= 2) {
+      output.push({ value: parts.join("/"), index: match.index, kind: "path-join", length: match[0].length });
+    }
+  }
+}
+
+function extractJsCandidates(text, fileRel, output) {
+  for (const pattern of JS_IMPORT_PATTERNS) {
+    const re = new RegExp(pattern.re.source, pattern.re.flags);
+    let match;
+    while ((match = re.exec(text)) !== null) {
+      const value = match[pattern.group];
+      if (!value) continue;
+      const offset = match.index + Math.max(0, match[0].lastIndexOf(value));
+      output.push({ value, index: offset, kind: pattern.kind, length: match[0].length });
+    }
+  }
+  let match;
+  const templateRe = new RegExp(JS_TEMPLATE_IMPORT_RE.source, "g");
+  while ((match = templateRe.exec(text)) !== null) {
+    const prefix = stripTemplateExpressions(match[1]);
+    if (!prefix) continue;
+    output.push({ value: prefix, index: match.index, kind: "dynamic-import", length: match[0].length });
+  }
+  const globRe = new RegExp(JS_GLOB_ARRAY_RE.source, "g");
+  while ((match = globRe.exec(text)) !== null) {
+    const arrayText = match[1];
+    const arrayOffset = match.index + match[0].indexOf(arrayText);
+    const quoted = new RegExp(QUOTED_STRING_RE.source, "g");
+    let item;
+    while ((item = quoted.exec(arrayText)) !== null) {
+      output.push({
+        value: item[2],
+        index: arrayOffset + item.index + item[0].indexOf(item[2]),
+        kind: "glob",
+        length: item[0].length,
+      });
+    }
+  }
+  extractJoinCandidates(text, output);
+  const isConfigFile = /(?:^|\/)(?:vite|webpack|rollup|esbuild|tailwind|postcss)[^/]*\.config\.[cm]?[jt]s$|(?:^|\/)(?:tsconfig|jsconfig)[^/]*\.json$/i.test(fileRel);
+  extractQuotedCandidates(text, output, isConfigFile ? "config-path" : "path-string");
+  if (isConfigFile) extractJsAliasKeys(text, output);
+}
+
+function findMatchingBrace(text, openIndex) {
+  let depth = 0;
+  let quote = "";
+  for (let index = openIndex; index < text.length; index += 1) {
+    const char = text[index];
+    if (quote) {
+      if (char === "\\") index += 1;
+      else if (char === quote) quote = "";
+      continue;
+    }
+    if (char === '"' || char === "'" || char === "`") {
+      quote = char;
+      continue;
+    }
+    if (char === "{") depth += 1;
+    else if (char === "}") {
+      depth -= 1;
+      if (depth === 0) return index;
+    }
+  }
+  return -1;
+}
+
+function skipJsExpression(text, start, closeIndex) {
+  let index = start;
+  let depth = 0;
+  let quote = "";
+  while (index < closeIndex) {
+    const char = text[index];
+    if (quote) {
+      if (char === "\\") index += 2;
+      else {
+        index += 1;
+        if (char === quote) quote = "";
+      }
+      continue;
+    }
+    if (char === '"' || char === "'" || char === "`") {
+      quote = char;
+      index += 1;
+      continue;
+    }
+    if (char === "{" || char === "[" || char === "(") depth += 1;
+    else if (char === "}" || char === "]" || char === ")") {
+      if (depth === 0) return index;
+      depth -= 1;
+    } else if (char === "," && depth === 0) {
+      return index;
+    }
+    index += 1;
+  }
+  return closeIndex;
+}
+
+function readJsObjectKey(text, index, closeIndex) {
+  const char = text[index];
+  if (char === '"' || char === "'") {
+    let end = index + 1;
+    let value = "";
+    while (end < closeIndex) {
+      const next = text[end];
+      if (next === "\\") {
+        if (end + 1 < closeIndex) {
+          value += text[end + 1];
+          end += 2;
+          continue;
+        }
+        break;
+      }
+      if (next === char) return { key: value, start: index + 1, end: end + 1 };
+      value += next;
+      end += 1;
+    }
+    return null;
+  }
+  const keyMatch = /^[A-Za-z0-9_$@~*./-]+/.exec(text.slice(index, closeIndex));
+  if (!keyMatch) return null;
+  return { key: keyMatch[0], start: index, end: index + keyMatch[0].length };
+}
+
+function extractJsAliasKeys(text, output) {
+  const aliasRe = /\b(?:alias|aliases|paths)\s*:\s*\{/g;
+  let match;
+  while ((match = aliasRe.exec(text)) !== null) {
+    const openIndex = match.index + match[0].lastIndexOf("{");
+    const closeIndex = findMatchingBrace(text, openIndex);
+    if (closeIndex < 0) continue;
+    let index = openIndex + 1;
+    while (index < closeIndex) {
+      while (index < closeIndex && /[\s,]/.test(text[index])) index += 1;
+      if (index >= closeIndex) break;
+      if (text.startsWith("...", index)) {
+        index = skipJsExpression(text, index, closeIndex);
+        continue;
+      }
+      const parsedKey = readJsObjectKey(text, index, closeIndex);
+      if (!parsedKey) {
+        index = skipJsExpression(text, index, closeIndex) + 1;
+        continue;
+      }
+      let afterKey = parsedKey.end;
+      while (afterKey < closeIndex && /\s/.test(text[afterKey])) afterKey += 1;
+      if (text[afterKey] === ":") {
+        if (parsedKey.key) {
+          output.push({
+            value: parsedKey.key,
+            index: parsedKey.start,
+            kind: "config-alias",
+            length: parsedKey.key.length,
+          });
+        }
+        index = skipJsExpression(text, afterKey + 1, closeIndex);
+        if (text[index] === ",") index += 1;
+        continue;
+      }
+      index = parsedKey.end;
+    }
+  }
+}
+
+function extractCssCandidates(text, output) {
+  let match;
+  const urlRe = new RegExp(CSS_URL_RE.source, CSS_URL_RE.flags);
+  while ((match = urlRe.exec(text)) !== null) {
+    const value = match[2].trim();
+    if (!value || value.startsWith("#") || value.startsWith("data:")) continue;
+    output.push({ value, index: match.index + match[0].indexOf(match[2]), kind: "css-url", length: match[0].length });
+  }
+  const importRe = new RegExp(CSS_IMPORT_RE.source, CSS_IMPORT_RE.flags);
+  while ((match = importRe.exec(text)) !== null) {
+    const value = match[2].trim();
+    if (!value) continue;
+    output.push({ value, index: match.index + match[0].indexOf(match[2]), kind: "css-import", length: match[0].length });
+  }
+}
+
+function extractHtmlCandidates(text, output) {
+  const attrRe = new RegExp(HTML_ATTR_RE.source, HTML_ATTR_RE.flags);
+  let match;
+  while ((match = attrRe.exec(text)) !== null) {
+    const attrName = match[0].slice(0, match[0].indexOf("=")).trim().toLowerCase();
+    // HTML_ATTR_RE has three value capture groups: double-quoted, single-quoted
+    // and unquoted. Reading match[2] alone dropped double-quoted src/href.
+    const raw = match[1] ?? match[2] ?? match[3];
+    if (!raw) continue;
+    const afterEquals = match[0].indexOf("=") + 1;
+    const baseOffset = match.index + Math.max(0, match[0].indexOf(raw, afterEquals));
+    if (attrName === "srcset") {
+      let searchFrom = 0;
+      for (const part of raw.split(",")) {
+        const candidate = part.trim().split(/\s+/)[0];
+        if (!candidate) continue;
+        const localIndex = raw.indexOf(candidate, searchFrom);
+        const candidateIndex = localIndex >= 0 ? localIndex : 0;
+        if (localIndex >= 0) searchFrom = localIndex + candidate.length;
+        output.push({
+          value: candidate,
+          index: baseOffset + candidateIndex,
+          kind: "html-attr",
+          length: candidate.length,
+        });
+      }
+    } else {
+      output.push({ value: raw, index: baseOffset, kind: "html-attr", length: raw.length });
+    }
+  }
+}
+
+function extractJsonCandidates(text, output) {
+  let parsed = null;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    parsed = null;
+  }
+  if (parsed !== null) {
+    const cursor = { pos: 0 };
+    walkJsonConfig(parsed, {}, output, text, cursor);
+    return;
+  }
+  extractQuotedCandidates(text, output, "config-path");
+  extractBarePathCandidates(text, output, "config-path");
+}
+
+function collectBuildCandidates(strippedText, rel, output) {
+  const ext = extname(rel).toLowerCase();
+  if ([".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".html", ".htm", ".vue", ".svelte"].includes(ext)) {
+    extractJsCandidates(strippedText, rel, output);
+  }
+  if ([".css", ".scss", ".sass", ".less"].includes(ext)) extractCssCandidates(strippedText, output);
+  if ([".html", ".htm", ".vue", ".svelte", ".svg"].includes(ext)) extractHtmlCandidates(strippedText, output);
+  if (ext === ".json" || ext === ".jsonc") {
+    extractJsonCandidates(strippedText, output);
+  }
+  if ([".sh", ".bash", ".zsh", ".py", ".spec", ".rs", ".toml", ".yaml", ".yml", ".cfg", ".ini", ".conf", ".ps1", ".bat", ".cmd"].includes(ext)) {
+    extractQuotedCandidates(strippedText, output, isBuildConfigLike(rel) ? "config-path" : "path-string");
+    extractBarePathCandidates(strippedText, output, isBuildConfigLike(rel) ? "script-path" : "path-reference");
+    extractJoinCandidates(strippedText, output);
+  }
+}
+
+function isBuildConfigLike(rel) {
+  return /(?:^|\/)(?:scripts?|build|config|specs?|setup|install|package|vite|tauri|tsconfig)[^/]*\//i.test(rel)
+    || /(?:^|\/)(?:build|setup|install|afterPack|beforeBuild|package)[^/]*\.(?:sh|[cm]?[jt]s|py|rs|toml|json)$/i.test(rel)
+    || /\.(?:spec|toml|yaml|yml|json)$/i.test(rel);
+}
+
+function normalizeBuildKindToCategory(kind) {
+  return new Set([
+    "import", "dynamic-import", "require", "glob", "asset-url", "css-url", "css-import",
+    "html-attr", "config-path", "config-dir", "config-alias", "script-path", "path-join", "script-command",
+  ]).has(kind)
+    ? "build-input"
+    : "legacy-path";
+}
+
+function countRegexMatches(regex, text) {
+  let count = 0;
+  regex.lastIndex = 0;
+  let match;
+  while ((match = regex.exec(text)) !== null) {
+    if (!match[0]) {
+      regex.lastIndex += 1;
+      continue;
+    }
+    count += 1;
+  }
+  return count;
+}
+
+function countLegacyMatches(text, compiled) {
+  const lower = toPosix(String(text ?? "")).toLowerCase();
+  const counts = new Map();
+  for (let index = 0; index < compiled.legacyDirectories.length; index += 1) {
+    const entry = compiled.legacyDirectories[index];
+    const count = countRegexMatches(compiled.legacyDirectoryRegexes[index], lower);
+    if (count > 0) counts.set(entry.raw, Math.max(counts.get(entry.raw) ?? 0, count));
+  }
+  for (let index = 0; index < compiled.legacyFragments.length; index += 1) {
+    const entry = compiled.legacyFragments[index];
+    const count = countRegexMatches(compiled.legacyFragmentRegexes[index], lower);
+    if (count > 0) counts.set(entry.raw, Math.max(counts.get(entry.raw) ?? 0, count));
+  }
+  return counts;
+}
+
+function countLegacyMatchesAcrossVariants(text, compiled) {
+  const combined = new Map();
+  for (const variant of buildPathVariants(String(text ?? ""))) {
+    for (const [raw, count] of countLegacyMatches(variant, compiled)) {
+      combined.set(raw, Math.max(combined.get(raw) ?? 0, count));
+    }
+  }
+  return combined;
+}
+
+function recordCoveredFragments(map, rel, startLine, endLine, counts) {
+  if (counts.size === 0) return;
+  const singleLine = startLine === endLine;
+  for (let line = startLine; line <= endLine; line += 1) {
+    const mapKey = `${rel}\u0000${line}`;
+    let lineMap = map.get(mapKey);
+    if (!lineMap) {
+      lineMap = new Map();
+      map.set(mapKey, lineMap);
+    }
+    for (const [raw, count] of counts) {
+      const existing = lineMap.get(raw) ?? 0;
+      lineMap.set(raw, singleLine ? existing + count : Math.max(existing, count));
+    }
+  }
+}
+
+const GENERIC_BUILD_CANDIDATE_KINDS = new Set(["path-string", "path-reference"]);
+
+function candidateSpan(candidate) {
+  if (!Number.isInteger(candidate.index) || candidate.index < 0) return null;
+  const rawLength = Number.isInteger(candidate.length) && candidate.length > 0
+    ? candidate.length
+    : candidate.value.length;
+  return { start: candidate.index, end: candidate.index + Math.max(1, rawLength) };
+}
+
+function spansOverlap(a, b) {
+  return a.start < b.end && b.start < a.end;
+}
+
+function scanBuildInputs(strippedText, rel, classification, context, coveredFragments) {
+  if (classification.classification === "history-docs" || classification.classification === "third-party-attribution") return;
+  const candidates = [];
+  collectBuildCandidates(strippedText, rel, candidates);
+  const validCandidates = candidates.filter((candidate) => candidate && typeof candidate.value === "string");
+  const specificSpans = validCandidates
+    .filter((candidate) => !GENERIC_BUILD_CANDIDATE_KINDS.has(candidate.kind))
+    .map((candidate) => ({ kind: candidate.kind, span: candidateSpan(candidate) }))
+    .filter((entry) => entry.span !== null);
+  const lineStarts = splitLinesWithStarts(strippedText);
+  const seen = new Set();
+  const acceptedSpecificSpans = [];
+  for (const candidate of validCandidates) {
+    // The same literal is often found twice (a dedicated import matcher and
+    // the generic quoted-string matcher). Dedupe by position and value so one
+    // import edge is not counted once as build-input and again as path-string.
+    const span = candidateSpan(candidate);
+    const isGeneric = GENERIC_BUILD_CANDIDATE_KINDS.has(candidate.kind);
+    if (isGeneric && span && specificSpans.some((entry) => spansOverlap(span, entry.span))) continue;
+    const key = `${candidate.index}|${candidate.value}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const resolved = resolvePathCandidates(candidate.value, rel, context, {
+      allowBareDirectory: candidate.kind === "config-dir" || candidate.kind === "config-alias",
+    });
+    if (!resolved.matched) continue;
+    if (!isGeneric && span) {
+      const duplicate = acceptedSpecificSpans.some((entry) => entry.kind === candidate.kind && spansOverlap(span, entry.span));
+      if (duplicate) continue;
+      acceptedSpecificSpans.push({ kind: candidate.kind, span });
+    }
+    const line = lineNumberAt(lineStarts, candidate.index);
+    const column = columnAt(lineStarts, candidate.index);
+    const candidateLength = Number.isInteger(candidate.length) && candidate.length > 0
+      ? candidate.length
+      : candidate.value.length;
+    const endLine = lineNumberAt(lineStarts, Math.min(strippedText.length, Math.max(candidate.index, candidate.index + candidateLength - 1)));
+    const category = normalizeBuildKindToCategory(candidate.kind);
+    recordCoveredFragments(
+      coveredFragments,
+      rel,
+      line,
+      Math.max(line, endLine),
+      countLegacyMatchesAcrossVariants(candidate.value, context.compiled),
+    );
+    context.store.add({
+      category,
+      kind: candidate.kind,
+      rule: "legacy-path",
+      file: rel,
+      line,
+      column,
+      classification: classification.classification,
+      area: classification.area,
+      blocking: classification.blocking,
+      occurrences: 1,
+    });
+  }
+}
+
+function scanLegacyTextReferences(lineVariants, rel, line, classification, ctx, coveredFragments) {
+  const covered = coveredFragments.get(`${rel}\u0000${line}`) ?? new Map();
+  const lineCounts = new Map();
+  for (const variant of lineVariants) {
+    const counts = countLegacyMatches(variant, ctx.compiled);
+    for (const [raw, count] of counts) {
+      lineCounts.set(raw, Math.max(lineCounts.get(raw) ?? 0, count));
+    }
+  }
+  let uncovered = 0;
+  for (const [raw, count] of lineCounts) {
+    const already = covered.get(raw) ?? 0;
+    if (count > already) uncovered += count - already;
+  }
+  if (uncovered === 0) return;
+  ctx.store.add({
+    category: "legacy-path",
+    kind: "text-reference",
+    rule: "legacy-path",
+    file: rel,
+    line,
+    column: 1,
+    classification: classification.classification,
+    area: classification.area,
+    blocking: classification.blocking,
+    occurrences: uncovered,
+  });
+}
+
+function isZipBuffer(buffer) {
+  return buffer.length >= 4 && buffer[0] === 0x50 && buffer[1] === 0x4b && (buffer[2] === 0x03 || buffer[2] === 0x05 || buffer[2] === 0x07) && (buffer[3] === 0x04 || buffer[3] === 0x06 || buffer[3] === 0x08);
+}
+
+function isGzipBuffer(buffer) {
+  return buffer.length >= 2 && buffer[0] === 0x1f && buffer[1] === 0x8b;
+}
+
+function isTarBuffer(buffer) {
+  if (buffer.length < 512) return false;
+  const magic = buffer.subarray(257, 262).toString("ascii");
+  return magic === "ustar";
+}
+
+function findZipEocd(buffer) {
+  const min = Math.max(0, buffer.length - 65557);
+  for (let index = buffer.length - 22; index >= min; index -= 1) {
+    if (buffer.readUInt32LE(index) === 0x06054b50) return index;
+  }
+  return -1;
+}
+
+function parseZip64Extra(extra, needs, initial) {
+  let offset = 0;
+  while (offset + 4 <= extra.length) {
+    const id = extra.readUInt16LE(offset);
+    const size = extra.readUInt16LE(offset + 2);
+    offset += 4;
+    if (offset + size > extra.length) break;
+    if (id === 0x0001) {
+      let cursor = offset;
+      const result = { ...initial };
+      if (needs.uncompressed && cursor + 8 <= offset + size) {
+        result.uncompressedSize = Number(extra.readBigUInt64LE(cursor));
+        cursor += 8;
+      }
+      if (needs.compressed && cursor + 8 <= offset + size) {
+        result.compressedSize = Number(extra.readBigUInt64LE(cursor));
+        cursor += 8;
+      }
+      if (needs.localOffset && cursor + 8 <= offset + size) {
+        result.localOffset = Number(extra.readBigUInt64LE(cursor));
+      }
+      return result;
+    }
+    offset += size;
+  }
+  return initial;
+}
+
+function decodeZipName(buffer, flags) {
+  let decoded = buffer.toString("utf8");
+  // Without the UTF-8 flag, legacy ZIP tools write latin1 names. The decoded
+  // string offset is not the byte offset once multi-byte sequences appear, so
+  // fall back on the whole name instead of patching replacement characters.
+  if (!(flags & 0x0800) && decoded.includes("\uFFFD")) decoded = buffer.toString("latin1");
+  return decoded.replace(/\0.*$/, "");
+}
+
+function createArchiveBudget() {
+  return { members: 0, totalBytes: 0, partial: false };
+}
+
+function recordArchivePartial(ctx, rel, member, reason) {
+  if (ctx.counters.archivePartials >= 500) return;
+  ctx.counters.archivePartials += 1;
+  recordPartial(ctx, rel, member ?? null, reason);
+}
+
+function scanArchiveMemberName(memberName, archiveRel, classification, ctx, kind = "archive-member") {
+  if (!memberName) return;
+  const decoded = decodeHtmlEntities(decodeEscapes(decodePercentOnce(memberName)));
+  const matches = findRawMatches(decoded, ctx.compiled, true).hits;
+  for (const hit of matches) {
+    ctx.store.add({
+      category: hit.category,
+      kind,
+      rule: hit.ruleId,
+      file: archiveRel,
+      member: memberName,
+      line: null,
+      column: null,
+      classification: classification.classification,
+      area: classification.area,
+      blocking: classification.blocking,
+      occurrences: hit.occurrences,
+    });
+  }
+  const legacy = ctx.matcher.legacyFragmentMatches(decoded);
+  if (legacy.length > 0) {
+    ctx.store.add({
+      category: "legacy-path",
+      kind,
+      rule: "legacy-path",
+      file: archiveRel,
+      member: memberName,
+      line: null,
+      column: null,
+      classification: classification.classification,
+      area: classification.area,
+      blocking: classification.blocking,
+      occurrences: legacy.length,
+    });
+  }
+}
+
+function parseZipArchive(buffer, archiveRel, parentMember, classification, ctx, depth, budget) {
+  const eocd = findZipEocd(buffer);
+  if (eocd < 0) return false;
+  let entries = buffer.readUInt16LE(eocd + 10);
+  let centralSize = buffer.readUInt32LE(eocd + 12);
+  let centralOffset = buffer.readUInt32LE(eocd + 16);
+  if (entries === 0xffff || centralSize === 0xffffffff || centralOffset === 0xffffffff) {
+    const locator = eocd - 20;
+    if (locator >= 0 && buffer.readUInt32LE(locator) === 0x07064b50) {
+      const zip64Offset = Number(buffer.readBigUInt64LE(locator + 8));
+      if (zip64Offset >= 0 && zip64Offset + 56 <= buffer.length && buffer.readUInt32LE(zip64Offset) === 0x06064b50) {
+        entries = Number(buffer.readBigUInt64LE(zip64Offset + 32));
+        centralSize = Number(buffer.readBigUInt64LE(zip64Offset + 40));
+        centralOffset = Number(buffer.readBigUInt64LE(zip64Offset + 48));
+      } else {
+        recordArchivePartial(ctx, archiveRel, parentMember, "invalid-zip64-directory");
+        return false;
+      }
+    }
+  }
+  if (centralOffset < 0 || centralOffset + centralSize > buffer.length || entries > MAX_ARCHIVE_MEMBERS) {
+    recordArchivePartial(ctx, archiveRel, parentMember, entries > MAX_ARCHIVE_MEMBERS ? "member-limit" : "invalid-central-directory");
+    return false;
+  }
+  ctx.counters.archivesScanned += 1;
+  let offset = centralOffset;
+  let processed = 0;
+  while (offset + 46 <= buffer.length && processed < Math.min(entries, MAX_ARCHIVE_MEMBERS)) {
+    if (buffer.readUInt32LE(offset) !== 0x02014b50) {
+      recordArchivePartial(ctx, archiveRel, parentMember, "corrupt-central-entry");
+      break;
+    }
+    const flags = buffer.readUInt16LE(offset + 8);
+    const method = buffer.readUInt16LE(offset + 10);
+    let compressedSize = buffer.readUInt32LE(offset + 20);
+    let uncompressedSize = buffer.readUInt32LE(offset + 24);
+    const nameLen = buffer.readUInt16LE(offset + 28);
+    const extraLen = buffer.readUInt16LE(offset + 30);
+    const commentLen = buffer.readUInt16LE(offset + 32);
+    let localOffset = buffer.readUInt32LE(offset + 42);
+    const needs = {
+      uncompressed: uncompressedSize === 0xffffffff,
+      compressed: compressedSize === 0xffffffff,
+      localOffset: localOffset === 0xffffffff,
+    };
+    if (needs.uncompressed || needs.compressed || needs.localOffset) {
+      const extraStart = offset + 46 + nameLen;
+      const extraEnd = extraStart + extraLen;
+      if (extraEnd <= buffer.length) {
+        const values = parseZip64Extra(buffer.subarray(extraStart, extraEnd), needs, { compressedSize, uncompressedSize, localOffset });
+        compressedSize = values.compressedSize;
+        uncompressedSize = values.uncompressedSize;
+        localOffset = values.localOffset;
+      }
+    }
+    if (offset + 46 + nameLen > buffer.length) {
+      recordArchivePartial(ctx, archiveRel, parentMember, "truncated-central-entry");
+      break;
+    }
+    const memberName = parentMember ? `${parentMember}!${decodeZipName(buffer.subarray(offset + 46, offset + 46 + nameLen), flags)}` : decodeZipName(buffer.subarray(offset + 46, offset + 46 + nameLen), flags);
+    offset += 46 + nameLen + extraLen + commentLen;
+    processed += 1;
+    budget.members += 1;
+    if (budget.members > MAX_ARCHIVE_MEMBERS) {
+      recordArchivePartial(ctx, archiveRel, parentMember, "member-limit");
+      budget.partial = true;
+      break;
+    }
+    scanArchiveMemberName(memberName, archiveRel, classification, ctx);
+    if ((flags & 0x0001) !== 0) {
+      recordArchivePartial(ctx, archiveRel, memberName, "encrypted-member");
+      continue;
+    }
+    if (method !== 0 && method !== 8) {
+      recordArchivePartial(ctx, archiveRel, memberName, "unsupported-compression");
+      continue;
+    }
+    if (uncompressedSize > MAX_ARCHIVE_MEMBER_BYTES || budget.totalBytes + uncompressedSize > MAX_ARCHIVE_TOTAL_BYTES) {
+      recordArchivePartial(ctx, archiveRel, memberName, "decompressed-size-limit");
+      continue;
+    }
+    if (localOffset < 0 || localOffset + 30 > buffer.length || buffer.readUInt32LE(localOffset) !== 0x04034b50) {
+      recordArchivePartial(ctx, archiveRel, memberName, "missing-local-header");
+      continue;
+    }
+    const localNameLen = buffer.readUInt16LE(localOffset + 26);
+    const localExtraLen = buffer.readUInt16LE(localOffset + 28);
+    const dataStart = localOffset + 30 + localNameLen + localExtraLen;
+    const dataEnd = dataStart + compressedSize;
+    if (dataStart < 0 || dataEnd > buffer.length) {
+      recordArchivePartial(ctx, archiveRel, memberName, "truncated-member-data");
+      continue;
+    }
+    const compressed = buffer.subarray(dataStart, dataEnd);
+    let memberData;
+    try {
+      memberData = method === 0 ? compressed : inflateRawSync(compressed, { maxOutputLength: MAX_ARCHIVE_MEMBER_BYTES });
+    } catch {
+      recordArchivePartial(ctx, archiveRel, memberName, "inflate-error");
+      continue;
+    }
+    budget.totalBytes += memberData.length;
+    if (budget.totalBytes > MAX_ARCHIVE_TOTAL_BYTES) {
+      recordArchivePartial(ctx, archiveRel, memberName, "total-size-limit");
+      budget.partial = true;
+      break;
+    }
+    scanBufferContent(memberData, archiveRel, memberName, classification, ctx, depth + 1, budget);
+  }
+  if (processed < entries) recordArchivePartial(ctx, archiveRel, parentMember, "central-directory-incomplete");
+  return true;
+}
+
+function extractTarString(header, start, length) {
+  const slice = header.subarray(start, start + length);
+  const nullAt = slice.indexOf(0);
+  return (nullAt >= 0 ? slice.subarray(0, nullAt) : slice).toString("utf8");
+}
+
+function parseTarSize(field) {
+  const text = field.toString("ascii").replace(/\0.*$/, "").trim();
+  if (!text) return 0;
+  if (field[0] & 0x80) return null;
+  if (!/^[0-7]+$/.test(text)) return null;
+  const value = Number.parseInt(text, 8);
+  return Number.isFinite(value) ? value : null;
+}
+
+function parsePaxPath(data) {
+  const text = data.toString("utf8");
+  for (const line of text.split("\n")) {
+    const space = line.indexOf(" ");
+    if (space < 0) continue;
+    const lengthText = line.slice(0, space);
+    if (!/^\d+$/.test(lengthText)) continue;
+    const record = line.slice(space + 1);
+    if (record.startsWith("path=")) return record.slice(5);
+  }
+  return null;
+}
+
+function parseTarArchive(buffer, archiveRel, parentMember, classification, ctx, depth, budget) {
+  if (!isTarBuffer(buffer)) return false;
+  ctx.counters.archivesScanned += 1;
+  let offset = 0;
+  let pendingLongName = null;
+  let pendingPaxName = null;
+  let zeroBlocks = 0;
+  while (offset + 512 <= buffer.length) {
+    const header = buffer.subarray(offset, offset + 512);
+    if (header.every((byte) => byte === 0)) {
+      zeroBlocks += 1;
+      offset += 512;
+      if (zeroBlocks >= 2) break;
+      continue;
+    }
+    zeroBlocks = 0;
+    const name = extractTarString(header, 0, 100);
+    const prefix = extractTarString(header, 345, 155);
+    const size = parseTarSize(header.subarray(124, 136));
+    const type = String.fromCharCode(header[156] || 48);
+    if (size === null || size < 0) {
+      recordArchivePartial(ctx, archiveRel, parentMember, "invalid-tar-size");
+      break;
+    }
+    const dataStart = offset + 512;
+    const dataEnd = dataStart + size;
+    if (dataEnd > buffer.length) {
+      recordArchivePartial(ctx, archiveRel, parentMember, "truncated-tar-member");
+      break;
+    }
+    const data = buffer.subarray(dataStart, dataEnd);
+    offset = dataStart + Math.ceil(size / 512) * 512;
+    if (type === "L") {
+      pendingLongName = data.toString("utf8").replace(/\0.*$/, "");
+      continue;
+    }
+    if (type === "x" || type === "g") {
+      const paxName = parsePaxPath(data);
+      if (paxName) pendingPaxName = paxName;
+      continue;
+    }
+    const fullName = pendingPaxName ?? pendingLongName ?? (prefix ? `${prefix}/${name}` : name);
+    pendingPaxName = null;
+    pendingLongName = null;
+    if (!fullName) continue;
+    budget.members += 1;
+    if (budget.members > MAX_ARCHIVE_MEMBERS) {
+      recordArchivePartial(ctx, archiveRel, parentMember, "member-limit");
+      break;
+    }
+    const memberName = parentMember ? `${parentMember}!${fullName}` : fullName;
+    scanArchiveMemberName(memberName, archiveRel, classification, ctx);
+    if (type === "5") continue;
+    if (size > MAX_ARCHIVE_MEMBER_BYTES || budget.totalBytes + size > MAX_ARCHIVE_TOTAL_BYTES) {
+      recordArchivePartial(ctx, archiveRel, memberName, "member-size-limit");
+      continue;
+    }
+    budget.totalBytes += data.length;
+    scanBufferContent(data, archiveRel, memberName, classification, ctx, depth + 1, budget);
+  }
+  return true;
+}
+
+function parseGzipArchive(buffer, archiveRel, parentMember, classification, ctx, depth, budget) {
+  if (!isGzipBuffer(buffer)) return false;
+  ctx.counters.archivesScanned += 1;
+  let data;
+  try {
+    data = gunzipSync(buffer, { maxOutputLength: MAX_ARCHIVE_TOTAL_BYTES });
+  } catch {
+    recordArchivePartial(ctx, archiveRel, parentMember, "gunzip-error-or-limit");
+    return true;
+  }
+  if (budget.totalBytes + data.length > MAX_ARCHIVE_TOTAL_BYTES) {
+    recordArchivePartial(ctx, archiveRel, parentMember, "total-size-limit");
+    return true;
+  }
+  budget.totalBytes += data.length;
+  const childName = parentMember ? `${parentMember}!gunzip` : "gunzip";
+  scanBufferContent(data, archiveRel, childName, classification, ctx, depth + 1, budget);
+  return true;
+}
+
+function extractStringRuns(buffer) {
+  const runs = [];
+  const maxChars = MAX_STRING_BYTES;
+  const maxRunChars = 65536;
+  const overlapChars = 128;
+  let extracted = 0;
+  const addRun = (text, offset) => {
+    if (text.length < MIN_BINARY_STRING_LENGTH || extracted >= maxChars) return false;
+    const remaining = maxChars - extracted;
+    const clipped = text.length > remaining ? text.slice(0, remaining) : text;
+    runs.push({ text: clipped, offset });
+    extracted += clipped.length;
+    return extracted < maxChars;
+  };
+  let start = -1;
+  for (let index = 0; index <= buffer.length; index += 1) {
+    if (extracted >= maxChars) break;
+    const byte = index < buffer.length ? buffer[index] : 0;
+    const printable = byte >= 0x20 && byte <= 0x7e;
+    if (printable) {
+      if (start < 0) start = index;
+      if (index - start + 1 >= maxRunChars) {
+        if (!addRun(buffer.subarray(start, index + 1).toString("latin1"), start)) break;
+        start = Math.max(start, index + 1 - overlapChars);
+      }
+    } else if (start >= 0) {
+      if (!addRun(buffer.subarray(start, index).toString("latin1"), start)) break;
+      start = -1;
+    }
+  }
+  for (const startParity of [0, 1]) {
+    for (const endian of ["le", "be"]) {
+      if (extracted >= maxChars) break;
+      let runStart = -1;
+      let chars = [];
+      for (let index = startParity; index + 1 < buffer.length; index += 2) {
+        if (extracted >= maxChars) break;
+        const low = buffer[index];
+        const high = buffer[index + 1];
+        const printable = endian === "le" ? high === 0 && low >= 0x20 && low <= 0x7e : low === 0 && high >= 0x20 && high <= 0x7e;
+        const charByte = endian === "le" ? low : high;
+        if (printable) {
+          if (runStart < 0) runStart = index;
+          chars.push(String.fromCharCode(charByte));
+          if (chars.length >= maxRunChars) {
+            if (!addRun(chars.join(""), runStart)) break;
+            chars = chars.slice(-overlapChars);
+            runStart = index + 2 - chars.length * 2;
+          }
+        } else if (runStart >= 0) {
+          if (!addRun(chars.join(""), runStart)) break;
+          runStart = -1;
+          chars = [];
+        }
+      }
+      if (runStart >= 0 && chars.length > 0) addRun(chars.join(""), runStart);
+    }
+  }
+  runs.sort((a, b) => a.offset - b.offset);
+  return runs;
+}
+
+function isProbablyBinary(buffer, rel) {
+  const ext = extname(rel).toLowerCase();
+  if (BINARY_EXTENSIONS.has(ext)) return true;
+  if (buffer.length >= 2 && ((buffer[0] === 0xff && buffer[1] === 0xfe) || (buffer[0] === 0xfe && buffer[1] === 0xff))) return false;
+  const limit = Math.min(buffer.length, 8192);
+  for (let index = 0; index < limit; index += 1) {
+    if (buffer[index] === 0) return true;
+  }
+  return false;
+}
+
+function scanBinaryContent(buffer, rel, member, classification, ctx) {
+  const runs = extractStringRuns(buffer);
+  const seen = new Set();
+  for (const run of runs) {
+    const offsetKey = `${run.offset}`;
+    if (seen.has(offsetKey)) continue;
+    seen.add(offsetKey);
+    const matches = findRawMatches(run.text, ctx.compiled, true).hits;
+    for (const hit of matches) {
+      ctx.store.add({
+        category: hit.category,
+        kind: "binary-string",
+        rule: hit.ruleId,
+        file: rel,
+        member,
+        line: null,
+        column: null,
+        offset: run.offset,
+        classification: classification.classification,
+        area: classification.area,
+        blocking: classification.blocking,
+        occurrences: hit.occurrences,
+      });
+    }
+    const legacy = ctx.matcher.legacyFragmentMatches(run.text);
+    if (legacy.length > 0) {
+      ctx.store.add({
+        category: "legacy-path",
+        kind: "binary-string",
+        rule: "legacy-path",
+        file: rel,
+        member,
+        line: null,
+        column: null,
+        offset: run.offset,
+        classification: classification.classification,
+        area: classification.area,
+        blocking: classification.blocking,
+        occurrences: 1,
+      });
+    }
+  }
+}
+
+function createFindingStore(matcher) {
+  const findings = [];
+  let truncated = 0;
+  return {
+    findings,
+    get truncated() {
+      return truncated;
+    },
+    add(input) {
+      if (findings.length >= MAX_STORED_FINDINGS) {
+        truncated += 1;
+        return false;
+      }
+      // Redact at insertion time so no report path can accidentally expose a
+      // matched value, regardless of which CLI mode formats the result.
+      const file = matcher.redactPath(String(input.file ?? ""));
+      const member = input.member ? matcher.redactPath(String(input.member)) : null;
+      const rule = matcher.redact(String(input.rule ?? "unknown"));
+      const category = matcher.redact(String(input.category ?? "unknown"));
+      const line = Number.isInteger(input.line) ? input.line : null;
+      const column = Number.isInteger(input.column) ? input.column : null;
+      const offset = Number.isInteger(input.offset) ? input.offset : null;
+      const location = `${file}${member ? `!${member}` : ""}${line !== null ? `:${line}` : ""}`;
+      findings.push({
+        category,
+        kind: String(input.kind ?? "text"),
+        rule,
+        file,
+        member,
+        line,
+        column,
+        offset,
+        location,
+        classification: String(input.classification ?? "active"),
+        area: String(input.area ?? "unknown"),
+        blocking: Boolean(input.blocking),
+        occurrences: Math.max(1, Number(input.occurrences ?? 1)),
+      });
+      return true;
+    },
+  };
+}
+
+function recordPartial(ctx, rel, member, reason) {
+  ctx.counters.partials += 1;
+  if (ctx.partials.length >= 500) return;
+  ctx.partials.push({
+    path: ctx.matcher.redactPath(String(rel ?? "")),
+    member: member ? ctx.matcher.redactPath(String(member)) : null,
+    reason: String(reason),
+  });
+}
+
+function stripCommentsForFile(text, rel) {
+  const ext = extname(rel).toLowerCase();
+  if ([".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".rs", ".vue", ".svelte"].includes(ext)) {
+    return stripCodeComments(text, {
+      lineComments: true,
+      htmlComments: ext === ".vue" || ext === ".svelte",
+      hashComments: false,
+    });
+  }
+  if ([".css", ".scss", ".sass", ".less"].includes(ext)) {
+    return stripCodeComments(text, { lineComments: false, htmlComments: false, hashComments: false });
+  }
+  if ([".html", ".htm", ".svg"].includes(ext)) {
+    return stripCodeComments(text, { lineComments: false, htmlComments: true, hashComments: false });
+  }
+  if ([".py", ".sh", ".bash", ".zsh", ".toml", ".yaml", ".yml", ".cfg", ".ini", ".conf", ".spec", ".ps1"].includes(ext)) {
+    return stripCodeComments(text, { lineComments: false, htmlComments: false, hashComments: true });
+  }
+  return text;
+}
+
+function aggregateLineMatches(line, compiled) {
+  const chunkSize = 256 * 1024;
+  const overlap = 1024;
+  if (line.length <= chunkSize) return findRawMatches(line, compiled, true);
+  const byKey = new Map();
+  const spans = [];
+  for (let start = 0; start < line.length; start += chunkSize - overlap) {
+    const end = Math.min(line.length, start + chunkSize);
+    const chunkResult = findRawMatches(line.slice(start, end), compiled, true);
+    for (const span of chunkResult.spans) spans.push({ start: span.start + start, end: span.end + start });
+    for (const hit of chunkResult.hits) {
+      const key = `${hit.category}\u0000${hit.ruleId}`;
+      const existing = byKey.get(key);
+      if (!existing || hit.occurrences > existing.occurrences) byKey.set(key, { ...hit });
+    }
+    if (end >= line.length) break;
+  }
+  const hits = [...byKey.values()];
+  return { hits, spans, occurrences: hits.reduce((sum, hit) => sum + hit.occurrences, 0) };
+}
+
+function scanTextLine(line, lineNo, rel, classification, ctx, coveredFragments) {
+  const result = aggregateLineMatches(line, ctx.compiled);
+  for (const hit of result.hits) {
+    ctx.store.add({
+      category: hit.category,
+      kind: "text",
+      rule: hit.ruleId,
+      file: rel,
+      line: lineNo,
+      column: 1,
+      classification: classification.classification,
+      area: classification.area,
+      blocking: classification.blocking,
+      occurrences: hit.occurrences,
+    });
+  }
+  const pathVariants = line.length <= 512 * 1024 && /["'`\/\\]|\b(?:join|resolve|Path|path)\b/i.test(line)
+    ? buildPathVariants(line)
+    : [line];
+  scanLegacyTextReferences(pathVariants, rel, lineNo, classification, ctx, coveredFragments);
+}
+
+function scanTextContent(text, rel, classification, ctx) {
+  if (!text) return;
+  const stripped = stripCommentsForFile(text, rel);
+  const coveredFragments = new Map();
+  // Comments stay in the raw text scan (they count as product-owned content),
+  // while build input extraction runs on comment-stripped text so a commented
+  // out import does not look like a live dependency edge.
+  scanBuildInputs(stripped, rel, classification, ctx, coveredFragments);
+  const lineStarts = splitLinesWithStarts(text);
+  for (let index = 0; index < lineStarts.length; index += 1) {
+    const start = lineStarts[index];
+    const rawEnd = index + 1 < lineStarts.length ? lineStarts[index + 1] - 1 : text.length;
+    let line = text.slice(start, rawEnd);
+    if (line.endsWith("\r")) line = line.slice(0, -1);
+    if (!line) continue;
+    scanTextLine(line, index + 1, rel, classification, ctx, coveredFragments);
+  }
+}
+
+function scanPathName(rel, classification, ctx) {
+  const direct = findRawMatches(rel, ctx.compiled, true).hits;
+  const seen = new Set();
+  for (const hit of direct) {
+    const key = `${hit.category}\u0000${hit.ruleId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    ctx.store.add({
+      category: hit.category,
+      kind: "path-name",
+      rule: hit.ruleId,
+      file: rel,
+      line: null,
+      column: null,
+      classification: classification.classification,
+      area: classification.area,
+      blocking: classification.blocking,
+      occurrences: hit.occurrences,
+    });
+  }
+  if (classification.classification !== "frozen-legacy" && classification.classification !== "history-docs") {
+    const legacy = countLegacyMatches(rel, ctx.compiled);
+    const legacyCount = [...legacy.values()].reduce((sum, count) => sum + count, 0);
+    if (legacyCount > 0) {
+      ctx.store.add({
+        category: "legacy-path",
+        kind: "path-name",
+        rule: "legacy-path",
+        file: rel,
+        line: null,
+        column: null,
+        classification: classification.classification,
+        area: classification.area,
+        blocking: classification.blocking,
+        occurrences: legacyCount,
+      });
+    }
+  }
+}
+
+function scanBufferContent(buffer, rel, member, classification, ctx, depth, budget) {
+  if (!buffer || buffer.length === 0) return;
+  if (isZipBuffer(buffer) || isGzipBuffer(buffer) || isTarBuffer(buffer)) {
+    if (depth >= MAX_ARCHIVE_DEPTH) {
+      recordArchivePartial(ctx, rel, member, "archive-depth-limit");
+      budget.partial = true;
+    } else {
+      let handled = false;
+      try {
+        if (isZipBuffer(buffer)) handled = parseZipArchive(buffer, rel, member, classification, ctx, depth, budget);
+        else if (isGzipBuffer(buffer)) handled = parseGzipArchive(buffer, rel, member, classification, ctx, depth, budget);
+        else if (isTarBuffer(buffer)) handled = parseTarArchive(buffer, rel, member, classification, ctx, depth, budget);
+      } catch {
+        // Malformed archives must not abort the whole audit; record the gap
+        // and still scan the raw bytes for extractable strings.
+        recordArchivePartial(ctx, rel, member, "archive-parse-error");
+        handled = false;
+      }
+      if (handled) return;
+    }
+  }
+  if (!member) ctx.counters.binaryFiles += 1;
+  scanBinaryContent(buffer, rel, member, classification, ctx);
+}
+
+function isSecretFile(rel) {
+  const name = basename(rel);
+  if (SECRET_BASENAME_RE.test(name)) return true;
+  if (SECRET_EXTENSIONS.has(extname(name).toLowerCase())) return true;
+  if (/(?:^|\/)\.aws\/credentials$/i.test(rel) || name.toLowerCase() === ".git-credentials") return true;
+  return false;
+}
+
+function readFileBounded(abs, size) {
+  const fd = openSync(abs, "r");
+  try {
+    const head = Buffer.alloc(Math.min(MAX_HEAD_BYTES, size));
+    readSync(fd, head, 0, head.length, 0);
+    const tailLength = Math.min(MAX_TAIL_BYTES, size - head.length);
+    const tail = Buffer.alloc(Math.max(0, tailLength));
+    if (tail.length > 0) readSync(fd, tail, 0, tail.length, size - tail.length);
+    return Buffer.concat([head, tail]);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function scanSingleFileBuffer(buffer, rel, classification, ctx) {
+  if (buffer.length === 0) return;
+  let text = null;
+  if (buffer.length >= 2 && buffer[0] === 0xff && buffer[1] === 0xfe) {
+    text = buffer.subarray(2).toString("utf16le");
+  } else if (buffer.length >= 2 && buffer[0] === 0xfe && buffer[1] === 0xff) {
+    const body = Buffer.from(buffer.subarray(2));
+    for (let index = 0; index + 1 < body.length; index += 2) {
+      const swap = body[index];
+      body[index] = body[index + 1];
+      body[index + 1] = swap;
+    }
+    text = body.toString("utf16le");
+  }
+  if (text !== null && !text.includes("\u0000")) {
+    scanTextContent(text, rel, classification, ctx);
+    return;
+  }
+  if (isProbablyBinary(buffer, rel)) {
+    scanBufferContent(buffer, rel, null, classification, ctx, 0, createArchiveBudget());
+    return;
+  }
+  scanTextContent(buffer.toString("utf8"), rel, classification, ctx);
+}
+
+function scanFile(abs, rel, size, ctx) {
+  const classification = classifyPath(rel, { compiled: ctx.compiled, dependencyCache: ctx.dependencyCache });
+  ctx.counters.filesScanned += 1;
+  scanPathName(rel, classification, ctx);
+  if (isSecretFile(rel)) {
+    ctx.counters.skippedSecrets += 1;
+    return;
+  }
+  if (size > MAX_FILE_BYTES) {
+    let bounded;
+    try {
+      bounded = readFileBounded(abs, size);
+    } catch {
+      ctx.counters.unreadableFiles += 1;
+      recordPartial(ctx, rel, null, "read-error");
+      return;
+    }
+    recordPartial(ctx, rel, null, "file-size-limit");
+    ctx.counters.bytesScanned += bounded.length;
+    if (isProbablyBinary(bounded, rel)) {
+      ctx.counters.binaryFiles += 1;
+      scanBinaryContent(bounded, rel, null, classification, ctx);
+    } else {
+      scanTextContent(bounded.toString("utf8"), rel, classification, ctx);
+    }
+    return;
+  }
+  let buffer;
+  try {
+    buffer = readFileSync(abs);
+  } catch {
+    ctx.counters.unreadableFiles += 1;
+    recordPartial(ctx, rel, null, "read-error");
+    return;
+  }
+  ctx.counters.bytesScanned += buffer.length;
+  scanSingleFileBuffer(buffer, rel, classification, ctx);
+}
+
+function checkTargetPath(targetAbs, ctx) {
+  const rootPosix = toPosix(ctx.root);
+  const targetPosix = toPosix(targetAbs);
+  let subject = targetPosix;
+  if (targetPosix === rootPosix || targetPosix.startsWith(`${rootPosix}/`)) {
+    subject = targetPosix.slice(rootPosix.length + 1);
+  }
+  if (!subject) return false;
+  if (ctx.matcher.legacyPath(subject)) return true;
+  if (ctx.matcher.legacyFragmentMatches(subject).length > 0) return true;
+  if (ctx.matcher.hasMatch(subject)) return true;
+  return false;
+}
+
+function scanSymlink(abs, rel, ctx) {
+  ctx.counters.symlinksScanned += 1;
+  const classification = classifyPath(rel, { compiled: ctx.compiled, dependencyCache: ctx.dependencyCache });
+  scanPathName(rel, classification, ctx);
+  let rawTarget = "";
+  try {
+    rawTarget = readlinkSync(abs);
+  } catch {
+    ctx.counters.unreadableFiles += 1;
+    recordPartial(ctx, rel, null, "readlink-error");
+    return;
+  }
+  let targetHasFinding = false;
+  if (rawTarget && (ctx.matcher.hasMatch(rawTarget) || ctx.matcher.legacyFragmentMatches(rawTarget).length > 0)) {
+    targetHasFinding = true;
+  }
+  const lexicalTarget = resolve(dirname(abs), rawTarget);
+  if (!targetHasFinding && checkTargetPath(lexicalTarget, ctx)) targetHasFinding = true;
+  try {
+    const canonical = realpathSync(abs);
+    if (!targetHasFinding && checkTargetPath(canonical, ctx)) targetHasFinding = true;
+  } catch (error) {
+    if (error?.code === "ELOOP") {
+      ctx.counters.cyclicSymlinks += 1;
+      recordPartial(ctx, rel, null, "cyclic-symlink");
+    } else {
+      ctx.counters.brokenSymlinks += 1;
+      recordPartial(ctx, rel, null, "broken-symlink");
+    }
+  }
+  if (targetHasFinding) {
+    ctx.store.add({
+      category: "symlink",
+      kind: "symlink",
+      rule: "legacy-path",
+      file: rel,
+      line: null,
+      column: null,
+      classification: classification.classification,
+      area: classification.area,
+      blocking: classification.blocking,
+      occurrences: 1,
+    });
+  }
+}
+
+function shouldSkipRel(rel) {
+  return SKIP_REL_PREFIXES.some((prefix) => rel === prefix || rel.startsWith(`${prefix}/`));
+}
+
+function shouldSkipDirName(name, insideNodeModules) {
+  if (name === ".git") return true;
+  if (!insideNodeModules) return SKIP_DIR_NAMES.has(name);
+  // Inside node_modules only cache/tooling directories are skipped. Package
+  // payloads (including dot-prefixed .pnpm stores and .bin links) stay covered.
+  return [".cache", ".vite", ".vite-temp", "__pycache__", ".pytest_cache", ".mypy_cache"].includes(name);
+}
+
+function walkDirectory(dirAbs, relDir, ctx) {
+  let names;
+  try {
+    names = readdirSync(dirAbs);
+  } catch {
+    ctx.counters.unreadableFiles += 1;
+    recordPartial(ctx, relDir || ".", null, "readdir-error");
+    return;
+  }
+  names.sort(compareText);
+  const insideNodeModules = /(?:^|\/)node_modules(?:\/|$)/.test(relDir);
+  for (const name of names) {
+    const rel = relDir ? `${relDir}/${name}` : name;
+    if (shouldSkipRel(rel)) continue;
+    if (shouldSkipDirName(name, insideNodeModules)) continue;
+    const abs = join(dirAbs, name);
+    let stat;
+    try {
+      stat = lstatSync(abs);
+    } catch {
+      ctx.counters.unreadableFiles += 1;
+      recordPartial(ctx, rel, null, "lstat-error");
+      continue;
+    }
+    if (stat.isSymbolicLink()) scanSymlink(abs, rel, ctx);
+    else if (stat.isDirectory()) walkDirectory(abs, rel, ctx);
+    else if (stat.isFile()) scanFile(abs, rel, stat.size, ctx);
+    else ctx.counters.skippedSpecialFiles += 1;
+  }
+}
+
+function findMissingCoverage(root, compiled) {
+  const missing = [];
+  for (const entry of compiled.requiredCoverage) {
+    let present = false;
+    try {
+      lstatSync(join(root, entry.path));
+      present = true;
+    } catch {
+      present = false;
+    }
+    if (!present) missing.push({ path: entry.path, kind: entry.kind ?? "build-output" });
+  }
+  return missing;
+}
+
+function buildReport(ctx, missingCoverage) {
+  const findings = ctx.store.findings;
+  const byCategory = new Map();
+  const byClassification = new Map();
+  const byArea = new Map();
+  const byKind = new Map();
+  let blockingCount = 0;
+  let nonBlockingCount = 0;
+  let totalOccurrences = 0;
+  for (const finding of findings) {
+    totalOccurrences += finding.occurrences;
+    const categoryEntry = byCategory.get(finding.category) ?? { total: 0, blocking: 0, nonBlocking: 0, occurrences: 0 };
+    categoryEntry.total += 1;
+    if (finding.blocking) categoryEntry.blocking += 1;
+    else categoryEntry.nonBlocking += 1;
+    categoryEntry.occurrences += finding.occurrences;
+    byCategory.set(finding.category, categoryEntry);
+    byClassification.set(finding.classification, (byClassification.get(finding.classification) ?? 0) + 1);
+    byArea.set(finding.area, (byArea.get(finding.area) ?? 0) + 1);
+    byKind.set(finding.kind, (byKind.get(finding.kind) ?? 0) + 1);
+    if (finding.blocking) blockingCount += 1;
+    else nonBlockingCount += 1;
+  }
+  const blockingFindings = findings
+    .filter((finding) => finding.blocking)
+    .sort((a, b) =>
+      compareText(a.area, b.area)
+      || compareText(a.file, b.file)
+      || (a.line ?? 0) - (b.line ?? 0)
+      || compareText(a.category, b.category))
+    .slice(0, 500)
+    .map((finding) => ({
+      category: finding.category,
+      kind: finding.kind,
+      rule: finding.rule,
+      location: finding.location,
+      classification: finding.classification,
+      area: finding.area,
+      occurrences: finding.occurrences,
+    }));
+  const sortedObject = (map) => Object.fromEntries([...map.entries()].sort((a, b) => compareText(a[0], b[0])));
+  const ok = blockingCount === 0 && missingCoverage.length === 0 && ctx.counters.partials === 0 && ctx.store.truncated === 0;
+  return {
+    ok,
+    rulesVersion: ctx.compiled.version,
+    summary: {
+      filesScanned: ctx.counters.filesScanned,
+      bytesScanned: ctx.counters.bytesScanned,
+      binaryFiles: ctx.counters.binaryFiles,
+      archivesScanned: ctx.counters.archivesScanned,
+      symlinksScanned: ctx.counters.symlinksScanned,
+      brokenSymlinks: ctx.counters.brokenSymlinks,
+      cyclicSymlinks: ctx.counters.cyclicSymlinks,
+      skippedSecrets: ctx.counters.skippedSecrets,
+      skippedSpecialFiles: ctx.counters.skippedSpecialFiles,
+      unreadableFiles: ctx.counters.unreadableFiles,
+      findingsTotal: findings.length,
+      findingsOccurrences: totalOccurrences,
+      blockingFindings: blockingCount,
+      nonBlockingFindings: nonBlockingCount,
+      blockingFindingsTruncated: Math.max(0, blockingCount - blockingFindings.length),
+      findingsTruncated: ctx.store.truncated,
+      missingCoverage: missingCoverage.length,
+      partialCoverage: ctx.counters.partials,
+    },
+    categories: sortedObject(byCategory),
+    classifications: sortedObject(byClassification),
+    areas: sortedObject(byArea),
+    kinds: sortedObject(byKind),
+    missingCoverage: missingCoverage.map((entry) => ({
+      path: ctx.matcher.redactPath(entry.path),
+      kind: entry.kind,
+    })),
+    partials: ctx.partials,
+    blockingFindings,
+  };
+}
+
+export function verifyNextIndependence(options = {}, maybeOptions = {}) {
+  let rulesInput;
+  let root = DEFAULT_REPO_ROOT;
+  if (options && typeof options === "object" && !Array.isArray(options) && Object.prototype.hasOwnProperty.call(options, "rules")) {
+    rulesInput = options.rules;
+    if (options.root !== undefined) root = options.root;
+  } else {
+    rulesInput = options;
+    if (maybeOptions && maybeOptions.root !== undefined) root = maybeOptions.root;
+  }
+  const matcher = createMatcher(rulesInput);
+  const compiled = matcher.compiled;
+  const resolvedRoot = resolve(String(root));
+  let rootStat;
+  try {
+    rootStat = lstatSync(resolvedRoot);
+  } catch {
+    throw new UsageError("root directory does not exist");
+  }
+  if (!rootStat.isDirectory()) throw new UsageError("root must be a directory");
+  const dependencyCache = new Map();
+  dependencyCache.root = resolvedRoot;
+  const ctx = {
+    root: resolvedRoot,
+    compiled,
+    matcher,
+    dependencyCache,
+    counters: {
+      filesScanned: 0,
+      bytesScanned: 0,
+      binaryFiles: 0,
+      archivesScanned: 0,
+      symlinksScanned: 0,
+      brokenSymlinks: 0,
+      cyclicSymlinks: 0,
+      skippedSecrets: 0,
+      skippedSpecialFiles: 0,
+      unreadableFiles: 0,
+      archivePartials: 0,
+      partials: 0,
+    },
+    partials: [],
+    store: createFindingStore(matcher),
+  };
+  const missingCoverage = findMissingCoverage(resolvedRoot, compiled);
+  walkDirectory(resolvedRoot, "", ctx);
+  if (ctx.store.truncated > 0) recordPartial(ctx, "<finding-store>", null, "finding-limit");
+  return buildReport(ctx, missingCoverage);
+}
+
+export function formatHumanReport(report) {
+  const lines = [];
+  const summary = report.summary;
+  lines.push(`Next independence scan: ${report.ok ? "PASS" : "FAIL"}`);
+  lines.push(`Scope: ${summary.filesScanned} files, ${summary.bytesScanned} bytes, ${summary.archivesScanned} archives, ${summary.binaryFiles} binary payloads, ${summary.symlinksScanned} symlinks`);
+  lines.push(`Findings: ${summary.findingsTotal} (${summary.blockingFindings} blocking, ${summary.nonBlockingFindings} non-blocking), ${summary.findingsOccurrences} occurrences`);
+  if (summary.findingsTruncated > 0) {
+    lines.push(`Finding store truncated: ${summary.findingsTruncated} additional findings were not retained`);
+  }
+  lines.push(`Symlinks: ${summary.brokenSymlinks} broken, ${summary.cyclicSymlinks} cyclic; secrets skipped: ${summary.skippedSecrets}; unreadable: ${summary.unreadableFiles}`);
+  const classifications = Object.entries(report.classifications);
+  if (classifications.length > 0) {
+    lines.push("By classification:");
+    for (const [name, count] of classifications) lines.push(`  ${name}: ${count}`);
+  }
+  const categories = Object.entries(report.categories);
+  if (categories.length > 0) {
+    lines.push("By category:");
+    for (const [name, value] of categories) {
+      lines.push(`  ${name}: ${value.total} total, ${value.blocking} blocking, ${value.nonBlocking} non-blocking`);
+    }
+  }
+  if (report.missingCoverage.length > 0) {
+    lines.push(`Missing required coverage (${report.missingCoverage.length}):`);
+    for (const entry of report.missingCoverage) lines.push(`  - ${entry.path} (${entry.kind})`);
+  }
+  if (report.partials.length > 0) {
+    lines.push(`Partial coverage (${summary.partialCoverage}):`);
+    for (const entry of report.partials.slice(0, MAX_FINDINGS_IN_TEXT)) {
+      const where = `${entry.path}${entry.member ? `!${entry.member}` : ""}`;
+      lines.push(`  - ${where} [${entry.reason}]`);
+    }
+  }
+  if (report.blockingFindings.length > 0) {
+    const shown = Math.min(report.blockingFindings.length, MAX_FINDINGS_IN_TEXT);
+    lines.push(`Blocking locations (${shown} of ${summary.blockingFindings}):`);
+    for (const finding of report.blockingFindings.slice(0, MAX_FINDINGS_IN_TEXT)) {
+      lines.push(`  - [${finding.category}/${finding.classification}] ${finding.location} (${finding.kind}, x${finding.occurrences})`);
+    }
+  }
+  return lines.join("\n");
+}
+
+const HELP_TEXT = `Usage: node scripts/verify-next-independence.mjs --rules <rules.json> [--root <repo-root>] [--json]
+
+Runs the offline Next independence audit against a repository root. Every
+prohibited name, domain, account, gateway trust marker and legacy path comes
+from the external rules file; this script embeds no product-specific rules.
+
+Options:
+  --rules <file>   External rules JSON (schema version 1). Required.
+  --root <dir>     Repository root to scan (defaults to this worktree root).
+  --json           Print the redacted machine-readable report.
+  -h, --help       Show this message.
+
+Exit codes:
+  0  clean, fully covered
+  1  blocking findings, missing required coverage or partial coverage
+  2  invalid usage or invalid rules file`;
+
+function parseCliArgs(argv) {
+  const options = { rulesPath: null, root: DEFAULT_REPO_ROOT, json: false, help: false };
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (arg === "--help" || arg === "-h") {
+      options.help = true;
+      continue;
+    }
+    if (arg === "--json") {
+      options.json = true;
+      continue;
+    }
+    if (arg === "--rules" || arg === "--root") {
+      const value = argv[index + 1];
+      if (value === undefined || value === "" || value.startsWith("--")) {
+        throw new UsageError(`${arg} requires a value`);
+      }
+      index += 1;
+      if (arg === "--rules") options.rulesPath = value;
+      else options.root = value;
+      continue;
+    }
+    if (arg.startsWith("--rules=")) {
+      const value = arg.slice("--rules=".length);
+      if (!value) throw new UsageError("--rules requires a value");
+      options.rulesPath = value;
+      continue;
+    }
+    if (arg.startsWith("--root=")) {
+      const value = arg.slice("--root=".length);
+      if (!value) throw new UsageError("--root requires a value");
+      options.root = value;
+      continue;
+    }
+    throw new UsageError("unknown argument");
+  }
+  if (!options.help && !options.rulesPath) throw new UsageError("--rules <rules.json> is required");
+  return options;
+}
+
+function runCli(argv) {
+  let options;
+  try {
+    options = parseCliArgs(argv);
+  } catch (error) {
+    process.stderr.write(`verify-next-independence: ${error.message}\n`);
+    return 2;
+  }
+  if (options.help) {
+    process.stdout.write(`${HELP_TEXT}\n`);
+    return 0;
+  }
+  let report;
+  try {
+    const rules = loadRulesFile(resolve(options.rulesPath));
+    report = verifyNextIndependence({ rules, root: options.root });
+  } catch (error) {
+    if (error instanceof RulesError || error instanceof UsageError) {
+      process.stderr.write(`verify-next-independence: ${error.message}\n`);
+    } else {
+      process.stderr.write("verify-next-independence: unexpected failure\n");
+    }
+    return 2;
+  }
+  if (options.json) process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+  else process.stdout.write(`${formatHumanReport(report)}\n`);
+  return report.ok ? 0 : 1;
+}
+
+function isDirectExecution() {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
+  }
+}
+
+if (isDirectExecution()) {
+  process.exitCode = runCli(process.argv.slice(2));
+}
