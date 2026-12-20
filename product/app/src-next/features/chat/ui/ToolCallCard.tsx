@@ -18,6 +18,7 @@ interface ParsedToolOutput {
   exitCode?: number | null;
   firstError?: string | null;
   argsSummary?: string;
+  readSummary?: string;
   content: string;
 }
 
@@ -40,6 +41,7 @@ function parseToolOutput(toolCall: ChatToolCallState): ParsedToolOutput {
           exitCode: typeof parsed.exitCode === "number" ? parsed.exitCode : null,
           firstError: typeof parsed.firstError === "string" ? parsed.firstError : null,
           argsSummary: typeof parsed.argsSummary === "string" ? parsed.argsSummary : undefined,
+          readSummary: typeof parsed.readSummary === "string" ? parsed.readSummary : undefined,
           content: typeof parsed.content === "string" ? parsed.content : rawOutput,
         };
       }
@@ -102,6 +104,7 @@ function ToolCallCardInner({ toolCall, className }: ToolCallCardProps) {
     if (parsed.firstError) {
       return { kind: "error" as const, text: parsed.firstError };
     }
+    if (parsed.readSummary) return { kind: "output" as const, text: parsed.readSummary };
     if (outputText) {
       const firstLine = outputText.split("\n").find((line) => line.trim().length > 0)?.trim() ?? "";
       if (firstLine) {
@@ -112,7 +115,7 @@ function ToolCallCardInner({ toolCall, className }: ToolCallCardProps) {
       }
     }
     return null;
-  }, [parsed.gateReason, parsed.firstError, outputText]);
+  }, [parsed.gateReason, parsed.firstError, parsed.readSummary, outputText]);
 
   return (
     <div

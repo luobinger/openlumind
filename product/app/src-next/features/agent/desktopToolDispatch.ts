@@ -44,6 +44,7 @@ import {
 } from "./knowledgeSearchTool";
 import { createDefaultAgentTaskStoragePort, type AgentTaskStoragePort } from "./agentTaskStore";
 import { handleAgentTaskTool } from "./taskToolHandlers";
+import { handleReadFile } from "./readFilePage";
 import { resolveDynamicMcpCall } from "./toolContract";
 import {
   buildAskUserAnswers,
@@ -652,17 +653,12 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
         case "view_file":
         case "read_text_file": {
           const rawPath = pickString(raw, "path", "file_path", "target_file", "filePath");
-          if (!rawPath) {
-            return makeInvalidArgumentsReceipt(operationId, toolName, call, "missing required argument: path");
-          }
-          const resolved = resolveWorkspacePath(rawPath, workspaceRoot);
-          if (!resolved) {
-            return makeFailedReceipt(operationId, toolName, call, "NO_WORKSPACE", "未打开工作区且路径为相对路径，无法解析文件路径。", {
-              attempted: false,
-            });
-          }
-          const text = await options.ipcPorts.files.readTextFile({ path: resolved });
-          return makeSuccessReceipt(operationId, toolName, call, text);
+          return await handleReadFile(options.ipcPorts.files, rawPath, signal, {
+            operationId, toolName, call, raw,
+            resolvePath: path => resolveWorkspacePath(path, workspaceRoot),
+            ok: (content, opts) => makeSuccessReceipt(operationId, toolName, call, content, opts),
+            fail: (code, message, opts) => makeFailedReceipt(operationId, toolName, call, code, message, opts),
+          });
         }
 
         case "write_file":

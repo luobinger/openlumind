@@ -696,10 +696,12 @@ test("R gateway declarations: Next real requests yield the same wired tool contr
       sorted(["overview", "processes", "ports", "network", "devices", "software", "self_status", "self_capabilities"]));
 
     const agentProps = (name) => agent[name].parameters.properties;
-    for (const key of ["offset", "limit", "pages"]) assert.ok(!(key in agentProps("read_file")), wire);
     assert.equal(agentProps("list_dir").depth.type, "integer", wire);
     assert.equal(agentProps("list_dir").depth.minimum, 0, wire);
     assert.equal(agentProps("list_dir").depth.maximum, 10, wire);
+    assert.deepEqual(plan.list_dir.parameters, agent.list_dir.parameters, wire);
+    assert.deepEqual(sorted(Object.keys(agentProps("read_file"))), ["about", "limit", "offset", "path"], wire);
+    assert.deepEqual(plan.read_file.parameters, agent.read_file.parameters, wire);
     for (const key of ["glob", "context", "output_mode", "head_limit", "offset"]) {
       assert.ok(!(key in agentProps("search")), wire + "." + key);
     }

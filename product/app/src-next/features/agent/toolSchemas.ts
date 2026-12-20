@@ -6,6 +6,7 @@
 import { skillReadDenial } from "../../core/security/skillReadPolicy";
 import { LIST_DIR_MAX_DEPTH } from "./listDirTool";
 import { BROWSER_READ_ACTIONS, isGitReadCall } from "./toolClassification";
+import { DEFAULT_PAGE_LINES, MAX_READ_OFFSET, WHOLE_FILE_LINES } from "./readFilePage";
 
 type Schema = Record<string, unknown>;
 type Fields = Record<string, Schema>;
@@ -148,7 +149,11 @@ export function staticToolSchema(name: string, actions: readonly string[] | unde
       return schema("Run a foreground command in the sandbox using the host shell and capture output. The shell is not selected by the tool name.",
         { ...strings("cwd", "about", "command"), timeout_secs: { type: "integer" } }, ["command"]);
     case "read_file":
-      return schema("Read an entire workspace text file.", strings("path", "about"), ["path"]);
+      return schema(`Read workspace UTF-8 text (up to 5 MiB). Omit offset/limit to read up to ${WHOLE_FILE_LINES} lines whole; longer files default to about ${DEFAULT_PAGE_LINES} lines per page. Partial or empty results are JSON: use content as exact text for edits and nextOffset as the next 1-based offset when truncated.`, {
+        ...strings("path", "about"),
+        offset: { type: "integer", minimum: 1, maximum: MAX_READ_OFFSET, description: "First line, 1-based." },
+        limit: { type: "integer", minimum: 1, maximum: WHOLE_FILE_LINES, description: "Maximum number of lines." },
+      }, ["path"]);
     case "list_dir":
       return schema(
         "List directory entries up to depth levels (default 1, 0 = up to 10). Results include the resolved absolute path for the directory and each entry.",

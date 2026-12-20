@@ -23,7 +23,9 @@ import { validateAgentTaskArgs } from "./agentTaskStore";
 import { parseAskUserArgs } from "./askUserTool";
 import { parseListDirArgs } from "./listDirTool";
 import { validateKnowledgeSearchArgs } from "./knowledgeSearchTool";
+import { parseReadRange } from "./readFilePage";
 import {
+  TEXT_READ_TOOL_TYPES,
   AGENT_TASK_TOOL_NAMES,
   LSP_READ_ACTIONS,
   BROWSER_TOOL_NAMES,
@@ -37,6 +39,7 @@ import {
   dynamicMcpArgs,
   gitActionOf,
   isMcpToolType,
+  isWorkspaceReadTool,
   mcpActionOf,
   mcpServerActionOf,
   normalizeAgentToolCall,
@@ -201,7 +204,7 @@ export const WIRED_TOOL_CONTRACTS: Readonly<Record<string, ToolContractEntry>> =
     name: "read_file",
     status: "partial",
     planReadOnly: true,
-    gaps: ["offset/limit/pages 分页参数未映射：一次返回整文件"],
+    gaps: ["仅支持文本：read_text_file 仍整读（上限 5 MiB），前端按行分页；未接文档文本层与 pages 精确选页"],
   },
   // 完整按 Agent 目录参数计；Plan 只读子集仍需显式声明，不能由网关补回 args。
   read_skill: {
@@ -578,7 +581,7 @@ function deny(code: string, message: string): ToolCapabilityDecision {
 
 const IMPLEMENTED_TOOL_NAMES: ReadonlySet<string> = new Set([
   // 文件读写 / 编辑 / 搜索
-  "read_file", "read", "view_file", "read_text_file",
+  ...TEXT_READ_TOOL_TYPES,
   "write_file", "write", "write_to_file", "write_text_file",
   "edit_file", "edit", "replace_file_content", "edit_text_file",
   "read_dir", "list_dir", "list_project_files", "list_files",
@@ -864,24 +867,22 @@ function checkKnowledgeSearch(
   return ALLOWED;
 }
 
-/**
- * list_dir 只读目录项：Agent / Plan 可用，Ask 零工具；非法 depth/额外参数在读取前拒绝。
- * 递归遍历与工作区边界校验由 listDirTool 与分发器共同保证（门禁只做参数与模式前检）。
- */
-function checkListDir(
+// 主循环在审批前统一检查两种读取。子代理由宿主独立白名单裁决；不改旧 read_dir。
+function checkWorkspaceRead(
+  type: string,
   raw: Record<string, unknown>,
   context: ToolCapabilityContext,
 ): ToolCapabilityDecision {
   const mode = String(context.gatewayMode ?? "").trim().toLowerCase();
+  const target = type === "list_dir" ? "目录" : "文件";
   if (mode === "chat" || mode === "ask") {
-    return deny("ASK_MODE_NO_TOOLS", "Ask 模式不执行工具，已拦截“list_dir”；未读取目录。");
+    return deny("ASK_MODE_NO_TOOLS", `Ask 模式不执行工具，已拦截“${type}”；未读取${target}。`);
   }
   if (mode && !["agent", "ui", "plan"].includes(mode)) {
-    return deny("MODE_TOOL_DISABLED", `list_dir 在模式 "${mode}" 下未下发且未接通；未读取目录。`);
+    return deny("MODE_TOOL_DISABLED", `${type} 在模式 "${mode}" 下未下发且未接通；未读取${target}。`);
   }
-  const parsed = parseListDirArgs(raw);
-  if (!parsed.ok) return deny(parsed.code, parsed.message);
-  return ALLOWED;
+  const parsed = type === "list_dir" ? parseListDirArgs(raw) : parseReadRange(raw);
+  return parsed.ok ? ALLOWED : deny(parsed.code, parsed.message);
 }
 
 function checkAgentTask(
@@ -964,6 +965,7 @@ export function checkToolCapability(
       `工具 "${type}" 尚未在 Next 桌面端接通，未执行；不要声称已执行或成功。`,
     );
   }
+  if (isWorkspaceReadTool(type)) return checkWorkspaceRead(type, normalized, context);
   if (type === "terminal") return checkTerminal(normalized);
   if (type === "fs") return checkFs(normalized);
   if (type === "mcp_server") return checkMcpServer(normalized);
@@ -989,7 +991,6 @@ export function checkToolCapability(
   }
   if (type === "load_guide") return checkLoadGuide(normalized, context);
   if (type === "ask_user") return checkAskUser(normalized, context);
-  if (type === "list_dir") return checkListDir(normalized, context);
   if (type === "knowledge_search") return checkKnowledgeSearch(normalized, context);
   if (type === "browser" || type.startsWith("browser_")) return checkBrowser(normalized, type);
   if (AGENT_TASK_TOOL_NAMES.has(type)) return checkAgentTask(normalized, context);
