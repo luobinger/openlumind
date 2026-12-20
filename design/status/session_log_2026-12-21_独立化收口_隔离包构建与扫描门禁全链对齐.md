@@ -45,7 +45,14 @@ source_of_truth: design/status/current.json
   2. `product/local_brain_gateway/bundled_skills/penetration-testing/LICENSE:3`（`category=brand`，`fileSha256=d2e55e25f2d4…`，`lineSha256=ebefca4f457b…`）
 - **`81de02c1` 独立性扫描脱敏汇报**（来自 `81de02c1` 主仓扫描结果，本回合未改动亦未重扫 `target-next/`）：
   - `--phase source`：`ok=true`，**0 阻断**。
-  - `--phase bundle`：**0 缺失**、**0 partial**、`automation-server` **0 命中**；共有 **27 项未压制透明明细**（包含 `frozen_entry_next.py:57` 防护清单、`lumind-ide` 5 项待查、CPython/`certifi` 20 项等；不将待查项误报为零残留）。
+  - `--phase bundle`：**0 缺失**、**0 partial**、`automation-server` **0 命中**；全部 **27 项未压制透明明细均已查清底牌（零真实源码/资源泄漏）**：`lumind-ide` 5 项假阳性（`brand ×4 + legacy-path ×1`，详见下表）+ `frozen_entry_next.py:57` 防护黑名单 2 项 + CPython 3.12 运行时/标准库与 `certifi` 公开根证书 20 项。
+- **`lumind-ide` 5 项命中只读排查结论（会话 `93664511` 验证，全部假阳性，零真实源码泄漏，无需改业务源码或重编）**：
+  - 范围与核验：隔离包 `lumind-ide`（`36,806,432 B`）中 4 处物理位置全在 `__TEXT,__const` 只读常量段；`src-tauri/src/*.rs` 与 `dist-next/`（148 个文本文件）均为 **0 命中**；`scanMachOFileStreaming` 提取 `3,000,833` 字符未触及 16 MiB 上限，UTF-16LE/BE 无命中。
+  - **HIT #1**（`brand` / `brand-core-v2` `values[12]`，ASCII 7 B，`0x1738a44`，`+0x10a44`，熵 `4.727`）：第三方 crate `brotli-decompressor 5.0.3` `src/dictionary/mod.rs:1685`（RFC 7932 `kBrotliDictionary` 标准静态英文词典 `122,784 B` 逐字节一致，`word_len=7` 桶第 `737/2048` 词）。
+  - **HIT #2**（`brand` / `brand-core-v2` `values[12]`，ASCII 7 B，`0x173b76d`，`+0x1376d`，熵 `4.765`）：同上 `src/dictionary/mod.rs:2408`（`word_len=8` 桶第 `298/1024` 词 = 同词 + 尾部空格）。
+  - **HIT #3**（`brand` / `brand-core-v2` `values[0]` + `legacy-path` / `legacyDirectoryFragments[19]`，重叠同一处 3 B，`0x1b061f4`，`+0x3de1f4`，熵 `7.593`）：`tauri-codegen` 内嵌 Brotli 压缩前端资产（`6cb1d340...7f54.js`，对应明文 `dist-next/assets/ts.worker-CLK2JSwm.js`，解压 `11,407,728 B` 后扫描 **0 命中**）高熵密文随机 3B 碰撞。
+  - **HIT #4**（`brand` / `brand-core-v2` `values[0]`，3 B，`0x1c8e03a`，`+0x56603a`，熵 `7.551`）：`tauri-codegen` 内嵌 Brotli 压缩前端资产（`cbfba41f...f51e.js`，对应明文 `dist-next/assets/vendor-C7YqwM2W.js`，解压 `706,811 B` 后扫描 **0 命中**）高熵密文随机 3B 碰撞。
+  - 后续可选增强：如需把 `--phase bundle` 做成 `rc=0`，可单开独立审计增强单（Brotli 压缩资产解压扫描 + RFC 7932 静态词典精确块 SHA-256 识别），不涉及业务代码改动。
 
 ## 5. 隔离包 `OpenLumind Next.app` 只读实查
 
@@ -81,10 +88,10 @@ source_of_truth: design/status/current.json
 - **未销账项**：
   1. `OpenLumind Next.app` 仅完成 `18787` 端口冒烟，**未完成真实桌面端全链路验收**：真实付费/本地模型流式、系统 `.zip`/`.sqlite` 文件选择器、原生拖放、失焦通知权限、真实 LSP 启动、OAuth、TCC/钥匙串、SSH 真实主机、mitmproxy 抓包、在线扩展市场、更新端点、UI-7 全页面与 Plan 执行按钮。
   2. 真实 WKWebView 跨进程锁、存储可见性、崩溃/重启持久化与私密窗口跨重启边界待验。
-  3. `--phase bundle` 透明明细中的 `lumind-ide` 5 项待查与其余未压制项需按类别核清并留痕。
+  3. `--phase bundle` 全部 27 项已查清底牌（零真实源码/资源泄漏）：`lumind-ide` 5 项假阳性（只读会话 `93664511` 验证）+ `frozen_entry_next.py:57` 防护黑名单 2 项 + CPython 3.12/`certifi` 20 项；如需 `rc=0` 可单开独立审计增强单。
   4. 工具契约仍有 **18 部分 / 59 缺失**（含 `task_create.scope` 缺失需产品决策、P0-3 未销账、`search_tools` 为部分支持且 `loadable=0`、`browser` 仅部分 action）。
   5. `product/scripts/next_acceptance.txt` 维持 `pending`，正式构建/安装门禁持续拦截；未获得用户明确授权不得重装 `~/Applications/OpenLumind.app`、不得合入 `dev`/`main`。
 - **建议下一步**：
   1. 使用独立临时 `TEST_HOME` 启动隔离包 `OpenLumind Next.app` 执行真机试驾与逐项验收清单核对（严禁污染 `~/.openlumind/` 与 `~/Library/Application Support/ai.openlumind`）。
-  2. 核查 `--phase bundle` 中 `lumind-ide` 5 项待查命中并决定是否清理或登记规则说明。
+  2. 如需将 `--phase bundle` 收敛至 `rc=0`，单开独立审计增强单（Brotli 压缩资产解压扫描 + RFC 7932 静态词典精确块 SHA-256 识别），无需改动业务源码或重编。
   3. 由用户拍板 `task_create.scope` 产品语义与后续工具面排期；在所有真机验收项与用户确认完成前，保持 `next_acceptance.txt = pending` 与正式版 `83258131…` 不动。

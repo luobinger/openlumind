@@ -16,7 +16,7 @@ source_of_truth: product/app/src-tauri/tauri.next.conf.json
 >   HOME="$TEST_HOME" open -n "/Users/luobinger/projects/10.openlumind/product/app/target-next/release/bundle/macos/OpenLumind Next.app"
 >   ```
 > - **正式已装包**：`~/Applications/OpenLumind.app` 未变，仍为 2026-12-19 回滚版（详见 [current.json](../status/current.json)）；未经用户明确授权不得重装/切流。
-> - **静态与独立性门禁**：`verify:ipc` **557/557**、静态业务 IPC **240/557（43.1%）**、工具契约 **92 = 15/18/59**、`verify:arch` **325 文件 0 违规**、`verify-next-independence.test.mjs` **37/37**；`--phase source` ok=true/0 阻断，`--phase bundle` 0 缺失/0 partial/`automation-server` 0 命中/27 项未压制透明明细（含 `frozen_entry_next.py:57` 防护清单、`lumind-ide` 5 项待查、CPython/`certifi` 20 项等）。详见[2026-12-21 里程碑日志](../status/session_log_2026-12-21_独立化收口_隔离包构建与扫描门禁全链对齐.md)。
+> - **静态与独立性门禁**：`verify:ipc` **557/557**、静态业务 IPC **240/557（43.1%）**、工具契约 **92 = 15/18/59**、`verify:arch` **325 文件 0 违规**、`verify-next-independence.test.mjs` **37/37**；`--phase source` ok=true/0 阻断，`--phase bundle` 0 缺失/0 partial/`automation-server` 0 命中/27 项透明明细均已查清底牌、零真实泄漏（`lumind-ide` 5 项全部假阳性：`brotli-decompressor` RFC 7932 静态词典 2 + 内嵌 Brotli 压缩资产随机 3B 碰撞 3，`frozen_entry_next.py:57` 防护黑名单 2，CPython 3.12/`certifi` 20）。详见[2026-12-21 里程碑日志](../status/session_log_2026-12-21_独立化收口_隔离包构建与扫描门禁全链对齐.md)。
 >
 > **现状纠偏（2026-12-20 历史快照，第五批本地隔离候选 AV63 `audit-AV63-joint` @ `b412d6ac`，树 `e1076ee4…`；父 `24534679` 与 `264ec501`，合并基 `91a91dbb`；经 AS63/AU `24534679`、AT `264ec501`，基线 `2e35dbbd`；历史 AP `68607622`、AC `5a530d00`、S `a03db25c` 保留快照）**
 > - **切流后已回滚**：Phase 4-C 覆盖安装的 `42dfeb99…` 因真实桌面端仍含演示桩，`~/Applications/OpenLumind.app` 已回滚至上一版可用正式版（`83258131…`，见 [current.json](../status/current.json)）；**禁止未经用户明确指令重新打包/重装**，切流需另行确认。
