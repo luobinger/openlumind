@@ -1,9 +1,9 @@
 // 真实浏览器守卫的运行设施：只启动本仓库前端 + 独立无头 Chromium（临时 profile）。
 // 不读取用户 Chrome profile，不连接任何真实网关或用户数据。
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, statSync } from "node:fs";
-import { homedir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { homedir, userInfo } from "node:os";
+import { delimiter, dirname, isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import net from "node:net";
 
@@ -15,26 +15,67 @@ function existing(path) {
   }
 }
 
+function existingDir(path) {
+  try {
+    return existsSync(path) && statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+function osHome() {
+  try {
+    return userInfo().homedir;
+  } catch {
+    return "";
+  }
+}
+
+function unique(values) {
+  return [...new Set(values.filter(Boolean))];
+}
+
 function numericSuffix(name) {
   const match = /-(\d+)$/.exec(name);
   return match ? Number(match[1]) : 0;
 }
 
-function cacheRoots() {
+function msPlaywrightDirs(home) {
+  if (!home) return [];
   return [
-    process.env.PLAYWRIGHT_BROWSERS_PATH,
-    join(homedir(), "Library", "Caches", "ms-playwright"),
-    join(homedir(), ".cache", "ms-playwright"),
-    join(homedir(), "AppData", "Local", "ms-playwright"),
-  ].filter(Boolean);
+    join(home, "Library", "Caches", "ms-playwright"),
+    join(home, ".cache", "ms-playwright"),
+    join(home, "AppData", "Local", "ms-playwright"),
+  ];
+}
+
+function cacheRoots() {
+  if (process.env.PLAYWRIGHT_BROWSERS_PATH) {
+    return [process.env.PLAYWRIGHT_BROWSERS_PATH];
+  }
+  const roots = [
+    process.env.XDG_CACHE_HOME ? join(process.env.XDG_CACHE_HOME, "ms-playwright") : "",
+    ...msPlaywrightDirs(homedir()),
+    // 隔离 HOME 会改写 os.homedir()，但独立无头 Chromium 缓存（ms-playwright）属于工具缓存而非用户 Chrome profile。
+    // 仅在未显式指定 PLAYWRIGHT_BROWSERS_PATH 时回退到系统账号 home 下的 ms-playwright 目录。
+    ...msPlaywrightDirs(osHome()),
+  ];
+  return unique(roots);
 }
 
 function chromiumCandidates() {
+  if (process.env.OPENLUMIND_TEST_CHROMIUM) {
+    return [process.env.OPENLUMIND_TEST_CHROMIUM];
+  }
   const out = [];
-  if (process.env.OPENLUMIND_TEST_CHROMIUM) out.push(process.env.OPENLUMIND_TEST_CHROMIUM);
   for (const root of cacheRoots()) {
     if (!existsSync(root)) continue;
-    const entries = readdirSync(root).sort((a, b) => numericSuffix(b) - numericSuffix(a));
+    let entries;
+    try {
+      entries = readdirSync(root).sort((a, b) => numericSuffix(b) - numericSuffix(a));
+    } catch {
+      continue;
+    }
     for (const entry of entries) {
       const base = join(root, entry);
       if (entry.startsWith("chromium_headless_shell-")) {
@@ -68,24 +109,86 @@ export function findChromiumExecutable() {
   return null;
 }
 
+function expandPlaywrightCandidate(candidate) {
+  if (!candidate) return [];
+  if (isAbsolute(candidate) && existingDir(candidate)) {
+    return [join(candidate, "index.mjs"), join(candidate, "index.js")];
+  }
+  return [candidate];
+}
+
+function playwrightCandidatesFromRoot(root) {
+  if (!root) return [];
+  return [
+    join(root, "playwright-core", "index.mjs"),
+    join(root, "@playwright", "cli", "node_modules", "playwright-core", "index.mjs"),
+    join(root, "playwright", "index.mjs"),
+  ];
+}
+
+function playwrightCandidatesFromPath() {
+  const pathEnv = process.env.PATH || "";
+  if (!pathEnv) return [];
+  const names = process.platform === "win32" ? ["playwright-cli.cmd", "playwright-cli"] : ["playwright-cli"];
+  const out = [];
+  for (const dir of pathEnv.split(delimiter)) {
+    if (!dir) continue;
+    for (const name of names) {
+      const bin = join(dir, name);
+      if (!existing(bin)) continue;
+      let target = bin;
+      try {
+        target = realpathSync(bin);
+      } catch {
+        continue;
+      }
+      const pkgDir = dirname(target);
+      out.push(
+        join(pkgDir, "node_modules", "playwright-core", "index.mjs"),
+        join(pkgDir, "node_modules", "playwright", "index.mjs"),
+      );
+      const prefixModules = join(dirname(dir), "lib", "node_modules");
+      out.push(...playwrightCandidatesFromRoot(prefixModules));
+    }
+  }
+  return out;
+}
+
 async function importFirst(candidates) {
-  for (const candidate of candidates) {
-    if (!candidate) continue;
-    try {
-      const specifier = isAbsolute(candidate) ? pathToFileURL(candidate).href : candidate;
-      const mod = await import(specifier);
-      if (mod?.chromium?.launch) return mod;
-    } catch {
-      // 尝试下一个候选位置
+  for (const raw of unique(candidates)) {
+    for (const candidate of expandPlaywrightCandidate(raw)) {
+      if (!candidate) continue;
+      try {
+        const specifier = isAbsolute(candidate) ? pathToFileURL(candidate).href : candidate;
+        const mod = await import(specifier);
+        if (mod?.chromium?.launch) return mod;
+      } catch {
+        // 尝试下一个候选位置
+      }
     }
   }
   return null;
 }
 
 export async function loadPlaywright() {
-  const candidates = [];
-  if (process.env.OPENLUMIND_PLAYWRIGHT_CORE) candidates.push(process.env.OPENLUMIND_PLAYWRIGHT_CORE);
-  candidates.push("playwright-core", "playwright");
+  if (process.env.OPENLUMIND_PLAYWRIGHT_CORE) {
+    return importFirst([process.env.OPENLUMIND_PLAYWRIGHT_CORE]);
+  }
+  const candidates = ["playwright-core", "playwright"];
+  if (process.env.NODE_PATH) {
+    for (const root of process.env.NODE_PATH.split(delimiter)) {
+      candidates.push(...playwrightCandidatesFromRoot(root));
+    }
+  }
+  // 隔离 HOME 下 npm root -g 看不到 ~/.npmrc 里的 prefix，但 PATH 上的 playwright-cli 仍指向同一份离线依赖。
+  candidates.push(...playwrightCandidatesFromPath());
+  const prefix = process.env.npm_config_prefix || process.env.NPM_CONFIG_PREFIX || "";
+  if (prefix) {
+    candidates.push(
+      ...playwrightCandidatesFromRoot(join(prefix, "lib", "node_modules")),
+      ...playwrightCandidatesFromRoot(join(prefix, "node_modules")),
+    );
+  }
   let globalRoot = "";
   try {
     globalRoot = execFileSync("npm", ["root", "-g"], {
@@ -95,18 +198,14 @@ export async function loadPlaywright() {
   } catch {
     // npm 不可用时退回已知目录
   }
-  const roots = [
+  const roots = unique([
     globalRoot,
     join(homedir(), ".npm-global", "lib", "node_modules"),
     "/opt/homebrew/lib/node_modules",
     "/usr/local/lib/node_modules",
-  ].filter(Boolean);
+  ]);
   for (const root of roots) {
-    candidates.push(
-      join(root, "playwright-core", "index.mjs"),
-      join(root, "@playwright", "cli", "node_modules", "playwright-core", "index.mjs"),
-      join(root, "playwright", "index.mjs"),
-    );
+    candidates.push(...playwrightCandidatesFromRoot(root));
   }
   return importFirst(candidates);
 }
@@ -162,7 +261,9 @@ export async function launchBrowser() {
   if (!pw || !executablePath) {
     return {
       available: false,
-      reason: !pw ? "playwright-core 不可用" : "未找到独立 Chromium 可执行文件",
+      reason: !pw
+        ? "playwright-core 不可用（可设置 OPENLUMIND_PLAYWRIGHT_CORE 或确保 playwright-cli 在 PATH）"
+        : "未找到独立 Chromium 可执行文件（可设置 OPENLUMIND_TEST_CHROMIUM 或 PLAYWRIGHT_BROWSERS_PATH）",
     };
   }
   const browser = await pw.chromium.launch({ headless: true, executablePath });
