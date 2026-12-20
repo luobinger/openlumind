@@ -2046,3 +2046,126 @@ test("Python import closure follows indented imports while module docstrings do 
   // Docstring reference MUST NOT pull unrelated release script into source closure.
   assert.equal(report.blockingFindings.some((f) => f.location.startsWith("product/scripts/install_app.sh")), false);
 });
+
+test("exactExemptions match only exact path, line, category, lineSha256 and fileSha256 (fail-closed)", (t) => {
+  const sha256Hex = (input) => createHash("sha256").update(input).digest("hex");
+  const fixture = createFixture(t);
+  createSourceCoverage(fixture.repo);
+
+  const skillRel = "product/local_brain_gateway/bundled_skills/sample-skill/SKILL.md";
+  const line1 = "# Sample Skill";
+  const line2 = "Reference author zzbrandalpha in prose.";
+  const skillText = `${line1}\n${line2}\n`;
+  writeRel(fixture.repo, skillRel, skillText);
+
+  const skillFileSha = sha256Hex(Buffer.from(skillText, "utf8"));
+  const skillLineSha = sha256Hex(Buffer.from(line2, "utf8"));
+
+  const validExemption = {
+    path: skillRel,
+    line: 2,
+    category: "brand",
+    lineSha256: skillLineSha,
+    fileSha256: skillFileSha,
+    reason: "approved third-party book author citation",
+  };
+
+  // 1. Exact match passes with blocking=0 and exempted=1 (raw value never leaked).
+  const okRules = baseRules({ requiredCoverage: [], exactExemptions: [validExemption] });
+  const okReport = verifyNextIndependence({ rules: okRules, root: fixture.repo, phase: "source" });
+  assert.equal(okReport.ok, true);
+  assert.equal(okReport.summary.blockingFindings, 0);
+  assert.equal(okReport.summary.exemptedFindings, 1);
+  assert.equal(okReport.exemptedFindings[0].location, `${skillRel}:2`);
+  assert.equal(okReport.exemptedFindings[0].category, "brand");
+  const okHuman = formatHumanReport(okReport);
+  assert.match(okHuman, /1 exempted/);
+  assert.equal(okHuman.includes("zzbrandalpha"), false);
+  assert.equal(JSON.stringify(okReport).includes("zzbrandalpha"), false);
+
+  // 2. Changing the exempted line invalidates the exemption and blocks again.
+  writeRel(fixture.repo, skillRel, `${line1}\nReference author zzbrandalpha edited.\n`);
+  const modifiedLineReport = verifyNextIndependence({ rules: okRules, root: fixture.repo, phase: "source" });
+  assert.equal(modifiedLineReport.ok, false);
+  assert.equal(modifiedLineReport.summary.blockingFindings, 1);
+  assert.equal(modifiedLineReport.summary.exemptedFindings, 0);
+
+  // 3. Changing another line (fileSha256 mismatch) invalidates the exemption even if target line matches.
+  writeRel(fixture.repo, skillRel, `${line1} changed\n${line2}\n`);
+  const modifiedFileReport = verifyNextIndependence({ rules: okRules, root: fixture.repo, phase: "source" });
+  assert.equal(modifiedFileReport.ok, false);
+  assert.equal(modifiedFileReport.summary.blockingFindings, 1);
+  assert.equal(modifiedFileReport.summary.exemptedFindings, 0);
+
+  // 4. Shifting the line number invalidates the exemption.
+  writeRel(fixture.repo, skillRel, `${line1}\n\n${line2}\n`);
+  const shiftedLineReport = verifyNextIndependence({ rules: okRules, root: fixture.repo, phase: "source" });
+  assert.equal(shiftedLineReport.ok, false);
+  assert.equal(shiftedLineReport.summary.blockingFindings, 1);
+  assert.equal(shiftedLineReport.summary.exemptedFindings, 0);
+
+  // 5. Same content at a different path is NOT exempted.
+  writeRel(fixture.repo, skillRel, skillText);
+  const otherRel = "product/local_brain_gateway/bundled_skills/other-skill/SKILL.md";
+  writeRel(fixture.repo, otherRel, skillText);
+  const otherPathReport = verifyNextIndependence({ rules: okRules, root: fixture.repo, phase: "source" });
+  assert.equal(otherPathReport.ok, false);
+  assert.equal(otherPathReport.summary.blockingFindings, 1);
+  assert.equal(otherPathReport.summary.exemptedFindings, 1);
+  assert.ok(otherPathReport.blockingFindings.some((f) => f.location === `${otherRel}:2`));
+
+  // 6. Wrong category does NOT exempt the hit.
+  const wrongCategoryReport = verifyNextIndependence({
+    rules: baseRules({ requiredCoverage: [], exactExemptions: [{ ...validExemption, category: "legacy-domain" }] }),
+    root: fixture.repo,
+    phase: "source",
+  });
+  assert.equal(wrongCategoryReport.ok, false);
+  assert.ok(wrongCategoryReport.blockingFindings.some((f) => f.location === `${skillRel}:2`));
+  assert.equal(wrongCategoryReport.summary.exemptedFindings, 0);
+});
+
+test("validateRules rejects invalid exactExemptions entries with RulesError (rc=2 via CLI)", (t) => {
+  const validSha = "a".repeat(64);
+  const base = {
+    path: "product/local_brain_gateway/bundled_skills/sample/SKILL.md",
+    line: 22,
+    category: "brand",
+    lineSha256: validSha,
+    fileSha256: validSha,
+    reason: "third-party citation",
+  };
+  const badEntries = [
+    { ...base, path: "product/local_brain_gateway/bundled_skills/*/SKILL.md" },
+    { ...base, path: "../outside.md" },
+    { ...base, path: "/abs/path.md" },
+    { ...base, line: 0 },
+    { ...base, line: 1.5 },
+    { ...base, category: "" },
+    { ...base, lineSha256: undefined },
+    { ...base, fileSha256: undefined },
+    { ...base, lineSha256: "not-a-sha" },
+    { ...base, fileSha256: `${validSha} extra` },
+    { ...base, reason: "   " },
+    { ...base, extraField: true },
+  ];
+  for (const entry of badEntries) {
+    assert.throws(
+      () => validateRules(baseRules({ exactExemptions: [entry] })),
+      RulesError,
+    );
+  }
+  assert.throws(
+    () => validateRules(baseRules({ exactExemptions: [base, { ...base }] })),
+    RulesError,
+  );
+  // CLI returns exit code 2 when exactExemptions is missing sha256.
+  const fixture = createFixture(t);
+  createSourceCoverage(fixture.repo);
+  const badRulesPath = join(fixture.dir, "bad-rules.json");
+  writeFileSync(badRulesPath, JSON.stringify(baseRules({
+    exactExemptions: [{ path: base.path, line: base.line, category: base.category, reason: base.reason }],
+  })), "utf8");
+  const cli = runCli(fixture, ["--phase", "source", "--root", fixture.repo, "--rules", badRulesPath]);
+  assert.equal(cli.status, 2);
+});

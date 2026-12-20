@@ -577,6 +577,65 @@ export function validateRules(rules, options = {}) {
     normalizeRulePath(entry, "rules.legacyDirectoryFragments"),
   );
 
+  const EXEMPTION_ALLOWED_KEYS = new Set([
+    "path",
+    "line",
+    "category",
+    "lineSha256",
+    "fileSha256",
+    "reason",
+  ]);
+  let exactExemptions = [];
+  if (rules.exactExemptions !== undefined) {
+    if (!Array.isArray(rules.exactExemptions)) {
+      throw new RulesError("rules.exactExemptions must be an array");
+    }
+    const seenExemptions = new Set();
+    exactExemptions = rules.exactExemptions.map((entry, index) => {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+        throw new RulesError(`rules.exactExemptions[${index}] must be an object`);
+      }
+      for (const key of Object.keys(entry)) {
+        if (!EXEMPTION_ALLOWED_KEYS.has(key)) {
+          throw new RulesError(`rules.exactExemptions[${index}] contains unknown field`);
+        }
+      }
+      const normalizedPath = normalizeRulePath(entry.path, `rules.exactExemptions[${index}].path`);
+      if (/[*?[\]]/.test(entry.path) || /[*?[\]]/.test(normalizedPath)) {
+        throw new RulesError(`rules.exactExemptions[${index}].path must be an exact path without wildcards`);
+      }
+      if (!Number.isInteger(entry.line) || entry.line < 1) {
+        throw new RulesError(`rules.exactExemptions[${index}].line must be a positive integer`);
+      }
+      if (typeof entry.category !== "string" || entry.category.trim() === "") {
+        throw new RulesError(`rules.exactExemptions[${index}].category must be a non-empty string`);
+      }
+      const category = entry.category.trim();
+      if (typeof entry.lineSha256 !== "string" || !SHA256_HEX_RE.test(entry.lineSha256)) {
+        throw new RulesError(`rules.exactExemptions[${index}].lineSha256 must be a 64-character hex sha256 digest`);
+      }
+      if (typeof entry.fileSha256 !== "string" || !SHA256_HEX_RE.test(entry.fileSha256)) {
+        throw new RulesError(`rules.exactExemptions[${index}].fileSha256 must be a 64-character hex sha256 digest`);
+      }
+      if (typeof entry.reason !== "string" || entry.reason.trim() === "") {
+        throw new RulesError(`rules.exactExemptions[${index}].reason must be a non-empty string`);
+      }
+      const key = `${normalizedPath}\u0000${entry.line}\u0000${category}`;
+      if (seenExemptions.has(key)) {
+        throw new RulesError(`rules.exactExemptions[${index}] duplicates an existing exemption`);
+      }
+      seenExemptions.add(key);
+      return {
+        path: normalizedPath,
+        line: entry.line,
+        category,
+        lineSha256: entry.lineSha256.toLowerCase(),
+        fileSha256: entry.fileSha256.toLowerCase(),
+        reason: entry.reason.trim(),
+      };
+    });
+  }
+
   let requiredCoverage = [];
   if (rules.requiredCoverage !== undefined) {
     if (!Array.isArray(rules.requiredCoverage)) {
@@ -616,6 +675,7 @@ export function validateRules(rules, options = {}) {
     legacyDirectories: [...new Set(legacyDirectories)],
     legacyDirectoryFragments: [...new Set(legacyDirectoryFragments)],
     requiredCoverage,
+    exactExemptions,
   };
 }
 
@@ -744,6 +804,7 @@ export function loadRulesWithMeta(rulesPath, options = {}) {
       matchModes,
       legacyDirectories: rules.legacyDirectories.length,
       legacyDirectoryFragments: rules.legacyDirectoryFragments.length,
+      exactExemptions: rules.exactExemptions.length,
     },
   };
 }
@@ -815,6 +876,12 @@ export function compileRules(rulesInput) {
       if (segments.length >= 2 && normalized) multiPartTokens.add(normalized);
     }
   }
+  const exactExemptionsByPath = new Map();
+  for (const exemption of rules.exactExemptions ?? []) {
+    const list = exactExemptionsByPath.get(exemption.path) ?? [];
+    list.push(exemption);
+    exactExemptionsByPath.set(exemption.path, list);
+  }
   return {
     version: rules.version,
     patterns,
@@ -827,6 +894,8 @@ export function compileRules(rulesInput) {
     legacyFragments,
     legacyFragmentRegexes: legacyFragments.map((entry) => compileLegacyFragmentRegex(entry.lower)),
     requiredCoverage: rules.requiredCoverage,
+    exactExemptions: rules.exactExemptions ?? [],
+    exactExemptionsByPath,
   };
 }
 
@@ -3400,7 +3469,19 @@ function buildLineMeta(rel, text, ctx) {
   return meta.size > 0 ? meta : null;
 }
 
-function scanTextLine(line, lineNo, rel, classification, ctx, coveredFragments, lineStatus = null) {
+function findExactExemption(compiled, rel, lineNo, category, line, fileSha256) {
+  const entries = compiled.exactExemptionsByPath?.get(rel);
+  if (!entries || entries.length === 0) return null;
+  if (typeof fileSha256 !== "string" || !SHA256_HEX_RE.test(fileSha256)) return null;
+  const candidate = entries.find((entry) => entry.line === lineNo && entry.category === category);
+  if (!candidate) return null;
+  if (!digestsEqual(fileSha256.toLowerCase(), candidate.fileSha256)) return null;
+  const actualLineSha = createHash("sha256").update(Buffer.from(line, "utf8")).digest("hex");
+  if (!digestsEqual(actualLineSha, candidate.lineSha256)) return null;
+  return candidate;
+}
+
+function scanTextLine(line, lineNo, rel, classification, ctx, coveredFragments, lineStatus = null, fileSha256 = null) {
   if (lineStatus && (lineStatus.kind === "excluded-script" || lineStatus.kind === "optional-disabled-dep")) {
     return;
   }
@@ -3408,6 +3489,35 @@ function scanTextLine(line, lineNo, rel, classification, ctx, coveredFragments, 
   const result = aggregateLineMatches(line, ctx.compiled);
   for (const hit of result.hits) {
     const keepBlocking = !(isGuardLiteral && hit.category === "legacy-path");
+    const exemption = keepBlocking
+      ? findExactExemption(ctx.compiled, rel, lineNo, hit.category, line, fileSha256)
+      : null;
+    if (exemption) {
+      ctx.store.add({
+        category: hit.category,
+        kind: "text",
+        rule: "exact-exemption",
+        file: rel,
+        line: lineNo,
+        column: 1,
+        classification: "exact-exemption",
+        area: classification.area,
+        blocking: false,
+        occurrences: hit.occurrences,
+      });
+      if (ctx.exemptedRecords) {
+        ctx.exemptedRecords.push({
+          category: hit.category,
+          kind: "text",
+          rule: "exact-exemption",
+          location: `${ctx.matcher.redactPath(rel)}:${lineNo}`,
+          area: classification.area,
+          occurrences: hit.occurrences,
+          reason: ctx.matcher.redact(exemption.reason),
+        });
+      }
+      continue;
+    }
     ctx.store.add({
       category: hit.category,
       kind: "text",
@@ -3435,7 +3545,7 @@ function scanTextLine(line, lineNo, rel, classification, ctx, coveredFragments, 
   scanLegacyTextReferences(pathVariants, rel, lineNo, classification, ctx, coveredFragments, lineStatus);
 }
 
-function scanTextContent(text, rel, classification, ctx) {
+function scanTextContent(text, rel, classification, ctx, fileSha256 = null) {
   if (!text) return;
   const stripped = stripCommentsForFile(text, rel);
   const lineMeta = buildLineMeta(rel, text, ctx);
@@ -3452,7 +3562,7 @@ function scanTextContent(text, rel, classification, ctx) {
     if (line.endsWith("\r")) line = line.slice(0, -1);
     if (!line) continue;
     const lineStatus = lineMeta ? lineMeta.get(index + 1) : null;
-    scanTextLine(line, index + 1, rel, classification, ctx, coveredFragments, lineStatus);
+    scanTextLine(line, index + 1, rel, classification, ctx, coveredFragments, lineStatus, fileSha256);
   }
 }
 
@@ -3557,15 +3667,18 @@ function scanSingleFileBuffer(buffer, rel, classification, ctx) {
     }
     text = body.toString("utf16le");
   }
+  const fileSha256 = ctx.compiled.exactExemptionsByPath?.has(rel)
+    ? createHash("sha256").update(buffer).digest("hex")
+    : null;
   if (text !== null && !text.includes("\u0000")) {
-    scanTextContent(text, rel, classification, ctx);
+    scanTextContent(text, rel, classification, ctx, fileSha256);
     return;
   }
   if (isProbablyBinary(buffer, rel)) {
     scanBufferContent(buffer, rel, null, classification, ctx, 0, createArchiveBudget());
     return;
   }
-  scanTextContent(buffer.toString("utf8"), rel, classification, ctx);
+  scanTextContent(buffer.toString("utf8"), rel, classification, ctx, fileSha256);
 }
 
 function recordCoverageFileHit(ctx, rel, extraKey = null) {
@@ -5018,6 +5131,9 @@ function buildReport(ctx, coverageResults, missingCoverage) {
       location: f.location,
       occurrences: f.occurrences,
     }));
+  const exemptedFindings = (ctx.exemptedRecords ?? [])
+    .slice()
+    .sort((a, b) => compareText(a.location, b.location) || compareText(a.category, b.category));
   const ok = blockingCount === 0 && missingCoverage.length === 0 && effectivePartialCount === 0 && ctx.store.truncated === 0;
   return {
     ok,
@@ -5041,6 +5157,7 @@ function buildReport(ctx, coverageResults, missingCoverage) {
       findingsOccurrences: totalOccurrences,
       blockingFindings: blockingCount,
       nonBlockingFindings: nonBlockingCount,
+      exemptedFindings: exemptedFindings.length,
       blockingFindingsTruncated: Math.max(0, blockingCount - blockingFindings.length),
       findingsTruncated: ctx.store.truncated,
       missingCoverage: missingCoverage.length,
@@ -5093,6 +5210,7 @@ function buildReport(ctx, coverageResults, missingCoverage) {
       .map((entry) => ctx.matcher.redactPath(entry))
       .sort(compareText)
       .slice(0, 500),
+    exemptedFindings,
     blockingFindings,
   };
 }
@@ -5235,6 +5353,7 @@ export function verifyNextIndependence(options = {}, maybeOptions = {}) {
     referencedHistoryPaths: new Set(),
     referencedFrozenPaths: new Set(),
     guardDenylistRecords: [],
+    exemptedRecords: [],
     excludedNonNextScripts: [],
     excludedNonNextScriptNames: new Set(),
     optionalDisabledDeps: [],
@@ -5375,7 +5494,13 @@ export function formatHumanReport(report) {
     const rc = report.reachability;
     lines.push(`Reachability: roots=${rc.rootsCount}, edges=${rc.buildInputEdges}, unreachedDeps=${rc.unreachedDependencyFiles}, guardDenylist=${rc.guardDenylistCount}, excludedScripts=${rc.excludedNonNextScripts.length}, optionalDisabledDeps=${rc.optionalDisabledDeps.length}, thirdPartyAttribution=${rc.thirdPartyAttributionCount}`);
   }
-  lines.push(`Findings: ${summary.findingsTotal} (${summary.blockingFindings} blocking, ${summary.nonBlockingFindings} non-blocking), ${summary.findingsOccurrences} occurrences`);
+  lines.push(`Findings: ${summary.findingsTotal} (${summary.blockingFindings} blocking, ${summary.nonBlockingFindings} non-blocking, ${summary.exemptedFindings ?? 0} exempted), ${summary.findingsOccurrences} occurrences`);
+  if (report.exemptedFindings?.length > 0) {
+    lines.push(`Exempted locations (${report.exemptedFindings.length}):`);
+    for (const finding of report.exemptedFindings.slice(0, MAX_FINDINGS_IN_TEXT)) {
+      lines.push(`  - [${finding.category}/${finding.rule}] ${finding.location} (${finding.kind}, x${finding.occurrences})`);
+    }
+  }
   if (summary.findingsTruncated > 0) {
     lines.push(`Finding store truncated: ${summary.findingsTruncated} additional findings were not retained`);
   }
