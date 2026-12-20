@@ -1,11 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
+  chmodSync,
+  copyFileSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -13,7 +18,9 @@ import { fileURLToPath } from "node:url";
 import { deflateRawSync, gzipSync } from "node:zlib";
 
 import {
+  BUNDLE_REQUIRED_COVERAGE,
   DEFAULT_REQUIRED_COVERAGE,
+  SOURCE_REQUIRED_COVERAGE,
   RulesError,
   UsageError,
   classifyPath,
@@ -23,6 +30,8 @@ import {
   isLegacyPath,
   isUnderLegacyDirectory,
   loadRulesFile,
+  loadRulesWithMeta,
+  resolveRulesPath,
   validateRules,
   verifyNextIndependence,
 } from "../scripts/verify-next-independence.mjs";
@@ -137,10 +146,79 @@ function hasKind(findings, kind) {
   return findings.some((finding) => finding.kind === kind);
 }
 
+function sha256File(filePath) {
+  return createHash("sha256").update(readFileSync(filePath)).digest("hex");
+}
+
 function createNeutralCoverage(repo) {
   for (const entry of DEFAULT_REQUIRED_COVERAGE) {
     mkdirSync(join(repo, entry.path), { recursive: true });
+    writeRel(repo, `${entry.path}/.keep`, "neutral\n");
   }
+}
+
+function createSourceCoverage(repo) {
+  writeRel(repo, "product/app/src-next/main.tsx", "export const ok = true;\n");
+  writeRel(repo, "product/app/src-next/index.html", "<!doctype html><title>OpenLumind</title>\n");
+  writeRel(repo, "product/app/src-next/public/notices/notice.txt", "MIT\n");
+  writeRel(repo, "product/app/vite.next.config.ts", "export default {};\n");
+  writeRel(repo, "product/app/tsconfig.next.json", "{}\n");
+  writeRel(repo, "product/app/package.json", JSON.stringify({ dependencies: { "neutral-pkg": "1.0.0" } }));
+  writeRel(repo, "product/app/src-tauri/tauri.conf.json", JSON.stringify({ productName: "OpenLumind", identifier: "ai.openlumind" }));
+  writeRel(repo, "product/app/src-tauri/tauri.next.conf.json", JSON.stringify({ productName: "OpenLumind Next", identifier: "ai.openlumind.next" }));
+  writeRel(repo, "product/app/src-tauri/icons/icon.png", Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  writeRel(repo, "product/local_brain_gateway/bundled_skills/demo/SKILL.md", "# neutral\n");
+  writeRel(repo, "product/openlumind_browser/extension/manifest.json", JSON.stringify({ name: "OpenLumind", manifest_version: 3 }));
+  writeRel(repo, "product/openlumind_browser/extension/background.js", 'const HOST = "ai.openlumind.browser";\n');
+  writeRel(repo, "product/app/dist-next/index.html", "<!doctype html><title>OpenLumind</title>\n");
+  writeRel(repo, "product/app/dist-next/assets/main-abc123.js", "export const main = true;\n");
+  writeRel(repo, "product/app/node_modules/neutral-pkg/index.js", "export const value = 1;\n");
+  writeRel(repo, "product/app/node_modules/neutral-pkg/LICENSE", "MIT\n");
+}
+
+function writeExecutableRel(repo, rel, content = "#!/bin/sh\nexit 0\n") {
+  const abs = writeRel(repo, rel, content);
+  chmodSync(abs, 0o755);
+  return abs;
+}
+
+function createBundleCoverage(repo, options = {}) {
+  const triple = options.triple ?? "aarch64-apple-darwin";
+  const extDir = options.extensionDir ?? join(repo, "product/openlumind_browser/extension-next");
+  const bundleDir = options.bundleDir ?? join(repo, "product/app/target/release/bundle/macos/OpenLumind Next.app");
+  const sidecarPayloads = {
+    "automation-server": "#!/bin/sh\n# sidecar-auto\nexit 0\n",
+    "openlumind-brain": "#!/bin/sh\n# sidecar-brain\nexit 0\n",
+    "openlumind-browser-host": "#!/bin/sh\n# sidecar-host\nexit 0\n",
+  };
+  for (const [name, payload] of Object.entries(sidecarPayloads)) {
+    writeExecutableRel(repo, `product/app/src-tauri/binaries/${name}-${triple}`, payload);
+  }
+  const manifestJson = JSON.stringify({ name: "OpenLumind", manifest_version: 3 });
+  const bgJs = 'const HOST = "ai.openlumind.next.browser";\n';
+  mkdirSync(extDir, { recursive: true });
+  writeFileSync(join(extDir, "manifest.json"), manifestJson);
+  writeFileSync(join(extDir, "background.js"), bgJs);
+
+  const macosDir = join(bundleDir, "Contents", "MacOS");
+  const resExtDir = join(bundleDir, "Contents", "Resources", "browser-extension");
+  mkdirSync(macosDir, { recursive: true });
+  mkdirSync(resExtDir, { recursive: true });
+  writeFileSync(
+    join(bundleDir, "Contents", "Info.plist"),
+    `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>${options.bundleId ?? "ai.openlumind.next"}</string></dict></plist>\n`,
+  );
+  const mainBin = join(macosDir, "lumind-ide");
+  writeFileSync(mainBin, options.mainPayload ?? "#!/bin/sh\n# main-app\nexit 0\n");
+  chmodSync(mainBin, 0o755);
+  for (const [name, payload] of Object.entries(sidecarPayloads)) {
+    const exe = join(macosDir, name);
+    writeFileSync(exe, payload);
+    chmodSync(exe, 0o755);
+  }
+  writeFileSync(join(resExtDir, "manifest.json"), manifestJson);
+  writeFileSync(join(resExtDir, "background.js"), bgJs);
+  return { extDir, bundleDir };
 }
 
 const CRC_TABLE = (() => {
@@ -266,13 +344,14 @@ test("rule validation rejects malformed external rules without echoing values", 
     [null, /rules root must be a JSON object/],
     [{ version: 2, patterns: [] }, /rules\.version must be 1/],
     [{ version: 1 }, /rules\.patterns must be an array/],
+    [{ version: 1, patterns: [] }, /rules\.patterns must not be empty/],
     [{ version: 1, patterns: [{ id: "dup", category: "brand", match: "token", values: ["zzbrandalpha"] }, { id: "dup", category: "brand", match: "token", values: ["zzbrandbeta"] }] }, /must be unique/],
     [{ version: 1, patterns: [{ id: "x", category: "brand", match: "regex", values: ["zzbrandalpha"] }] }, /match must be token, domain, email or path/],
     [{ version: 1, patterns: [{ id: "x", category: "brand", match: "token", values: [] }] }, /values must be a non-empty array/],
-    [{ version: 1, patterns: [], legacyDirectories: ["../escape"] }, /must stay inside the repository/],
-    [{ version: 1, patterns: [], legacyDirectories: ["/abs/path"] }, /must be repo-relative paths/],
-    [{ version: 1, patterns: [], requiredCoverage: [{ path: "../out", kind: "x" }] }, /must stay inside the repository/],
-    [{ version: 1, patterns: [], requiredCoverage: [{ path: "product/app/dist-next", kind: "" }] }, /must be a non-empty string/],
+    [{ version: 1, patterns: [{ id: "x", category: "brand", match: "token", values: ["zzbrandalpha"] }], legacyDirectories: ["../escape"] }, /must stay inside the repository/],
+    [{ version: 1, patterns: [{ id: "x", category: "brand", match: "token", values: ["zzbrandalpha"] }], legacyDirectories: ["/abs/path"] }, /must be repo-relative paths/],
+    [{ version: 1, patterns: [{ id: "x", category: "brand", match: "token", values: ["zzbrandalpha"] }], requiredCoverage: [{ path: "../out", kind: "x" }] }, /must stay inside the repository/],
+    [{ version: 1, patterns: [{ id: "x", category: "brand", match: "token", values: ["zzbrandalpha"] }], requiredCoverage: [{ path: "product/app/dist-next", kind: "" }] }, /must be a non-empty string/],
   ];
   for (const [rules, expected] of invalidCases) {
     assert.throws(() => validateRules(rules), (error) => error instanceof RulesError && expected.test(error.message));
@@ -309,6 +388,7 @@ test("clean fixture passes with full required coverage and direct API parity", (
   createNeutralCoverage(fixture.repo);
   writeRel(fixture.repo, "product/app/src-next/App.tsx", "export function App() { return null; }\n");
   writeRel(fixture.repo, "product/app/dist-next/index.html", "<!doctype html><title>neutral</title>\n");
+  writeRel(fixture.repo, "product/app/dist-next/assets/main-neutral.js", "export const main = true;\n");
   writeRel(fixture.repo, "product/app/node_modules/neutral-pkg/index.js", "export const value = 1;\n");
   writeRel(fixture.repo, "product/app/node_modules/neutral-pkg/LICENSE", "MIT\n");
   writeRel(fixture.repo, "product/app/package.json", JSON.stringify({ dependencies: { "neutral-pkg": "1.0.0" } }));
@@ -318,9 +398,21 @@ test("clean fixture passes with full required coverage and direct API parity", (
   const rulesPath = writeRules(fixture.dir, rules);
 
   const jsonRun = runCli(fixture, ["--rules", rulesPath, "--root", fixture.repo, "--json"]);
-  assert.equal(jsonRun.status, 0, jsonRun.stderr);
-  assert.equal(jsonRun.stderr, "");
-  const report = JSON.parse(jsonRun.stdout);
+  assert.equal(jsonRun.status, 1, "neutral placeholder bundle/sidecar/extension must fail deep artifact checks");
+  const failingReport = JSON.parse(jsonRun.stdout);
+  assert.ok(failingReport.missingCoverage.length >= 1);
+
+  const sourceOnlyRules = baseRules({
+    requiredCoverage: [
+      { path: "product/app/dist-next", kind: "next-build-output" },
+      { path: "product/app/node_modules", kind: "production-dependencies" },
+    ],
+  });
+  const sourceRulesPath = writeRules(fixture.dir, sourceOnlyRules);
+  const okRun = runCli(fixture, ["--rules", sourceRulesPath, "--root", fixture.repo, "--json"]);
+  assert.equal(okRun.status, 0, okRun.stderr + okRun.stdout);
+  assert.equal(okRun.stderr, "");
+  const report = JSON.parse(okRun.stdout);
   assert.equal(report.ok, true);
   assert.equal(report.summary.blockingFindings, 0);
   assert.equal(report.summary.missingCoverage, 0);
@@ -328,22 +420,22 @@ test("clean fixture passes with full required coverage and direct API parity", (
   assert.equal(report.missingCoverage.length, 0);
   assert.ok(report.summary.filesScanned >= 4);
 
-  const humanRun = runCli(fixture, ["--rules", rulesPath, "--root", fixture.repo]);
+  const humanRun = runCli(fixture, ["--rules", sourceRulesPath, "--root", fixture.repo]);
   assert.equal(humanRun.status, 0);
   assert.match(humanRun.stdout, /Next independence scan: PASS/);
   assert.equal(humanRun.stderr, "");
 
-  const directA = verifyNextIndependence({ rules, root: fixture.repo });
-  const directB = verifyNextIndependence(rules, { root: fixture.repo });
+  const directA = verifyNextIndependence({ rules: sourceOnlyRules, root: fixture.repo });
+  const directB = verifyNextIndependence(sourceOnlyRules, { root: fixture.repo });
   assert.equal(directA.ok, directB.ok);
   assert.deepEqual(directA.summary, directB.summary);
   assert.equal(formatHumanReport(directA).includes("Next independence scan: PASS"), true);
   assert.throws(
-    () => verifyNextIndependence({ rules, root: join(fixture.dir, "missing-root") }),
+    () => verifyNextIndependence({ rules: sourceOnlyRules, root: join(fixture.dir, "missing-root") }),
     (error) => error instanceof UsageError && /root directory does not exist/.test(error.message),
   );
   assert.throws(
-    () => verifyNextIndependence({ rules, root: SCRIPT }),
+    () => verifyNextIndependence({ rules: sourceOnlyRules, root: SCRIPT }),
     (error) => error instanceof UsageError && /root must be a directory/.test(error.message),
   );
 });
@@ -356,7 +448,8 @@ test("missing required coverage fails, redacts its path and stays non-zero", (t)
       { path: "product/app/dist-next", kind: "next-build-output" },
     ],
   });
-  mkdirSync(join(fixture.repo, "product/app/dist-next"), { recursive: true });
+  writeRel(fixture.repo, "product/app/dist-next/index.html", "<!doctype html><title>OpenLumind</title>\n");
+  writeRel(fixture.repo, "product/app/dist-next/assets/main-abc.js", "export const ok = true;\n");
   const rulesPath = writeRules(fixture.dir, rules);
   const jsonRun = runCli(fixture, ["--rules", rulesPath, "--root", fixture.repo, "--json"]);
   assert.equal(jsonRun.status, 1);
@@ -364,7 +457,7 @@ test("missing required coverage fails, redacts its path and stays non-zero", (t)
   const report = JSON.parse(jsonRun.stdout);
   assert.equal(report.ok, false);
   assert.equal(report.summary.missingCoverage, 1);
-  assert.deepEqual(report.missingCoverage, [{ path: "<redacted>", kind: "next-build-output" }]);
+  assert.deepEqual(report.missingCoverage, [{ path: "<redacted>", kind: "next-build-output", reason: "missing" }]);
 
   const humanRun = runCli(fixture, ["--rules", rulesPath, "--root", fixture.repo]);
   assert.equal(humanRun.status, 1);
@@ -846,7 +939,8 @@ test("symlinks pointing at legacy trees block, while broken and cyclic links deg
   assert.ok(report.blockingFindings.some((finding) => finding.category === "symlink" && finding.location === "product/app/src-next/link-legacy"));
   assert.equal(report.blockingFindings.some((finding) => finding.location === "product/app/src-next/link-safe"), false);
 
-  const rulesPath = writeRules(fixture.dir, rules);
+  const cliRules = baseRules({ requiredCoverage: [{ path: "product/app/src-next/real.ts", kind: "config-file" }] });
+  const rulesPath = writeRules(fixture.dir, cliRules);
   symlinkSync("../missing-target", join(fixture.repo, "product/app/src-next/link-broken"));
   const brokenRun = runCli(fixture, ["--rules", rulesPath, "--root", fixture.repo, "--json"]);
   assert.equal(brokenRun.status, 1);
@@ -868,7 +962,7 @@ test("symlinks pointing at legacy trees block, while broken and cyclic links deg
 
 test("CLI human and JSON output only expose category counts and redacted locations", (t) => {
   const fixture = createFixture(t);
-  const rules = baseRules();
+  const rules = baseRules({ requiredCoverage: [{ path: "product/app/src-next", kind: "shipped-resources" }] });
   writeRel(fixture.repo, "product/app/src-next/zzlegacy-frag-entry.ts", [
     'import x from "../zzlegacy-src/x.js";',
     'export const value = "zzbrandalpha";',
@@ -933,28 +1027,348 @@ test("path-fragment rules with slashes stay segment-bounded and do not match hyp
 
 test("CLI accepts OPENLUMIND_INDEPENDENCE_RULES, prefers --rules, and fails closed when missing", (t) => {
   const fixture = createFixture(t);
+  createSourceCoverage(fixture.repo);
   const rules = baseRules({ requiredCoverage: [] });
-  writeRel(fixture.repo, "product/app/src-next/ok.ts", "export const ok = true;\n");
   const rulesPath = writeRules(fixture.dir, rules);
 
-  const missing = spawnSync(process.execPath, [SCRIPT, "--root", fixture.repo, "--json"], {
+  const missing = spawnSync(process.execPath, [SCRIPT, "--phase", "source", "--root", fixture.repo, "--json"], {
     encoding: "utf8",
     env: { ...process.env, OPENLUMIND_INDEPENDENCE_RULES: "" },
   });
   assert.equal(missing.status, 2);
   assert.match(missing.stderr, /OPENLUMIND_INDEPENDENCE_RULES is required/);
 
-  const viaEnv = spawnSync(process.execPath, [SCRIPT, "--root", fixture.repo, "--json"], {
+  const emptyCoverage = spawnSync(process.execPath, [SCRIPT, "--root", fixture.repo, "--json"], {
     encoding: "utf8",
     env: { ...process.env, OPENLUMIND_INDEPENDENCE_RULES: rulesPath },
   });
-  assert.equal(viaEnv.status, 0, viaEnv.stderr);
+  assert.equal(emptyCoverage.status, 2);
+  assert.match(emptyCoverage.stderr, /requiredCoverage must not be empty/);
+
+  const viaEnv = spawnSync(process.execPath, [SCRIPT, "--phase", "source", "--root", fixture.repo, "--json"], {
+    encoding: "utf8",
+    env: { ...process.env, OPENLUMIND_INDEPENDENCE_RULES: rulesPath },
+  });
+  assert.equal(viaEnv.status, 0, viaEnv.stderr + viaEnv.stdout);
   assert.equal(JSON.parse(viaEnv.stdout).ok, true);
 
   const badRulesPath = join(fixture.dir, "missing-rules.json");
-  const cliWins = spawnSync(process.execPath, [SCRIPT, "--rules", badRulesPath, "--root", fixture.repo], {
+  const cliWins = spawnSync(process.execPath, [SCRIPT, "--phase", "source", "--rules", badRulesPath, "--root", fixture.repo], {
     encoding: "utf8",
     env: { ...process.env, OPENLUMIND_INDEPENDENCE_RULES: rulesPath },
   });
   assert.equal(cliWins.status, 2);
+});
+
+test("rule sufficiency, integrity digest, sidecar sha256 and cross-cwd resolution fail closed", (t) => {
+  const fixture = createFixture(t);
+  createSourceCoverage(fixture.repo);
+  const rules = baseRules({ requiredCoverage: [] });
+  const rulesPath = writeRules(fixture.dir, rules);
+  const validSha = sha256File(rulesPath);
+  const badSha = "0".repeat(64);
+
+  // Insufficient rule sets must fail with exit 2.
+  const insufficientSets = [
+    { version: 1, patterns: [], legacyDirectories: ["product/app/zzlegacy-src"] },
+    { version: 1, patterns: [{ id: "t", category: "brand", match: "token", values: ["zzbrandalpha"] }], legacyDirectories: ["product/app/zzlegacy-src"] },
+    { version: 1, patterns: [{ id: "t", category: "brand", match: "token", values: ["zzbrandalpha"] }, { id: "d", category: "domain", match: "domain", values: ["zzold-domain.test"] }], legacyDirectories: ["product/app/zzlegacy-src"] },
+    { version: 1, patterns: baseRules().patterns, legacyDirectories: [], legacyDirectoryFragments: [] },
+  ];
+  for (const [index, bad] of insufficientSets.entries()) {
+    const p = join(fixture.dir, `insufficient-${index}.json`);
+    writeFileSync(p, JSON.stringify(bad));
+    const res = runCli(fixture, ["--phase", "source", "--rules", p, "--root", fixture.repo]);
+    assert.equal(res.status, 2, `insufficient rules #${index} must fail`);
+    assertNoRuleLeak(res.stderr, baseRules());
+  }
+
+  // --require-integrity without digest or sidecar must fail.
+  const noDigest = runCli(fixture, ["--phase", "source", "--require-integrity", "--rules", rulesPath, "--root", fixture.repo]);
+  assert.equal(noDigest.status, 2);
+  assert.match(noDigest.stderr, /integrity digest required/);
+
+  // Explicit --rules-sha256 verified and mismatch rejected.
+  const goodExplicit = runCli(fixture, ["--phase", "source", "--require-integrity", "--rules", rulesPath, "--rules-sha256", validSha, "--root", fixture.repo, "--json"]);
+  assert.equal(goodExplicit.status, 0, goodExplicit.stderr + goodExplicit.stdout);
+  const report = JSON.parse(goodExplicit.stdout);
+  assert.equal(report.rulesMeta.sha256, validSha);
+  assert.equal(report.rulesMeta.integrityVerified, true);
+  assert.equal(report.rulesMeta.integritySource, "explicit");
+  assertNoRuleLeak(goodExplicit.stdout, rules);
+
+  const badExplicit = runCli(fixture, ["--phase", "source", "--require-integrity", "--rules", rulesPath, "--rules-sha256", badSha, "--root", fixture.repo]);
+  assert.equal(badExplicit.status, 2);
+  assert.match(badExplicit.stderr, /sha256 mismatch/);
+
+  const malformedSha = runCli(fixture, ["--phase", "source", "--require-integrity", "--rules", rulesPath, "--rules-sha256", "not-a-sha", "--root", fixture.repo]);
+  assert.equal(malformedSha.status, 2);
+
+  // Sidecar <rules>.sha256 works in standard `shasum -a 256` format.
+  writeFileSync(`${rulesPath}.sha256`, `${validSha}  rules.json\n`);
+  const goodSidecar = runCli(fixture, ["--phase", "source", "--require-integrity", "--rules", rulesPath, "--root", fixture.repo, "--json"]);
+  assert.equal(goodSidecar.status, 0, goodSidecar.stderr + goodSidecar.stdout);
+  assert.equal(JSON.parse(goodSidecar.stdout).rulesMeta.integritySource, "sidecar");
+  // Malformed or mismatched sidecar fails even without --require-integrity.
+  writeFileSync(`${rulesPath}.sha256`, `${badSha}  rules.json\n`);
+  const badSidecar = runCli(fixture, ["--phase", "source", "--rules", rulesPath, "--root", fixture.repo]);
+  assert.equal(badSidecar.status, 2);
+  rmSync(`${rulesPath}.sha256`);
+
+  // Same relative rules path resolves consistently via INIT_CWD across cwds,
+  // and refuses ambiguity when different files share the same relative path.
+  const relRules = "audit-rules/rules.json";
+  const initDir = join(fixture.dir, "caller-root");
+  const childCwd = join(initDir, "product", "app");
+  mkdirSync(join(initDir, "audit-rules"), { recursive: true });
+  mkdirSync(childCwd, { recursive: true });
+  writeFileSync(join(initDir, relRules), JSON.stringify(rules));
+  assert.equal(resolveRulesPath(relRules, { cwd: childCwd, initCwd: initDir }), join(initDir, relRules));
+
+  mkdirSync(join(childCwd, "audit-rules"), { recursive: true });
+  writeFileSync(join(childCwd, relRules), JSON.stringify({ ...rules, legacyDirectories: ["product/app/other"] }));
+  assert.throws(
+    () => resolveRulesPath(relRules, { cwd: childCwd, initCwd: initDir }),
+    (error) => error instanceof UsageError && /ambiguous relative rules path/.test(error.message),
+  );
+
+  // loadRulesWithMeta exposes metadata and never returns empty rules.
+  const loaded = loadRulesWithMeta(rulesPath, { expectedSha256: validSha, requireIntegrity: true, requireSufficient: true });
+  assert.equal(loaded.meta.sha256, validSha);
+  assert.equal(loaded.meta.patterns, rules.patterns.length);
+  assert.ok(SOURCE_REQUIRED_COVERAGE.length >= 10);
+  assert.ok(BUNDLE_REQUIRED_COVERAGE.length >= 2);
+});
+
+test("phase separation: source ignores future bundle while bundle checks dynamic target, symlinks, freshness and skip bypass", (t) => {
+  const fixture = createFixture(t);
+  createSourceCoverage(fixture.repo);
+  const rules = baseRules({ requiredCoverage: [] });
+  const rulesPath = writeRules(fixture.dir, rules);
+
+  // Phase=source passes without binaries, extension-next or .app bundle.
+  const sourceRun = runCli(fixture, ["--phase", "source", "--rules", rulesPath, "--root", fixture.repo, "--json"]);
+  assert.equal(sourceRun.status, 0, sourceRun.stderr + sourceRun.stdout);
+  assert.equal(JSON.parse(sourceRun.stdout).phase, "source");
+
+  // Phase=bundle fails when bundle outputs do not exist yet.
+  const bundleMissing = runCli(fixture, ["--phase", "bundle", "--rules", rulesPath, "--root", fixture.repo, "--json"]);
+  assert.equal(bundleMissing.status, 1);
+  assert.ok(JSON.parse(bundleMissing.stdout).missingCoverage.length >= 3);
+
+  // External dynamic target dir outside repo root is fully validated and scanned.
+  const externalTarget = join(fixture.dir, "external-target");
+  const externalBundle = join(externalTarget, "release", "bundle", "macos", "OpenLumind Next.app");
+  const { extDir, bundleDir } = createBundleCoverage(fixture.repo, { bundleDir: externalBundle });
+  const okExternal = runCli(fixture, [
+    "--phase", "bundle",
+    "--rules", rulesPath,
+    "--root", fixture.repo,
+    "--target-dir", externalTarget,
+    "--extension-dir", extDir,
+    "--json",
+  ]);
+  assert.equal(okExternal.status, 0, okExternal.stderr + okExternal.stdout);
+  const okReport = JSON.parse(okExternal.stdout);
+  const bundleCov = okReport.coverage.find((entry) => entry.kind === "next-bundle-output");
+  assert.ok(bundleCov && bundleCov.ok && bundleCov.filesScanned >= 6);
+
+  // Residue planted inside external bundle binary blocks even though it is outside --root.
+  writeFileSync(join(bundleDir, "Contents", "MacOS", "lumind-ide"), "#!/bin/sh\n# zzbrandalpha\nexit 0\n");
+  chmodSync(join(bundleDir, "Contents", "MacOS", "lumind-ide"), 0o755);
+  const dirtyExternal = runCli(fixture, [
+    "--phase", "bundle",
+    "--rules", rulesPath,
+    "--root", fixture.repo,
+    "--target-dir", externalTarget,
+    "--extension-dir", extDir,
+    "--json",
+  ]);
+  assert.equal(dirtyExternal.status, 1);
+  assert.ok(JSON.parse(dirtyExternal.stdout).blockingFindings.some((f) => f.category === "brand" && f.location.startsWith("@bundle/")));
+  assertNoRuleLeak(dirtyExternal.stdout, rules);
+
+  // Dynamic target under a SKIP_REL_PREFIXES directory is still scanned and never silently skipped.
+  const skipTarget = join(fixture.repo, "product", "app", "target", "next-clean-build");
+  const skipBundle = join(skipTarget, "release", "bundle", "macos", "OpenLumind Next.app");
+  createBundleCoverage(fixture.repo, { bundleDir: skipBundle, mainPayload: "#!/bin/sh\n# zzbrandalpha\nexit 0\n" });
+  const dirtySkip = runCli(fixture, [
+    "--phase", "bundle",
+    "--rules", rulesPath,
+    "--root", fixture.repo,
+    "--target-dir", skipTarget,
+    "--json",
+  ]);
+  assert.equal(dirtySkip.status, 1);
+  assert.ok(JSON.parse(dirtySkip.stdout).blockingFindings.some((f) => f.category === "brand" && f.location.includes("OpenLumind Next.app")));
+
+  // Symlinked sidecar binary in src-tauri/binaries is scanned for real payload residue.
+  const externalSidecar = join(fixture.dir, "real-sidecar");
+  writeFileSync(externalSidecar, "#!/bin/sh\n# zzbrandbeta\nexit 0\n");
+  chmodSync(externalSidecar, 0o755);
+  const sidecarLink = join(fixture.repo, "product/app/src-tauri/binaries/automation-server-aarch64-apple-darwin");
+  rmSync(sidecarLink);
+  symlinkSync(externalSidecar, sidecarLink);
+  const sidecarDirty = runCli(fixture, [
+    "--phase", "bundle",
+    "--rules", rulesPath,
+    "--root", fixture.repo,
+    "--target-dir", skipTarget,
+    "--json",
+  ]);
+  assert.equal(sidecarDirty.status, 1);
+  assert.ok(JSON.parse(sidecarDirty.stdout).blockingFindings.some((f) => f.location.includes("automation-server-aarch64-apple-darwin")));
+});
+
+test("coverage rejects empty dirs, wrong types, hollow placeholders, mismatched bundles and stale outputs", (t) => {
+  const fixture = createFixture(t);
+  createSourceCoverage(fixture.repo);
+  const rules = baseRules({ requiredCoverage: [] });
+
+  // Empty dist-next dir fails.
+  rmSync(join(fixture.repo, "product/app/dist-next"), { recursive: true, force: true });
+  mkdirSync(join(fixture.repo, "product/app/dist-next"), { recursive: true });
+  let report = verifyNextIndependence({ rules, root: fixture.repo, phase: "source" });
+  assert.equal(report.ok, false);
+  assert.ok(report.missingCoverage.some((e) => e.kind === "next-build-output" && e.reason === "empty-dir"));
+
+  // Regular file in place of dist-next fails.
+  rmSync(join(fixture.repo, "product/app/dist-next"), { recursive: true, force: true });
+  writeRel(fixture.repo, "product/app/dist-next", "not a dir\n");
+  report = verifyNextIndependence({ rules, root: fixture.repo, phase: "source" });
+  assert.ok(report.missingCoverage.some((e) => e.kind === "next-build-output" && e.reason === "wrong-type"));
+
+  // Symlink in place of dist-next fails even if target is valid.
+  const altDist = join(fixture.dir, "alt-dist");
+  mkdirSync(join(altDist, "assets"), { recursive: true });
+  writeFileSync(join(altDist, "index.html"), "<!doctype html>\n");
+  writeFileSync(join(altDist, "assets/main-1.js"), "export const x = 1;\n");
+  rmSync(join(fixture.repo, "product/app/dist-next"), { force: true });
+  symlinkSync(altDist, join(fixture.repo, "product/app/dist-next"));
+  report = verifyNextIndependence({ rules, root: fixture.repo, phase: "source" });
+  assert.ok(report.missingCoverage.some((e) => e.kind === "next-build-output" && e.reason === "wrong-type"));
+
+  // Restore real dist-next and verify stale artifact rejection & copy2 manifest tolerance.
+  rmSync(join(fixture.repo, "product/app/dist-next"), { force: true });
+  writeRel(fixture.repo, "product/app/dist-next/index.html", "<!doctype html><title>OpenLumind</title>\n");
+  writeRel(fixture.repo, "product/app/dist-next/assets/main-abc.js", "export const ok = true;\n");
+  const { extDir, bundleDir } = createBundleCoverage(fixture.repo);
+  const nowSec = Math.floor(Date.now() / 1000);
+  const oldDate = new Date((nowSec - 600) * 1000);
+  // Old manifest.json mtime (as preserved by shutil.copytree) with fresh background.js must still pass.
+  utimesSync(join(extDir, "manifest.json"), oldDate, oldDate);
+  utimesSync(join(bundleDir, "Contents/Resources/browser-extension/manifest.json"), oldDate, oldDate);
+  report = verifyNextIndependence({ rules, root: fixture.repo, phase: "bundle", minMtimeMs: (nowSec - 60) * 1000 });
+  assert.equal(report.ok, true, JSON.stringify(report.missingCoverage));
+
+  // Stale Info.plist fails freshness check.
+  utimesSync(join(bundleDir, "Contents/Info.plist"), oldDate, oldDate);
+  report = verifyNextIndependence({ rules, root: fixture.repo, phase: "bundle", minMtimeMs: (nowSec - 60) * 1000 });
+  assert.equal(report.ok, false);
+  assert.ok(report.missingCoverage.some((e) => e.kind === "next-bundle-output" && e.reason === "stale-artifact"));
+
+  // Restore freshness, then mutate bundled extension -> extension-mismatch.
+  utimesSync(join(bundleDir, "Contents/Info.plist"), new Date(), new Date());
+  writeFileSync(join(bundleDir, "Contents/Resources/browser-extension/background.js"), 'const HOST = "ai.openlumind.next.browser"; // drift\n');
+  report = verifyNextIndependence({ rules, root: fixture.repo, phase: "bundle" });
+  assert.ok(report.missingCoverage.some((e) => e.kind === "next-bundle-output" && e.reason === "extension-mismatch"));
+
+  // Wrong bundle ID fails.
+  writeFileSync(join(bundleDir, "Contents/Resources/browser-extension/background.js"), readFileSync(join(extDir, "background.js")));
+  writeFileSync(join(bundleDir, "Contents/Info.plist"), `<plist><dict><key>CFBundleIdentifier</key><string>ai.openlumind</string></dict></plist>`);
+  report = verifyNextIndependence({ rules, root: fixture.repo, phase: "bundle" });
+  assert.ok(report.missingCoverage.some((e) => e.kind === "next-bundle-output" && e.reason === "invalid-bundle-id"));
+
+  // Missing declared production dependency fails.
+  writeRel(fixture.repo, "product/app/package.json", JSON.stringify({ dependencies: { "missing-prod-dep": "1.0.0" } }));
+  report = verifyNextIndependence({ rules, root: fixture.repo, phase: "source" });
+  assert.ok(report.missingCoverage.some((e) => e.kind === "production-dependencies" && e.reason === "missing-required-entry"));
+});
+
+test("build_next_app.sh enforces rules existence, integrity digest and cwd-independent relative paths", { skip: process.platform !== "darwin" }, (t) => {
+  const fixture = createFixture(t);
+  const scriptsDir = join(fixture.repo, "product/scripts");
+  const appDir = join(fixture.repo, "product/app");
+  const tauriDir = join(appDir, "src-tauri");
+  const binDir = join(tauriDir, "binaries");
+  mkdirSync(scriptsDir, { recursive: true });
+  mkdirSync(binDir, { recursive: true });
+  copyFileSync(join(WORKTREE_ROOT, "product/scripts/build_next_app.sh"), join(scriptsDir, "build_next_app.sh"));
+  copyFileSync(join(WORKTREE_ROOT, "product/app/src-tauri/tauri.conf.json"), join(tauriDir, "tauri.conf.json"));
+  copyFileSync(join(WORKTREE_ROOT, "product/app/src-tauri/tauri.next.conf.json"), join(tauriDir, "tauri.next.conf.json"));
+  for (const name of ["automation-server", "openlumind-brain", "openlumind-browser-host"]) {
+    writeExecutableRel(fixture.repo, `product/app/src-tauri/binaries/${name}-aarch64-apple-darwin`);
+  }
+  const rulesPath = writeRules(fixture.dir, baseRules({ requiredCoverage: [] }));
+  const validSha = sha256File(rulesPath);
+  const runFromCaller = (env) => spawnSync("bash", [join(scriptsDir, "build_next_app.sh")], {
+    cwd: fixture.dir,
+    encoding: "utf8",
+    env: { ...process.env, HOME: fixture.home, TMPDIR: fixture.tmp, ...env },
+  });
+
+  // Missing rules env fails closed before running npm/tauri.
+  const noRules = runFromCaller({ OPENLUMIND_INDEPENDENCE_RULES: "" });
+  assert.equal(noRules.status, 2);
+  assert.match(noRules.stderr + noRules.stdout, /missing required external rules file/);
+
+  // Missing integrity digest fails closed before running npm/tauri.
+  const noSha = runFromCaller({ OPENLUMIND_INDEPENDENCE_RULES: "rules.json", OPENLUMIND_INDEPENDENCE_RULES_SHA256: "" });
+  assert.equal(noSha.status, 2);
+  assert.match(noSha.stderr + noSha.stdout, /missing rules integrity digest/);
+
+  // Wrong digest fails closed even with a relative path from a caller cwd outside product/app.
+  const badSha = runFromCaller({ OPENLUMIND_INDEPENDENCE_RULES: "rules.json", OPENLUMIND_INDEPENDENCE_RULES_SHA256: "f".repeat(64) });
+  assert.equal(badSha.status, 2);
+  assert.match(badSha.stderr + badSha.stdout, /integrity check failed/);
+
+  // Stub npm to confirm build_next_app.sh resolves relative rules & CARGO_TARGET_DIR to absolute paths before cd.
+  const stubBin = join(fixture.dir, "stub-bin");
+  mkdirSync(stubBin, { recursive: true });
+  const envLog = join(fixture.dir, "npm-env.log");
+  writeFileSync(join(stubBin, "npm"), `#!/bin/sh\nprintf '%s|%s\\n' "$OPENLUMIND_INDEPENDENCE_RULES" "$OPENLUMIND_INDEPENDENCE_RULES_SHA256" > "${envLog}"\nexit 99\n`);
+  chmodSync(join(stubBin, "npm"), 0o755);
+  const passedIntoNpm = runFromCaller({
+    PATH: `${stubBin}:${process.env.PATH}`,
+    OPENLUMIND_INDEPENDENCE_RULES: "rules.json",
+    OPENLUMIND_INDEPENDENCE_RULES_SHA256: validSha,
+    CARGO_TARGET_DIR: "rel-target",
+  });
+  assert.equal(passedIntoNpm.status, 99, passedIntoNpm.stdout + passedIntoNpm.stderr);
+  const recorded = readFileSync(envLog, "utf8").trim();
+  assert.ok(recorded.includes(`${validSha}`), recorded);
+  assert.ok(recorded.split("|")[0].endsWith("/rules.json") && recorded.split("|")[0].startsWith("/"), recorded);
+});
+
+test("binary string extraction reports truncation partials instead of silently passing", (t) => {
+  const fixture = createFixture(t);
+  createSourceCoverage(fixture.repo);
+  const rules = baseRules({ requiredCoverage: [] });
+
+  // Exceed MAX_STRING_BYTES (4 MiB) with printable ASCII + a sentinel at the end:
+  // truncation must record binary-string-limit partial and fail ok=false.
+  const size = 5 * 1024 * 1024;
+  const payload = Buffer.alloc(size, 0x41);
+  Buffer.from("\0zzbrandalpha\0", "latin1").copy(payload, size - 16);
+  writeBuffer(fixture.repo, "product/app/dist-next/assets/big.bin", payload);
+  const report = verifyNextIndependence({ rules, root: fixture.repo, phase: "source" });
+  assert.equal(report.ok, false);
+  assert.ok(report.partials.some((entry) => entry.reason === "binary-string-limit"));
+});
+
+test("binary string scan keeps ASCII and UTF-16LE runs that share the same offset", (t) => {
+  const fixture = createFixture(t);
+  createSourceCoverage(fixture.repo);
+  const rules = baseRules({ requiredCoverage: [] });
+  // Offset 0 matches UTF-16LE ("z\0z\0...") and offset 0 ASCII? Actually offset 1
+  // or parity 0: verify UTF-16LE residue embedded in binary buffer is detected.
+  const buf = Buffer.concat([
+    Buffer.from("zzbrandalpha", "utf16le"),
+    Buffer.from([0x00, 0x00]),
+    Buffer.from("abc", "ascii"),
+  ]);
+  writeBuffer(fixture.repo, "product/app/dist-next/assets/utf16-zero.bin", buf);
+  const report = verifyNextIndependence({ rules, root: fixture.repo, phase: "source" });
+  assert.equal(report.ok, false);
+  assert.ok(report.blockingFindings.some((f) => f.category === "brand" && f.kind === "binary-string"));
 });

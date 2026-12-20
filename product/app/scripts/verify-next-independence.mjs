@@ -51,7 +51,10 @@ import {
   readSync,
   readlinkSync,
   realpathSync,
+  statSync,
 } from "node:fs";
+import { createHash, timingSafeEqual } from "node:crypto";
+import { spawnSync } from "node:child_process";
 import { basename, dirname, extname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inflateRawSync, gunzipSync } from "node:zlib";
@@ -67,6 +70,43 @@ export const DEFAULT_REQUIRED_COVERAGE = Object.freeze([
   Object.freeze({ path: "product/openlumind_browser/extension-next", kind: "browser-extension-output" }),
   Object.freeze({ path: "product/app/node_modules", kind: "production-dependencies" }),
 ]);
+
+export const SOURCE_REQUIRED_COVERAGE = Object.freeze([
+  Object.freeze({ path: "product/app/src-next", kind: "next-source" }),
+  Object.freeze({ path: "product/app/src-next/public", kind: "shipped-resources" }),
+  Object.freeze({ path: "product/app/vite.next.config.ts", kind: "config-file" }),
+  Object.freeze({ path: "product/app/tsconfig.next.json", kind: "config-file" }),
+  Object.freeze({ path: "product/app/package.json", kind: "config-file" }),
+  Object.freeze({ path: "product/app/src-tauri/tauri.conf.json", kind: "config-file" }),
+  Object.freeze({ path: "product/app/src-tauri/tauri.next.conf.json", kind: "config-file" }),
+  Object.freeze({ path: "product/app/src-tauri/icons", kind: "shipped-resources" }),
+  Object.freeze({ path: "product/local_brain_gateway/bundled_skills", kind: "shipped-resources" }),
+  Object.freeze({ path: "product/openlumind_browser/extension", kind: "browser-extension-source" }),
+  Object.freeze({ path: "product/app/dist-next", kind: "next-build-output" }),
+  Object.freeze({ path: "product/app/node_modules", kind: "production-dependencies" }),
+]);
+
+export const BUNDLE_REQUIRED_COVERAGE = Object.freeze([
+  Object.freeze({ path: "product/app/src-tauri/binaries", kind: "sidecar-binaries" }),
+  Object.freeze({ path: "product/openlumind_browser/extension-next", kind: "browser-extension-output" }),
+]);
+
+const VALID_PHASES = new Set(["source", "bundle", "repo"]);
+const VALID_BUILD_MODES = new Set(["release", "debug"]);
+const DEFAULT_TARGET_TRIPLE = "aarch64-apple-darwin";
+const NEXT_SIDECAR_NAMES = Object.freeze([
+  "automation-server",
+  "openlumind-brain",
+  "openlumind-browser-host",
+]);
+const NEXT_BUNDLE_EXECUTABLES = Object.freeze([
+  "lumind-ide",
+  ...NEXT_SIDECAR_NAMES,
+]);
+const NEXT_BUNDLE_IDENTIFIER = "ai.openlumind.next";
+const NEXT_EXTENSION_HOST = "ai.openlumind.next.browser";
+const RELEASE_EXTENSION_HOST = "ai.openlumind.browser";
+const SHA256_HEX_RE = /^[0-9a-f]{64}$/i;
 
 const VALID_MATCH_MODES = new Set(["token", "domain", "email", "path"]);
 const MAX_FILE_BYTES = 32 * 1024 * 1024;
@@ -114,6 +154,7 @@ const SECRET_EXTENSIONS = new Set([".key", ".pem", ".p12", ".pfx", ".jks", ".key
 
 const SHIPPED_RESOURCE_PREFIXES = [
   "product/app/public/",
+  "product/app/src-next/public/",
   "product/app/src-tauri/templates/",
   "product/app/src-tauri/extensions/",
   "product/local_brain_gateway/bundled_skills/",
@@ -383,7 +424,8 @@ function compilePattern(pattern, index) {
   return { id: pattern.id, category: pattern.category, match: pattern.match, tokens: [], maxTokenLength: 0, regex };
 }
 
-export function validateRules(rules) {
+export function validateRules(rules, options = {}) {
+  const { requireSufficient = false, requireExplicitCoverage = false } = options;
   if (!rules || typeof rules !== "object" || Array.isArray(rules)) {
     throw new RulesError("rules root must be a JSON object");
   }
@@ -392,6 +434,9 @@ export function validateRules(rules) {
   }
   if (!Array.isArray(rules.patterns)) {
     throw new RulesError("rules.patterns must be an array");
+  }
+  if (rules.patterns.length === 0) {
+    throw new RulesError("rules.patterns must not be empty");
   }
   const seenIds = new Set();
   const patterns = rules.patterns.map((pattern, index) => {
@@ -466,6 +511,22 @@ export function validateRules(rules) {
     });
   }
 
+  if (requireSufficient) {
+    const matchModes = new Set(patterns.map((pattern) => pattern.match));
+    for (const mode of ["token", "domain", "email"]) {
+      if (!matchModes.has(mode)) {
+        throw new RulesError(`insufficient rules: at least one '${mode}' pattern is required`);
+      }
+    }
+    if (legacyDirectories.length === 0 && legacyDirectoryFragments.length === 0) {
+      throw new RulesError("insufficient rules: at least one legacyDirectories or legacyDirectoryFragments entry is required");
+    }
+  }
+
+  if (requireExplicitCoverage && requiredCoverage.length === 0) {
+    throw new RulesError("rules.requiredCoverage must not be empty; pass --phase source|bundle or declare requiredCoverage entries");
+  }
+
   return {
     version: 1,
     patterns,
@@ -475,20 +536,137 @@ export function validateRules(rules) {
   };
 }
 
-export function loadRulesFile(rulesPath) {
-  let text;
+export function resolveRulesPath(rawPath, options = {}) {
+  const cwd = resolve(String(options.cwd ?? process.cwd()));
+  const initCwdRaw = options.initCwd !== undefined ? options.initCwd : process.env.INIT_CWD;
+  const initCwd = typeof initCwdRaw === "string" && initCwdRaw.trim() !== "" ? resolve(initCwdRaw) : null;
+  if (typeof rawPath !== "string" || rawPath.trim() === "") {
+    throw new UsageError("rules path must be non-empty");
+  }
+  const value = rawPath.trim();
+  if (isAbsolute(value)) return resolve(value);
+  const fromCwd = resolve(cwd, value);
+  if (initCwd && initCwd !== cwd) {
+    const fromInit = resolve(initCwd, value);
+    let cwdExists = false;
+    let initExists = false;
+    try { lstatSync(fromCwd); cwdExists = true; } catch { cwdExists = false; }
+    try { lstatSync(fromInit); initExists = true; } catch { initExists = false; }
+    if (cwdExists && initExists) {
+      let sameFile = false;
+      try { sameFile = realpathSync(fromCwd) === realpathSync(fromInit); } catch { sameFile = false; }
+      if (!sameFile) {
+        throw new UsageError("ambiguous relative rules path differs between cwd and INIT_CWD; pass an absolute path");
+      }
+    }
+    return fromInit;
+  }
+  return fromCwd;
+}
+
+function parseSha256Hex(raw, label) {
+  if (typeof raw !== "string") {
+    throw new RulesError(`${label} must be a 64-character hex sha256 digest`);
+  }
+  const token = raw.trim().split(/\s+/)[0] ?? "";
+  if (!SHA256_HEX_RE.test(token)) {
+    throw new RulesError(`${label} must be a 64-character hex sha256 digest`);
+  }
+  return token.toLowerCase();
+}
+
+function digestsEqual(aHex, bHex) {
+  const a = Buffer.from(aHex, "hex");
+  const b = Buffer.from(bHex, "hex");
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+function verifyRulesIntegrity(rawBytes, resolvedPath, options = {}) {
+  const actual = createHash("sha256").update(rawBytes).digest("hex");
+  let expected = null;
+  let source = null;
+  if (options.expectedSha256 !== undefined && options.expectedSha256 !== null && String(options.expectedSha256).trim() !== "") {
+    expected = parseSha256Hex(String(options.expectedSha256), "rules sha256");
+    source = "explicit";
+  } else {
+    const sidecarPath = `${resolvedPath}.sha256`;
+    let hasSidecar = false;
+    try {
+      hasSidecar = statSync(sidecarPath).isFile();
+    } catch {
+      hasSidecar = false;
+    }
+    if (hasSidecar) {
+      let sidecarText;
+      try {
+        sidecarText = readFileSync(sidecarPath, "utf8");
+      } catch {
+        throw new RulesError("unable to read external rules sha256 sidecar");
+      }
+      expected = parseSha256Hex(sidecarText, "rules sha256 sidecar");
+      source = "sidecar";
+    }
+  }
+  if (expected !== null) {
+    if (!digestsEqual(actual, expected)) {
+      throw new RulesError("external rules file integrity check failed (sha256 mismatch)");
+    }
+  } else if (options.requireIntegrity) {
+    throw new RulesError(
+      "rules integrity digest required: pass --rules-sha256 <64-hex>, set OPENLUMIND_INDEPENDENCE_RULES_SHA256, or provide a <rules>.sha256 sidecar file",
+    );
+  }
+  return {
+    sha256: actual,
+    bytes: rawBytes.length,
+    integrityVerified: expected !== null,
+    integritySource: source,
+  };
+}
+
+export function loadRulesWithMeta(rulesPath, options = {}) {
+  const resolvedPath = resolveRulesPath(rulesPath, options);
+  let stat;
   try {
-    text = readFileSync(rulesPath, "utf8");
+    stat = statSync(resolvedPath);
   } catch {
     throw new RulesError("unable to read external rules file");
   }
+  if (!stat.isFile()) {
+    throw new RulesError("external rules path must be a regular file");
+  }
+  let rawBytes;
+  try {
+    rawBytes = readFileSync(resolvedPath);
+  } catch {
+    throw new RulesError("unable to read external rules file");
+  }
+  const integrity = verifyRulesIntegrity(rawBytes, resolvedPath, options);
   let parsed;
   try {
-    parsed = JSON.parse(text);
+    parsed = JSON.parse(rawBytes.toString("utf8"));
   } catch {
     throw new RulesError("external rules file is not valid JSON");
   }
-  return validateRules(parsed);
+  const rules = validateRules(parsed, options);
+  const matchModes = {};
+  for (const pattern of rules.patterns) {
+    matchModes[pattern.match] = (matchModes[pattern.match] ?? 0) + 1;
+  }
+  return {
+    rules,
+    meta: {
+      ...integrity,
+      patterns: rules.patterns.length,
+      matchModes,
+      legacyDirectories: rules.legacyDirectories.length,
+      legacyDirectoryFragments: rules.legacyDirectoryFragments.length,
+    },
+  };
+}
+
+export function loadRulesFile(rulesPath, options = {}) {
+  return loadRulesWithMeta(rulesPath, options).rules;
 }
 
 function boundaryFragmentMatch(haystackLower, fragmentLower) {
@@ -516,7 +694,10 @@ function boundaryFragmentMatch(haystackLower, fragmentLower) {
 function splitCamelParts(segment) {
   const marked = segment
     .replace(/([a-z0-9])([A-Z])/g, "$1\u0000$2")
-    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1\u0000$2")
+    // Single-char prefix avoids O(n^2) backtracking on long uppercase runs
+    // (common in binaries and base64 payloads) while matching the exact same
+    // split boundary before `[A-Z][a-z]`.
+    .replace(/([A-Z])([A-Z][a-z])/g, "$1\u0000$2")
     .replace(/([A-Za-z])([0-9])/g, "$1\u0000$2")
     .replace(/([0-9])([A-Za-z])/g, "$1\u0000$2");
   return marked.split("\u0000").filter(Boolean).map((part) => part.toLowerCase());
@@ -2294,37 +2475,57 @@ function extractStringRuns(buffer) {
   const maxRunChars = 65536;
   const overlapChars = 128;
   let extracted = 0;
-  const addRun = (text, offset) => {
-    if (text.length < MIN_BINARY_STRING_LENGTH || extracted >= maxChars) return false;
+  let truncated = false;
+  const addRun = (text, offset, encoding) => {
+    if (text.length < MIN_BINARY_STRING_LENGTH) return true;
+    if (extracted >= maxChars) {
+      truncated = true;
+      return false;
+    }
     const remaining = maxChars - extracted;
     const clipped = text.length > remaining ? text.slice(0, remaining) : text;
-    runs.push({ text: clipped, offset });
+    if (clipped.length < text.length) truncated = true;
+    runs.push({ text: clipped, offset, encoding });
     extracted += clipped.length;
-    return extracted < maxChars;
+    if (extracted >= maxChars) {
+      truncated = true;
+      return false;
+    }
+    return true;
   };
   let start = -1;
   for (let index = 0; index <= buffer.length; index += 1) {
-    if (extracted >= maxChars) break;
+    if (extracted >= maxChars) {
+      truncated = true;
+      break;
+    }
     const byte = index < buffer.length ? buffer[index] : 0;
     const printable = byte >= 0x20 && byte <= 0x7e;
     if (printable) {
       if (start < 0) start = index;
       if (index - start + 1 >= maxRunChars) {
-        if (!addRun(buffer.subarray(start, index + 1).toString("latin1"), start)) break;
+        if (!addRun(buffer.subarray(start, index + 1).toString("latin1"), start, "ascii")) break;
         start = Math.max(start, index + 1 - overlapChars);
       }
     } else if (start >= 0) {
-      if (!addRun(buffer.subarray(start, index).toString("latin1"), start)) break;
+      if (!addRun(buffer.subarray(start, index).toString("latin1"), start, "ascii")) break;
       start = -1;
     }
   }
   for (const startParity of [0, 1]) {
     for (const endian of ["le", "be"]) {
-      if (extracted >= maxChars) break;
+      if (extracted >= maxChars) {
+        truncated = true;
+        break;
+      }
+      const encoding = `utf16${endian}-${startParity}`;
       let runStart = -1;
       let chars = [];
       for (let index = startParity; index + 1 < buffer.length; index += 2) {
-        if (extracted >= maxChars) break;
+        if (extracted >= maxChars) {
+          truncated = true;
+          break;
+        }
         const low = buffer[index];
         const high = buffer[index + 1];
         const printable = endian === "le" ? high === 0 && low >= 0x20 && low <= 0x7e : low === 0 && high >= 0x20 && high <= 0x7e;
@@ -2333,21 +2534,21 @@ function extractStringRuns(buffer) {
           if (runStart < 0) runStart = index;
           chars.push(String.fromCharCode(charByte));
           if (chars.length >= maxRunChars) {
-            if (!addRun(chars.join(""), runStart)) break;
+            if (!addRun(chars.join(""), runStart, encoding)) break;
             chars = chars.slice(-overlapChars);
             runStart = index + 2 - chars.length * 2;
           }
         } else if (runStart >= 0) {
-          if (!addRun(chars.join(""), runStart)) break;
+          if (!addRun(chars.join(""), runStart, encoding)) break;
           runStart = -1;
           chars = [];
         }
       }
-      if (runStart >= 0 && chars.length > 0) addRun(chars.join(""), runStart);
+      if (runStart >= 0 && chars.length > 0) addRun(chars.join(""), runStart, encoding);
     }
   }
   runs.sort((a, b) => a.offset - b.offset);
-  return runs;
+  return { runs, truncated };
 }
 
 function isProbablyBinary(buffer, rel) {
@@ -2362,10 +2563,13 @@ function isProbablyBinary(buffer, rel) {
 }
 
 function scanBinaryContent(buffer, rel, member, classification, ctx) {
-  const runs = extractStringRuns(buffer);
+  const { runs, truncated } = extractStringRuns(buffer);
+  if (truncated) {
+    recordPartial(ctx, rel, member, "binary-string-limit");
+  }
   const seen = new Set();
   for (const run of runs) {
-    const offsetKey = `${run.offset}`;
+    const offsetKey = `${run.encoding}:${run.offset}`;
     if (seen.has(offsetKey)) continue;
     seen.add(offsetKey);
     const matches = findRawMatches(run.text, ctx.compiled, true).hits;
@@ -2653,9 +2857,24 @@ function scanSingleFileBuffer(buffer, rel, classification, ctx) {
   scanTextContent(buffer.toString("utf8"), rel, classification, ctx);
 }
 
-function scanFile(abs, rel, size, ctx) {
-  const classification = classifyPath(rel, { compiled: ctx.compiled, dependencyCache: ctx.dependencyCache });
+function recordCoverageFileHit(ctx, rel, extraKey = null) {
+  if (!ctx.coverageHits) return;
+  if (extraKey) {
+    ctx.coverageHits.set(extraKey, (ctx.coverageHits.get(extraKey) ?? 0) + 1);
+  }
+  if (!rel) return;
+  for (const key of ctx.coverageRepoKeys ?? []) {
+    if (rel === key || rel.startsWith(`${key}/`)) {
+      ctx.coverageHits.set(key, (ctx.coverageHits.get(key) ?? 0) + 1);
+    }
+  }
+}
+
+function scanFile(abs, rel, size, ctx, options = {}) {
+  const classification = options.classification
+    ?? classifyPath(rel, { compiled: ctx.compiled, dependencyCache: ctx.dependencyCache });
   ctx.counters.filesScanned += 1;
+  recordCoverageFileHit(ctx, rel, options.coverageKey ?? null);
   scanPathName(rel, classification, ctx);
   if (isSecretFile(rel)) {
     ctx.counters.skippedSecrets += 1;
@@ -2706,9 +2925,19 @@ function checkTargetPath(targetAbs, ctx) {
   return false;
 }
 
-function scanSymlink(abs, rel, ctx) {
+function isSidecarBinaryLink(rel, targetTriple) {
+  const prefix = "product/app/src-tauri/binaries/";
+  if (!rel.startsWith(prefix)) return false;
+  const name = rel.slice(prefix.length);
+  if (name.includes("/")) return false;
+  const suffix = `-${targetTriple || DEFAULT_TARGET_TRIPLE}`;
+  return NEXT_SIDECAR_NAMES.some((sidecar) => name === `${sidecar}${suffix}`);
+}
+
+function scanSymlink(abs, rel, ctx, options = {}) {
   ctx.counters.symlinksScanned += 1;
-  const classification = classifyPath(rel, { compiled: ctx.compiled, dependencyCache: ctx.dependencyCache });
+  const classification = options.classification
+    ?? classifyPath(rel, { compiled: ctx.compiled, dependencyCache: ctx.dependencyCache });
   scanPathName(rel, classification, ctx);
   let rawTarget = "";
   try {
@@ -2724,8 +2953,9 @@ function scanSymlink(abs, rel, ctx) {
   }
   const lexicalTarget = resolve(dirname(abs), rawTarget);
   if (!targetHasFinding && checkTargetPath(lexicalTarget, ctx)) targetHasFinding = true;
+  let canonical = null;
   try {
-    const canonical = realpathSync(abs);
+    canonical = realpathSync(abs);
     if (!targetHasFinding && checkTargetPath(canonical, ctx)) targetHasFinding = true;
   } catch (error) {
     if (error?.code === "ELOOP") {
@@ -2750,10 +2980,34 @@ function scanSymlink(abs, rel, ctx) {
       occurrences: 1,
     });
   }
+  // Prebuilt sidecars in src-tauri/binaries/ may be symlinked into place;
+  // scan the real executable payload so residues inside the sidecar cannot
+  // slip past symlink-only inspection.
+  if (canonical && isSidecarBinaryLink(rel, ctx.targetTriple)) {
+    try {
+      const targetStat = statSync(canonical);
+      if (targetStat.isFile()) {
+        scanFile(canonical, rel, targetStat.size, ctx, {
+          classification: { classification: "build-artifact", area: "build-output", blocking: true },
+          coverageKey: options.coverageKey ?? null,
+        });
+      }
+    } catch {
+      ctx.counters.unreadableFiles += 1;
+      recordPartial(ctx, rel, null, "sidecar-target-unreadable");
+    }
+  }
 }
 
-function shouldSkipRel(rel) {
-  return SKIP_REL_PREFIXES.some((prefix) => rel === prefix || rel.startsWith(`${prefix}/`));
+function shouldSkipRel(rel, protectedPrefixes = []) {
+  const skipped = SKIP_REL_PREFIXES.some((prefix) => rel === prefix || rel.startsWith(`${prefix}/`));
+  if (!skipped) return false;
+  // Never let a test/scratch skip prefix hide a required coverage entry or
+  // explicitly targeted build output (e.g. a dynamic CARGO_TARGET_DIR).
+  for (const prefix of protectedPrefixes) {
+    if (rel === prefix || rel.startsWith(`${prefix}/`) || prefix.startsWith(`${rel}/`)) return false;
+  }
+  return true;
 }
 
 function shouldSkipDirName(name, insideNodeModules) {
@@ -2764,7 +3018,7 @@ function shouldSkipDirName(name, insideNodeModules) {
   return [".cache", ".vite", ".vite-temp", "__pycache__", ".pytest_cache", ".mypy_cache"].includes(name);
 }
 
-function walkDirectory(dirAbs, relDir, ctx) {
+function walkDirectory(dirAbs, relDir, ctx, options = {}) {
   let names;
   try {
     names = readdirSync(dirAbs);
@@ -2777,7 +3031,7 @@ function walkDirectory(dirAbs, relDir, ctx) {
   const insideNodeModules = /(?:^|\/)node_modules(?:\/|$)/.test(relDir);
   for (const name of names) {
     const rel = relDir ? `${relDir}/${name}` : name;
-    if (shouldSkipRel(rel)) continue;
+    if (!options.disableSkip && shouldSkipRel(rel, ctx.protectedPrefixes)) continue;
     if (shouldSkipDirName(name, insideNodeModules)) continue;
     const abs = join(dirAbs, name);
     let stat;
@@ -2788,29 +3042,436 @@ function walkDirectory(dirAbs, relDir, ctx) {
       recordPartial(ctx, rel, null, "lstat-error");
       continue;
     }
-    if (stat.isSymbolicLink()) scanSymlink(abs, rel, ctx);
-    else if (stat.isDirectory()) walkDirectory(abs, rel, ctx);
-    else if (stat.isFile()) scanFile(abs, rel, stat.size, ctx);
+    if (stat.isSymbolicLink()) scanSymlink(abs, rel, ctx, options);
+    else if (stat.isDirectory()) walkDirectory(abs, rel, ctx, options);
+    else if (stat.isFile()) scanFile(abs, rel, stat.size, ctx, options);
     else ctx.counters.skippedSpecialFiles += 1;
   }
 }
 
-function findMissingCoverage(root, compiled) {
-  const missing = [];
-  for (const entry of compiled.requiredCoverage) {
-    let present = false;
-    try {
-      lstatSync(join(root, entry.path));
-      present = true;
-    } catch {
-      present = false;
-    }
-    if (!present) missing.push({ path: entry.path, kind: entry.kind ?? "build-output" });
-  }
-  return missing;
+function isExecutableMode(mode) {
+  if (process.platform === "win32") return true;
+  return (mode & 0o111) !== 0;
 }
 
-function buildReport(ctx, missingCoverage) {
+function hasRegularNonEmptyFile(dirAbs) {
+  const stack = [dirAbs];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    let entries;
+    try {
+      entries = readdirSync(current);
+    } catch {
+      continue;
+    }
+    for (const name of entries) {
+      const abs = join(current, name);
+      let stat;
+      try {
+        stat = lstatSync(abs);
+      } catch {
+        continue;
+      }
+      if (stat.isFile() && stat.size > 0) return true;
+      if (stat.isDirectory()) stack.push(abs);
+    }
+  }
+  return false;
+}
+
+function readBundleIdentifier(infoPlistPath) {
+  let raw;
+  try {
+    raw = readFileSync(infoPlistPath);
+  } catch {
+    return { ok: false, id: null, reason: "missing-info-plist" };
+  }
+  if (raw.length === 0) return { ok: false, id: null, reason: "empty-info-plist" };
+  const text = raw.toString("utf8");
+  const xmlMatch = /<key>\s*CFBundleIdentifier\s*<\/key>\s*<string>\s*([^<]+?)\s*<\/string>/.exec(text);
+  if (xmlMatch) return { ok: true, id: xmlMatch[1].trim(), reason: null };
+  if (process.platform === "darwin" && existsSync("/usr/libexec/PlistBuddy")) {
+    const result = spawnSync("/usr/libexec/PlistBuddy", ["-c", "Print :CFBundleIdentifier", infoPlistPath], {
+      encoding: "utf8",
+      timeout: 5000,
+    });
+    if (result.status === 0) {
+      const id = (result.stdout ?? "").trim();
+      if (id) return { ok: true, id, reason: null };
+    }
+  }
+  return { ok: false, id: null, reason: "invalid-info-plist" };
+}
+
+function checkExtensionDirectory(dirAbs, expectedHost, forbiddenHost, minMtimeMs) {
+  const manifestPath = join(dirAbs, "manifest.json");
+  const bgPath = join(dirAbs, "background.js");
+  for (const [name, full] of [["manifest.json", manifestPath], ["background.js", bgPath]]) {
+    let st;
+    try {
+      st = lstatSync(full);
+    } catch {
+      return { ok: false, reason: "missing-required-entry", detail: `missing ${name}` };
+    }
+    if (!st.isFile() || st.size === 0) {
+      return { ok: false, reason: st.isFile() ? "empty-file" : "wrong-type", detail: name };
+    }
+    // bridge_registration.py copies manifest.json with shutil.copytree (copy2
+    // preserves source mtime) while regenerating background.js each run. Only
+    // background.js reflects current-run staging freshness.
+    if (name === "background.js" && minMtimeMs !== null && Math.floor(st.mtimeMs) < Math.floor(minMtimeMs)) {
+      return { ok: false, reason: "stale-artifact", detail: `${name} predates current build` };
+    }
+  }
+  try {
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+    if (!manifest || typeof manifest !== "object" || !manifest.name) {
+      return { ok: false, reason: "invalid-manifest", detail: "manifest.json invalid" };
+    }
+  } catch {
+    return { ok: false, reason: "invalid-manifest", detail: "manifest.json not valid JSON" };
+  }
+  const bgText = readFileSync(bgPath, "utf8");
+  if (expectedHost && !bgText.includes(expectedHost)) {
+    return { ok: false, reason: "wrong-extension-host", detail: `missing expected host ${expectedHost}` };
+  }
+  if (forbiddenHost && new RegExp(`["'\`]${escapeRegex(forbiddenHost)}["'\`]`).test(bgText)) {
+    return { ok: false, reason: "wrong-extension-host", detail: `contains forbidden host ${forbiddenHost}` };
+  }
+  return { ok: true, reason: null, detail: null };
+}
+
+function snapshotDirHashes(dirAbs) {
+  const map = new Map();
+  const walk = (current, prefix) => {
+    const names = readdirSync(current).sort(compareText);
+    for (const name of names) {
+      const abs = join(current, name);
+      const rel = prefix ? `${prefix}/${name}` : name;
+      const st = lstatSync(abs);
+      if (st.isSymbolicLink()) return null;
+      if (st.isDirectory()) {
+        if (walk(abs, rel) === null) return null;
+      } else if (st.isFile()) {
+        const digest = createHash("sha256").update(readFileSync(abs)).digest("hex");
+        map.set(rel, digest);
+      } else {
+        return null;
+      }
+    }
+    return map;
+  };
+  try {
+    return walk(dirAbs, "");
+  } catch {
+    return null;
+  }
+}
+
+function dirsMatchByteForByte(dirA, dirB) {
+  const a = snapshotDirHashes(dirA);
+  const b = snapshotDirHashes(dirB);
+  if (!a || !b || a.size !== b.size) return false;
+  for (const [key, digest] of a) {
+    if (b.get(key) !== digest) return false;
+  }
+  return true;
+}
+
+function checkFreshness(absPath, minMtimeMs, label) {
+  if (minMtimeMs === null) return null;
+  let st;
+  try {
+    st = statSync(absPath);
+  } catch {
+    return { ok: false, reason: "missing-required-entry", detail: label };
+  }
+  if (Math.floor(st.mtimeMs) < Math.floor(minMtimeMs)) {
+    return { ok: false, reason: "stale-artifact", detail: `${label} predates current build` };
+  }
+  return null;
+}
+
+function fileSha256(absPath) {
+  return createHash("sha256").update(readFileSync(absPath)).digest("hex");
+}
+
+function inspectCoverageEntry(entry, ctx) {
+  const absPath = entry.absPath ?? join(ctx.root, entry.path);
+  const displayPath = entry.displayPath ?? entry.path;
+  const kind = entry.kind ?? "build-output";
+  const minMtimeMs = entry.enforceFreshness ? ctx.minMtimeMs : null;
+  let lstat;
+  try {
+    lstat = lstatSync(absPath);
+  } catch {
+    return { ok: false, path: displayPath, kind, reason: "missing", detail: null };
+  }
+  if (lstat.isSymbolicLink()) {
+    try {
+      realpathSync(absPath);
+    } catch (error) {
+      return {
+        ok: false,
+        path: displayPath,
+        kind,
+        reason: error?.code === "ELOOP" ? "cyclic-symlink" : "broken-symlink",
+        detail: null,
+      };
+    }
+    return { ok: false, path: displayPath, kind, reason: "wrong-type", detail: "coverage root must not be a symlink" };
+  }
+
+  if (kind === "config-file") {
+    if (!lstat.isFile()) return { ok: false, path: displayPath, kind, reason: "wrong-type", detail: "expected regular file" };
+    if (lstat.size === 0) return { ok: false, path: displayPath, kind, reason: "empty-file", detail: null };
+    return { ok: true, path: displayPath, kind, reason: null, detail: null };
+  }
+
+  if (!lstat.isDirectory()) {
+    return { ok: false, path: displayPath, kind, reason: "wrong-type", detail: "expected directory" };
+  }
+  if (!hasRegularNonEmptyFile(absPath)) {
+    return { ok: false, path: displayPath, kind, reason: "empty-dir", detail: "no non-empty regular files" };
+  }
+
+  if (kind === "next-source") {
+    for (const required of ["main.tsx", "index.html"]) {
+      let st;
+      try { st = lstatSync(join(absPath, required)); } catch { return { ok: false, path: displayPath, kind, reason: "missing-required-entry", detail: required }; }
+      if (!st.isFile() || st.size === 0) return { ok: false, path: displayPath, kind, reason: st.isFile() ? "empty-file" : "wrong-type", detail: required };
+    }
+    return { ok: true, path: displayPath, kind, reason: null, detail: null };
+  }
+
+  if (kind === "next-build-output") {
+    const indexPath = join(absPath, "index.html");
+    let indexStat;
+    try { indexStat = lstatSync(indexPath); } catch { return { ok: false, path: displayPath, kind, reason: "missing-required-entry", detail: "index.html" }; }
+    if (!indexStat.isFile() || indexStat.size === 0) {
+      return { ok: false, path: displayPath, kind, reason: indexStat.isFile() ? "empty-file" : "wrong-type", detail: "index.html" };
+    }
+    const assetsPath = join(absPath, "assets");
+    let assetsStat;
+    try { assetsStat = lstatSync(assetsPath); } catch { return { ok: false, path: displayPath, kind, reason: "missing-required-entry", detail: "assets/" }; }
+    if (!assetsStat.isDirectory()) return { ok: false, path: displayPath, kind, reason: "wrong-type", detail: "assets/" };
+    let mainAsset = null;
+    try {
+      for (const name of readdirSync(assetsPath)) {
+        if (/^main-.*\.js$/.test(name)) {
+          const st = lstatSync(join(assetsPath, name));
+          if (st.isFile() && st.size > 0) { mainAsset = join(assetsPath, name); break; }
+        }
+      }
+    } catch {
+      return { ok: false, path: displayPath, kind, reason: "unreadable", detail: "assets/" };
+    }
+    if (!mainAsset) return { ok: false, path: displayPath, kind, reason: "missing-required-entry", detail: "assets/main-*.js" };
+    const staleIndex = checkFreshness(indexPath, minMtimeMs, "index.html");
+    if (staleIndex) return { ...staleIndex, path: displayPath, kind };
+    const staleMain = checkFreshness(mainAsset, minMtimeMs, "assets/main-*.js");
+    if (staleMain) return { ...staleMain, path: displayPath, kind };
+    return { ok: true, path: displayPath, kind, reason: null, detail: null };
+  }
+
+  if (kind === "production-dependencies") {
+    const pkgPath = join(dirname(absPath), "package.json");
+    const pkg = readJsonSafe(pkgPath);
+    if (pkg && pkg.dependencies && typeof pkg.dependencies === "object") {
+      for (const depName of Object.keys(pkg.dependencies)) {
+        const depDir = join(absPath, ...depName.split("/"));
+        let depExists = false;
+        try {
+          depExists = statSync(depDir).isDirectory();
+        } catch {
+          depExists = false;
+        }
+        if (!depExists) {
+          return { ok: false, path: displayPath, kind, reason: "missing-required-entry", detail: "declared production dependency missing" };
+        }
+      }
+    }
+    return { ok: true, path: displayPath, kind, reason: null, detail: null };
+  }
+
+  if (kind === "browser-extension-source") {
+    const res = checkExtensionDirectory(absPath, RELEASE_EXTENSION_HOST, NEXT_EXTENSION_HOST, null);
+    if (!res.ok) return { ...res, path: displayPath, kind };
+    return { ok: true, path: displayPath, kind, reason: null, detail: null };
+  }
+
+  if (kind === "browser-extension-output") {
+    const res = checkExtensionDirectory(absPath, NEXT_EXTENSION_HOST, RELEASE_EXTENSION_HOST, minMtimeMs);
+    if (!res.ok) return { ...res, path: displayPath, kind };
+    return { ok: true, path: displayPath, kind, reason: null, detail: null };
+  }
+
+  if (kind === "sidecar-binaries") {
+    const triple = ctx.targetTriple || DEFAULT_TARGET_TRIPLE;
+    for (const sidecar of NEXT_SIDECAR_NAMES) {
+      const binName = `${sidecar}-${triple}`;
+      const binPath = join(absPath, binName);
+      let st;
+      try {
+        st = statSync(binPath);
+      } catch {
+        return { ok: false, path: displayPath, kind, reason: "missing-required-entry", detail: binName };
+      }
+      if (!st.isFile()) return { ok: false, path: displayPath, kind, reason: "wrong-type", detail: binName };
+      if (st.size === 0) return { ok: false, path: displayPath, kind, reason: "empty-file", detail: binName };
+      if (!isExecutableMode(st.mode)) return { ok: false, path: displayPath, kind, reason: "not-executable", detail: binName };
+    }
+    return { ok: true, path: displayPath, kind, reason: null, detail: null };
+  }
+
+  if (kind === "next-bundle-output") {
+    const infoPlist = join(absPath, "Contents", "Info.plist");
+    let infoStat;
+    try { infoStat = lstatSync(infoPlist); } catch { return { ok: false, path: displayPath, kind, reason: "missing-required-entry", detail: "Contents/Info.plist" }; }
+    if (!infoStat.isFile() || infoStat.size === 0) {
+      return { ok: false, path: displayPath, kind, reason: infoStat.isFile() ? "empty-file" : "wrong-type", detail: "Contents/Info.plist" };
+    }
+    const idCheck = readBundleIdentifier(infoPlist);
+    if (!idCheck.ok) return { ok: false, path: displayPath, kind, reason: idCheck.reason, detail: "Contents/Info.plist" };
+    if (idCheck.id !== NEXT_BUNDLE_IDENTIFIER) {
+      return { ok: false, path: displayPath, kind, reason: "invalid-bundle-id", detail: `expected ${NEXT_BUNDLE_IDENTIFIER}` };
+    }
+    const stalePlist = checkFreshness(infoPlist, minMtimeMs, "Contents/Info.plist");
+    if (stalePlist) return { ...stalePlist, path: displayPath, kind };
+
+    const triple = ctx.targetTriple || DEFAULT_TARGET_TRIPLE;
+    const binariesDir = join(ctx.root, "product/app/src-tauri/binaries");
+    for (const exe of NEXT_BUNDLE_EXECUTABLES) {
+      const exePath = join(absPath, "Contents", "MacOS", exe);
+      let exeStat;
+      try { exeStat = lstatSync(exePath); } catch { return { ok: false, path: displayPath, kind, reason: "missing-required-entry", detail: `Contents/MacOS/${exe}` }; }
+      if (!exeStat.isFile()) return { ok: false, path: displayPath, kind, reason: "wrong-type", detail: `Contents/MacOS/${exe}` };
+      if (exeStat.size === 0) return { ok: false, path: displayPath, kind, reason: "empty-file", detail: `Contents/MacOS/${exe}` };
+      if (!isExecutableMode(exeStat.mode)) return { ok: false, path: displayPath, kind, reason: "not-executable", detail: `Contents/MacOS/${exe}` };
+      if (exe === "lumind-ide") {
+        const staleExe = checkFreshness(exePath, minMtimeMs, `Contents/MacOS/${exe}`);
+        if (staleExe) return { ...staleExe, path: displayPath, kind };
+      } else {
+        // Prebuilt sidecars may keep source mtimes across Tauri bundle copy;
+        // compare exact bytes with src-tauri/binaries when available, and fall
+        // back to freshness check if the staging binary is absent.
+        const stagedSidecar = join(binariesDir, `${exe}-${triple}`);
+        let matchedStaged = false;
+        try {
+          if (statSync(stagedSidecar).isFile()) {
+            matchedStaged = true;
+            if (fileSha256(exePath) !== fileSha256(stagedSidecar)) {
+              return { ok: false, path: displayPath, kind, reason: "sidecar-mismatch", detail: `Contents/MacOS/${exe} differs from staged sidecar` };
+            }
+          }
+        } catch {
+          matchedStaged = false;
+        }
+        if (!matchedStaged) {
+          const staleExe = checkFreshness(exePath, minMtimeMs, `Contents/MacOS/${exe}`);
+          if (staleExe) return { ...staleExe, path: displayPath, kind };
+        }
+      }
+    }
+
+    const bundledExt = join(absPath, "Contents", "Resources", "browser-extension");
+    let extStat;
+    try { extStat = lstatSync(bundledExt); } catch { return { ok: false, path: displayPath, kind, reason: "missing-required-entry", detail: "Contents/Resources/browser-extension" }; }
+    if (!extStat.isDirectory()) return { ok: false, path: displayPath, kind, reason: "wrong-type", detail: "Contents/Resources/browser-extension" };
+    const extCheck = checkExtensionDirectory(bundledExt, NEXT_EXTENSION_HOST, RELEASE_EXTENSION_HOST, minMtimeMs);
+    if (!extCheck.ok) return { ...extCheck, path: displayPath, kind, detail: `bundled extension: ${extCheck.detail ?? extCheck.reason}` };
+
+    if (ctx.extensionDirAbs) {
+      let stagedExists = false;
+      try { stagedExists = lstatSync(ctx.extensionDirAbs).isDirectory(); } catch { stagedExists = false; }
+      if (stagedExists && !dirsMatchByteForByte(ctx.extensionDirAbs, bundledExt)) {
+        return { ok: false, path: displayPath, kind, reason: "extension-mismatch", detail: "bundled extension differs from staged extension-next" };
+      }
+    }
+    return { ok: true, path: displayPath, kind, reason: null, detail: null };
+  }
+
+  // Generic shipped-resources / build-output / rust-build-output already passed
+  // real-directory and non-empty checks above.
+  return { ok: true, path: displayPath, kind, reason: null, detail: null };
+}
+
+function buildEffectiveCoverage(resolvedRoot, compiled, options = {}) {
+  const phase = options.phase ?? "repo";
+  const buildMode = options.buildMode ?? "release";
+  if (!VALID_PHASES.has(phase)) {
+    throw new UsageError("phase must be source, bundle or repo");
+  }
+  if (!VALID_BUILD_MODES.has(buildMode)) {
+    throw new UsageError("build-mode must be release or debug");
+  }
+  const entries = [];
+  const seenKey = new Set();
+  const addEntry = (entry) => {
+    const absPath = entry.absPath ? resolve(entry.absPath) : join(resolvedRoot, entry.path);
+    const relCheck = relative(resolvedRoot, absPath);
+    const insideRepo = relCheck === "" || (!relCheck.startsWith("..") && !isAbsolute(relCheck));
+    const displayPath = entry.path ?? (insideRepo ? normalizeRelPath(relCheck) : absPath);
+    const key = `${absPath}\u0000${entry.kind ?? "build-output"}`;
+    if (seenKey.has(key)) return;
+    seenKey.add(key);
+    entries.push({
+      path: displayPath,
+      displayPath,
+      repoRel: insideRepo && relCheck !== "" ? normalizeRelPath(relCheck) : null,
+      absPath,
+      kind: entry.kind ?? "build-output",
+      enforceFreshness: Boolean(entry.enforceFreshness),
+      external: !insideRepo,
+    });
+  };
+
+  if (phase === "source" || phase === "bundle") {
+    for (const base of SOURCE_REQUIRED_COVERAGE) {
+      addEntry({
+        ...base,
+        enforceFreshness: base.kind === "next-build-output",
+      });
+    }
+  }
+  if (phase === "bundle") {
+    for (const base of BUNDLE_REQUIRED_COVERAGE) {
+      if (base.kind === "browser-extension-output" && options.extensionDir) {
+        addEntry({
+          absPath: resolve(String(options.extensionDir)),
+          kind: base.kind,
+          enforceFreshness: true,
+        });
+      } else {
+        addEntry({
+          ...base,
+          enforceFreshness: base.kind === "browser-extension-output",
+        });
+      }
+    }
+    const bundlePath = options.bundle
+      ? resolve(String(options.bundle))
+      : options.targetDir
+        ? join(resolve(String(options.targetDir)), buildMode, "bundle", "macos", "OpenLumind Next.app")
+        : join(resolvedRoot, "product/app/target", buildMode, "bundle", "macos", "OpenLumind Next.app");
+    addEntry({
+      absPath: bundlePath,
+      kind: "next-bundle-output",
+      enforceFreshness: true,
+    });
+  }
+  for (const custom of compiled.requiredCoverage) {
+    addEntry({ path: custom.path, kind: custom.kind ?? "build-output", enforceFreshness: false });
+  }
+  return entries;
+}
+
+function isProtectedFromRepoWalkSkip(rel, protectedPrefixes) {
+  return SKIP_REL_PREFIXES.some((prefix) => rel === prefix || rel.startsWith(`${prefix}/`))
+    && protectedPrefixes.some((prefix) => rel === prefix || rel.startsWith(`${prefix}/`) || prefix.startsWith(`${rel}/`));
+}
+
+function buildReport(ctx, coverageResults, missingCoverage) {
   const findings = ctx.store.findings;
   const byCategory = new Map();
   const byClassification = new Map();
@@ -2854,7 +3515,9 @@ function buildReport(ctx, missingCoverage) {
   const ok = blockingCount === 0 && missingCoverage.length === 0 && ctx.counters.partials === 0 && ctx.store.truncated === 0;
   return {
     ok,
+    phase: ctx.phase,
     rulesVersion: ctx.compiled.version,
+    rulesMeta: ctx.rulesMeta ?? null,
     summary: {
       filesScanned: ctx.counters.filesScanned,
       bytesScanned: ctx.counters.bytesScanned,
@@ -2879,9 +3542,19 @@ function buildReport(ctx, missingCoverage) {
     classifications: sortedObject(byClassification),
     areas: sortedObject(byArea),
     kinds: sortedObject(byKind),
+    coverage: coverageResults.map((entry) => ({
+      path: ctx.matcher.redactPath(entry.path),
+      kind: entry.kind,
+      ok: entry.ok,
+      reason: entry.reason,
+      filesScanned: entry.filesScanned ?? 0,
+      ...(entry.detail ? { detail: ctx.matcher.redact(entry.detail) } : {}),
+    })),
     missingCoverage: missingCoverage.map((entry) => ({
       path: ctx.matcher.redactPath(entry.path),
       kind: entry.kind,
+      ...(entry.reason ? { reason: entry.reason } : {}),
+      ...(entry.detail ? { detail: ctx.matcher.redact(entry.detail) } : {}),
     })),
     partials: ctx.partials,
     blockingFindings,
@@ -2891,14 +3564,59 @@ function buildReport(ctx, missingCoverage) {
 export function verifyNextIndependence(options = {}, maybeOptions = {}) {
   let rulesInput;
   let root = DEFAULT_REPO_ROOT;
+  let phase = "repo";
+  let bundle = null;
+  let targetDir = null;
+  let buildMode = "release";
+  let extensionDir = null;
+  let targetTriple = DEFAULT_TARGET_TRIPLE;
+  let minMtimeMs = null;
+  let rulesMeta = null;
+  let requireSufficient = false;
+  let requireExplicitCoverage = false;
   if (options && typeof options === "object" && !Array.isArray(options) && Object.prototype.hasOwnProperty.call(options, "rules")) {
     rulesInput = options.rules;
     if (options.root !== undefined) root = options.root;
+    if (options.phase !== undefined) phase = options.phase;
+    if (options.bundle !== undefined) bundle = options.bundle;
+    if (options.targetDir !== undefined) targetDir = options.targetDir;
+    if (options.buildMode !== undefined) buildMode = options.buildMode;
+    if (options.extensionDir !== undefined) extensionDir = options.extensionDir;
+    if (options.targetTriple !== undefined) targetTriple = options.targetTriple;
+    if (options.minMtimeMs !== undefined) minMtimeMs = options.minMtimeMs;
+    if (options.rulesMeta !== undefined) rulesMeta = options.rulesMeta;
+    if (options.requireSufficient !== undefined) requireSufficient = Boolean(options.requireSufficient);
+    if (options.requireExplicitCoverage !== undefined) requireExplicitCoverage = Boolean(options.requireExplicitCoverage);
   } else {
     rulesInput = options;
-    if (maybeOptions && maybeOptions.root !== undefined) root = maybeOptions.root;
+    if (maybeOptions && typeof maybeOptions === "object") {
+      if (maybeOptions.root !== undefined) root = maybeOptions.root;
+      if (maybeOptions.phase !== undefined) phase = maybeOptions.phase;
+      if (maybeOptions.bundle !== undefined) bundle = maybeOptions.bundle;
+      if (maybeOptions.targetDir !== undefined) targetDir = maybeOptions.targetDir;
+      if (maybeOptions.buildMode !== undefined) buildMode = maybeOptions.buildMode;
+      if (maybeOptions.extensionDir !== undefined) extensionDir = maybeOptions.extensionDir;
+      if (maybeOptions.targetTriple !== undefined) targetTriple = maybeOptions.targetTriple;
+      if (maybeOptions.minMtimeMs !== undefined) minMtimeMs = maybeOptions.minMtimeMs;
+      if (maybeOptions.rulesMeta !== undefined) rulesMeta = maybeOptions.rulesMeta;
+      if (maybeOptions.requireSufficient !== undefined) requireSufficient = Boolean(maybeOptions.requireSufficient);
+      if (maybeOptions.requireExplicitCoverage !== undefined) requireExplicitCoverage = Boolean(maybeOptions.requireExplicitCoverage);
+    }
   }
-  const matcher = createMatcher(rulesInput);
+  if (!VALID_PHASES.has(phase)) {
+    throw new UsageError("phase must be source, bundle or repo");
+  }
+  if (!VALID_BUILD_MODES.has(buildMode)) {
+    throw new UsageError("build-mode must be release or debug");
+  }
+  if (minMtimeMs !== null && (!Number.isFinite(minMtimeMs) || minMtimeMs < 0)) {
+    throw new UsageError("min-mtime-ms must be a non-negative number");
+  }
+  const validatedRules = validateRules(rulesInput, {
+    requireSufficient: requireSufficient || phase === "source" || phase === "bundle",
+    requireExplicitCoverage: requireExplicitCoverage && phase === "repo",
+  });
+  const matcher = createMatcher(validatedRules);
   const compiled = matcher.compiled;
   const resolvedRoot = resolve(String(root));
   let rootStat;
@@ -2908,12 +3626,30 @@ export function verifyNextIndependence(options = {}, maybeOptions = {}) {
     throw new UsageError("root directory does not exist");
   }
   if (!rootStat.isDirectory()) throw new UsageError("root must be a directory");
+
+  const effectiveCoverage = buildEffectiveCoverage(resolvedRoot, compiled, {
+    phase,
+    bundle,
+    targetDir,
+    buildMode,
+    extensionDir,
+  });
+  const protectedPrefixes = effectiveCoverage.filter((entry) => entry.repoRel).map((entry) => entry.repoRel);
+  const extensionEntry = effectiveCoverage.find((entry) => entry.kind === "browser-extension-output");
   const dependencyCache = new Map();
   dependencyCache.root = resolvedRoot;
   const ctx = {
     root: resolvedRoot,
+    phase,
+    targetTriple,
+    minMtimeMs,
+    extensionDirAbs: extensionEntry ? extensionEntry.absPath : null,
+    protectedPrefixes,
+    coverageRepoKeys: [...new Set(effectiveCoverage.filter((entry) => entry.repoRel).map((entry) => entry.repoRel))],
+    coverageHits: new Map(),
     compiled,
     matcher,
+    rulesMeta,
     dependencyCache,
     counters: {
       filesScanned: 0,
@@ -2932,16 +3668,73 @@ export function verifyNextIndependence(options = {}, maybeOptions = {}) {
     partials: [],
     store: createFindingStore(matcher),
   };
-  const missingCoverage = findMissingCoverage(resolvedRoot, compiled);
+
   walkDirectory(resolvedRoot, "", ctx);
+
+  // Explicitly scan external required directories (e.g. a dynamic CARGO_TARGET_DIR
+  // or staged extension outside --root) so they are never omitted from the audit.
+  for (const entry of effectiveCoverage) {
+    if (!entry.external) continue;
+    let st;
+    try { st = lstatSync(entry.absPath); } catch { continue; }
+    if (st.isSymbolicLink()) continue;
+    const prefix = entry.kind === "next-bundle-output" ? "@bundle" : `@ext/${basename(entry.absPath)}`;
+    const classification = { classification: "build-artifact", area: "build-output", blocking: true };
+    if (st.isDirectory()) {
+      walkDirectory(entry.absPath, prefix, ctx, {
+        disableSkip: true,
+        classification,
+        coverageKey: entry.absPath,
+      });
+    } else if (st.isFile()) {
+      scanFile(entry.absPath, prefix, st.size, ctx, {
+        classification,
+        coverageKey: entry.absPath,
+      });
+    }
+  }
+
   if (ctx.store.truncated > 0) recordPartial(ctx, "<finding-store>", null, "finding-limit");
-  return buildReport(ctx, missingCoverage);
+
+  const coverageResults = [];
+  const missingCoverage = [];
+  for (const entry of effectiveCoverage) {
+    const check = inspectCoverageEntry(entry, ctx);
+    const hitKey = entry.external ? entry.absPath : entry.repoRel;
+    const filesScanned = hitKey ? (ctx.coverageHits.get(hitKey) ?? 0) : 0;
+    let finalCheck = { ...check, filesScanned };
+    if (finalCheck.ok && filesScanned === 0) {
+      finalCheck = {
+        ...finalCheck,
+        ok: false,
+        reason: "not-scanned",
+        detail: isProtectedFromRepoWalkSkip(entry.repoRel ?? "", protectedPrefixes)
+          ? "skipped by walk rule"
+          : "zero files scanned under required coverage target",
+      };
+    }
+    coverageResults.push(finalCheck);
+    if (!finalCheck.ok) {
+      missingCoverage.push({
+        path: finalCheck.path,
+        kind: finalCheck.kind,
+        reason: finalCheck.reason,
+        ...(finalCheck.detail ? { detail: finalCheck.detail } : {}),
+      });
+    }
+  }
+  return buildReport(ctx, coverageResults, missingCoverage);
 }
 
 export function formatHumanReport(report) {
   const lines = [];
   const summary = report.summary;
-  lines.push(`Next independence scan: ${report.ok ? "PASS" : "FAIL"}`);
+  lines.push(`Next independence scan: ${report.ok ? "PASS" : "FAIL"} (phase=${report.phase ?? "repo"})`);
+  if (report.rulesMeta) {
+    lines.push(
+      `Rules: sha256=${report.rulesMeta.sha256.slice(0, 12)}… integrity=${report.rulesMeta.integrityVerified ? report.rulesMeta.integritySource : "unverified"} patterns=${report.rulesMeta.patterns}`,
+    );
+  }
   lines.push(`Scope: ${summary.filesScanned} files, ${summary.bytesScanned} bytes, ${summary.archivesScanned} archives, ${summary.binaryFiles} binary payloads, ${summary.symlinksScanned} symlinks`);
   lines.push(`Findings: ${summary.findingsTotal} (${summary.blockingFindings} blocking, ${summary.nonBlockingFindings} non-blocking), ${summary.findingsOccurrences} occurrences`);
   if (summary.findingsTruncated > 0) {
@@ -2962,7 +3755,10 @@ export function formatHumanReport(report) {
   }
   if (report.missingCoverage.length > 0) {
     lines.push(`Missing required coverage (${report.missingCoverage.length}):`);
-    for (const entry of report.missingCoverage) lines.push(`  - ${entry.path} (${entry.kind})`);
+    for (const entry of report.missingCoverage) {
+      const suffix = entry.reason ? ` [${entry.reason}${entry.detail ? `: ${entry.detail}` : ""}]` : "";
+      lines.push(`  - ${entry.path} (${entry.kind})${suffix}`);
+    }
   }
   if (report.partials.length > 0) {
     lines.push(`Partial coverage (${summary.partialCoverage}):`);
@@ -2981,26 +3777,69 @@ export function formatHumanReport(report) {
   return lines.join("\n");
 }
 
-const HELP_TEXT = `Usage: node scripts/verify-next-independence.mjs --rules <rules.json> [--root <repo-root>] [--json]
+const HELP_TEXT = `Usage: node scripts/verify-next-independence.mjs --rules <rules.json> [options]
 
 Runs the offline Next independence audit against a repository root. Every
 prohibited name, domain, account, gateway trust marker and legacy path comes
 from the external rules file; this script embeds no product-specific rules.
 
 Options:
-  --rules <file>   External rules JSON (schema version 1). Required unless
-                   OPENLUMIND_INDEPENDENCE_RULES is set.
-  --root <dir>     Repository root to scan (defaults to this worktree root).
-  --json           Print the redacted machine-readable report.
-  -h, --help       Show this message.
+  --rules <file>           External rules JSON (schema version 1). Required
+                           unless OPENLUMIND_INDEPENDENCE_RULES is set.
+  --rules-sha256 <hex>     Expected 64-hex SHA-256 of the rules file (or set
+                           OPENLUMIND_INDEPENDENCE_RULES_SHA256, or place a
+                           <rules>.sha256 sidecar next to the rules file).
+  --require-integrity      Fail closed if no rules SHA-256 digest is supplied.
+  --phase <mode>           Audit phase: source | bundle | repo (default: repo).
+                           - source: current source, loaded configs/resources,
+                             clean dist-next and production node_modules.
+                           - bundle: source checks plus sidecars, staged Next
+                             extension and the built OpenLumind Next.app bundle.
+                           - repo: requires explicit non-empty requiredCoverage
+                             in the rules file.
+  --root <dir>             Repository root to scan (defaults to this worktree root).
+  --target-dir <dir>       Dynamic Cargo/Tauri target dir for phase=bundle.
+  --build-mode <mode>      release | debug (default: release).
+  --bundle <path>          Explicit path to OpenLumind Next.app for phase=bundle.
+  --extension-dir <path>   Explicit path to staged extension-next directory.
+  --target-triple <triple> Expected sidecar target triple (default: aarch64-apple-darwin).
+  --min-mtime-ms <ms>      Reject stale build artifacts older than this epoch ms.
+  --json                   Print the redacted machine-readable report.
+  -h, --help               Show this message.
 
 Exit codes:
   0  clean, fully covered
-  1  blocking findings, missing required coverage or partial coverage
-  2  invalid usage or invalid rules file`;
+  1  blocking findings, missing/invalid/stale coverage or partial coverage
+  2  invalid usage, missing/insufficient rules or failed integrity check`;
 
 function parseCliArgs(argv, env = process.env) {
-  const options = { rulesPath: null, root: DEFAULT_REPO_ROOT, json: false, help: false };
+  const options = {
+    rulesPath: null,
+    rulesSha256: null,
+    requireIntegrity: false,
+    phase: "repo",
+    root: DEFAULT_REPO_ROOT,
+    targetDir: null,
+    buildMode: "release",
+    bundle: null,
+    extensionDir: null,
+    targetTriple: DEFAULT_TARGET_TRIPLE,
+    minMtimeMs: null,
+    json: false,
+    help: false,
+  };
+  const valueFlags = new Map([
+    ["--rules", "rulesPath"],
+    ["--rules-sha256", "rulesSha256"],
+    ["--phase", "phase"],
+    ["--root", "root"],
+    ["--target-dir", "targetDir"],
+    ["--build-mode", "buildMode"],
+    ["--bundle", "bundle"],
+    ["--extension-dir", "extensionDir"],
+    ["--target-triple", "targetTriple"],
+    ["--min-mtime-ms", "minMtimeMs"],
+  ]);
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === "--help" || arg === "-h") {
@@ -3011,35 +3850,56 @@ function parseCliArgs(argv, env = process.env) {
       options.json = true;
       continue;
     }
-    if (arg === "--rules" || arg === "--root") {
+    if (arg === "--require-integrity") {
+      options.requireIntegrity = true;
+      continue;
+    }
+    if (valueFlags.has(arg)) {
       const value = argv[index + 1];
       if (value === undefined || value === "" || value.startsWith("--")) {
         throw new UsageError(`${arg} requires a value`);
       }
       index += 1;
-      if (arg === "--rules") options.rulesPath = value;
-      else options.root = value;
+      options[valueFlags.get(arg)] = value;
       continue;
     }
-    if (arg.startsWith("--rules=")) {
-      const value = arg.slice("--rules=".length);
-      if (!value) throw new UsageError("--rules requires a value");
-      options.rulesPath = value;
-      continue;
+    let matchedEquals = false;
+    for (const [flag, key] of valueFlags) {
+      if (arg.startsWith(`${flag}=`)) {
+        const value = arg.slice(flag.length + 1);
+        if (!value) throw new UsageError(`${flag} requires a value`);
+        options[key] = value;
+        matchedEquals = true;
+        break;
+      }
     }
-    if (arg.startsWith("--root=")) {
-      const value = arg.slice("--root=".length);
-      if (!value) throw new UsageError("--root requires a value");
-      options.root = value;
-      continue;
-    }
+    if (matchedEquals) continue;
     throw new UsageError("unknown argument");
+  }
+  if (!VALID_PHASES.has(options.phase)) {
+    throw new UsageError("--phase must be source, bundle or repo");
+  }
+  if (!VALID_BUILD_MODES.has(options.buildMode)) {
+    throw new UsageError("--build-mode must be release or debug");
+  }
+  if (options.minMtimeMs !== null) {
+    const parsed = Number(options.minMtimeMs);
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      throw new UsageError("--min-mtime-ms must be a non-negative number");
+    }
+    options.minMtimeMs = parsed;
   }
   if (!options.help && !options.rulesPath) {
     const envRules = typeof env?.OPENLUMIND_INDEPENDENCE_RULES === "string"
       ? env.OPENLUMIND_INDEPENDENCE_RULES.trim()
       : "";
     if (envRules) options.rulesPath = envRules;
+  }
+  if (!options.help && !options.rulesSha256) {
+    const envSha = typeof env?.OPENLUMIND_INDEPENDENCE_RULES_SHA256 === "string"
+      ? env.OPENLUMIND_INDEPENDENCE_RULES_SHA256.trim()
+      : "";
+    if (envSha) options.rulesSha256 = envSha;
   }
   if (!options.help && !options.rulesPath) {
     throw new UsageError("--rules <rules.json> or OPENLUMIND_INDEPENDENCE_RULES is required");
@@ -3061,8 +3921,26 @@ function runCli(argv) {
   }
   let report;
   try {
-    const rules = loadRulesFile(resolve(options.rulesPath));
-    report = verifyNextIndependence({ rules, root: options.root });
+    const loaded = loadRulesWithMeta(options.rulesPath, {
+      expectedSha256: options.rulesSha256,
+      requireIntegrity: options.requireIntegrity,
+      requireSufficient: true,
+      requireExplicitCoverage: options.phase === "repo",
+    });
+    report = verifyNextIndependence({
+      rules: loaded.rules,
+      rulesMeta: loaded.meta,
+      root: options.root,
+      phase: options.phase,
+      targetDir: options.targetDir,
+      buildMode: options.buildMode,
+      bundle: options.bundle,
+      extensionDir: options.extensionDir,
+      targetTriple: options.targetTriple,
+      minMtimeMs: options.minMtimeMs,
+      requireSufficient: true,
+      requireExplicitCoverage: options.phase === "repo",
+    });
   } catch (error) {
     if (error instanceof RulesError || error instanceof UsageError) {
       process.stderr.write(`verify-next-independence: ${error.message}\n`);

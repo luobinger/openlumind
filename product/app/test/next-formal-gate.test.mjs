@@ -355,14 +355,18 @@ test("隔离 Next 与纯前端 build:next / verify:next 保持不被正式门禁
   assert.equal(pkg.scripts["build:next"], "OPENLUMIND_FRONTEND_TRACK=next vite build --config vite.next.config.ts");
   assert.equal(
     pkg.scripts["verify:independence"],
-    "node scripts/verify-next-independence.mjs",
+    "node scripts/verify-next-independence.mjs --phase source --require-integrity",
+  );
+  assert.equal(
+    pkg.scripts["verify:independence:bundle"],
+    "node scripts/verify-next-independence.mjs --phase bundle --require-integrity",
   );
   assert.equal(
     pkg.scripts["verify:next"],
     "npm run typecheck:next && npm run verify:ipc && npm run verify:arch && node scripts/verify-next-build.mjs && npm run verify:independence",
   );
   assert.equal(pkg.scripts["build:desktop:next"], "bash ../scripts/build_next_app.sh");
-  for (const key of ["build:next", "verify:next", "verify:independence", "dev:next"]) {
+  for (const key of ["build:next", "verify:next", "verify:independence", "verify:independence:bundle", "dev:next"]) {
     assert.doesNotMatch(pkg.scripts[key], /next_acceptance_gate/, `${key} 不应被正式门禁拦截`);
   }
   const nextConf = JSON.parse(readFileSync(join(REPO_ROOT, "product", "app", "src-tauri", "tauri.next.conf.json"), "utf8"));
