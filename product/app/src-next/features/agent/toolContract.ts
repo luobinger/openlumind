@@ -158,7 +158,7 @@ export const WIRED_TOOL_CONTRACTS: Readonly<Record<string, ToolContractEntry>> =
     planReadOnly: true,
     gaps: [
       "depth 已接通：缺省 1，0 映射安全上限 10；结果最多 500 条、单行 2048 字符、总输出 64000 字符，超限回执 truncated",
-      "DirEntry 不返回符号链接标记与规范路径：递归前用 coreZone.realpath 逐目录预检当前工作区边界和 visited，规避符号链接越界与循环；但预检到 readDir 之间仍有 TOCTOU 残余风险，底层 files.read_dir 只按全局允许根（含 HOME/临时目录）兜底，且递归遍历在 Next 侧逐目录完成，未下沉为 Rust 单次原子有界遍历",
+      "符号链接按 realpath 去重；仅支持原生工作区句柄校验与限量枚举的宿主，缺失时拒绝。触及预算即保守标记 truncated，排序仅覆盖已读条目。逐目录递归不是整树快照，取消不能中断在途单次枚举",
     ],
   },
   load_guide: {

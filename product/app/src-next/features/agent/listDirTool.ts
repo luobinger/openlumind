@@ -7,8 +7,8 @@
  * - depth N 表示最多列出 N 层（深度 0 映射到安全上限 10），第 11 层不读取；
  * - 忽略项照常列出但不展开；子目录读取/解析失败显式报错，绝不伪装成空目录；
  * - 输出受条目数、单行长度与总字符数约束，触顶时回执 truncated；
- * - 递归前用 realpath 逐目录校验工作区边界与已访问集合，避免符号链接越界或循环；
- *   预检到 readDir 之间仍存在 TOCTOU 残余风险，顶层授权依赖 Rust IPC 的工作区边界。
+ * - realpath 用于软链提示和去重，不作授权；只把宿主根与剩余预算交给按句柄校验、枚举的原生接口。
+ *   旧文件树 readDir 既不限量也不限于当前工作区，不能用来兜底。
  *
  * 依赖边界：仅纯 TS，无 React、无 Node fs、无 IPC。
  */
@@ -31,10 +31,17 @@ const TRUNCATION_NOTE =
 
 export interface ListDirEntry {
   readonly name: string;
-  readonly path?: string;
   readonly is_dir: boolean;
   readonly ignored: boolean;
+  readonly outside_workspace: boolean;
 }
+
+// The dispatcher binds the live workspace. Traversal can only select paths and
+// spend its remaining entry budget, never supply an authorization root.
+type ReadWorkspaceDir = (args: {
+  path: string;
+  limit: number;
+}) => Promise<{ readonly entries: readonly ListDirEntry[]; readonly truncated: boolean }>;
 
 export type ListDirParseErrorCode = "INVALID_TOOL_ARGUMENTS" | "UNSUPPORTED_TOOL_ARGUMENT";
 
@@ -117,7 +124,7 @@ export interface RunListDirInput {
   readonly targetPath: string;
   /** 有效递归层数，1..LIST_DIR_MAX_DEPTH。 */
   readonly maxDepth: number;
-  readonly readDir: (args: { path: string }) => Promise<readonly ListDirEntry[]>;
+  readonly readWorkspaceDir?: ReadWorkspaceDir;
   readonly realpath?: (args: { path: string }) => Promise<string>;
   readonly signal?: AbortSignal;
 }
@@ -272,6 +279,14 @@ export async function runListDir(input: RunListDirInput): Promise<RunListDirResu
   if (!rootInput) {
     return failed("NO_WORKSPACE", "未打开工作区；未读取目录。", false);
   }
+  const readWorkspaceDir = input.readWorkspaceDir;
+  if (typeof readWorkspaceDir !== "function") {
+    return failed(
+      "WORKSPACE_DIRECTORY_UNAVAILABLE",
+      "当前宿主缺少工作区受限目录枚举能力；未读取目录。",
+      false,
+    );
+  }
   if (typeof input.realpath !== "function") {
     return failed(
       "DIRECTORY_REALPATH_UNAVAILABLE",
@@ -336,9 +351,25 @@ export async function runListDir(input: RunListDirInput): Promise<RunListDirResu
       state.stop = true;
       return;
     }
+    const limit = LIST_DIR_MAX_ENTRIES - output.entryCount;
+    if (limit <= 0) {
+      output.markTruncated();
+      state.stop = true;
+      return;
+    }
     let entries: readonly ListDirEntry[];
+    let nativeTruncated: boolean;
     try {
-      entries = await input.readDir({ path: canonicalDir });
+      const batch = await readWorkspaceDir({ path: canonicalDir, limit });
+      if (
+        !Array.isArray(batch?.entries) || batch.entries.length > limit ||
+        typeof batch.truncated !== "boolean" || (batch.truncated && batch.entries.length === 0)
+      ) {
+        throw new Error("无效的工作区受限目录回执");
+      }
+      entries = batch.entries;
+      nativeTruncated = batch.truncated;
+      if (nativeTruncated) output.markTruncated();
     } catch (error) {
       if (aborted()) {
         state.stop = true;
@@ -353,14 +384,16 @@ export async function runListDir(input: RunListDirInput): Promise<RunListDirResu
             ? `读取目录 ${displayDir} 失败：${errMessage}`
             : `读取子目录 ${displayDir} 失败：${errMessage}`,
       };
-      if (readLevel === 1) state.stop = true;
+      // A failed native batch may already have consumed its entire allowance.
+      // Keep earlier lines, but never reuse an unknown remainder on a sibling.
+      state.stop = true;
       return;
     }
     if (aborted()) {
       state.stop = true;
       return;
     }
-    const sorted = [...(entries ?? [])].sort(compareEntries);
+    const sorted = [...entries].sort(compareEntries);
     if (sorted.length === 0) {
       if (readLevel === 1) {
         output.addInfo("(empty directory)");
@@ -378,16 +411,25 @@ export async function runListDir(input: RunListDirInput): Promise<RunListDirResu
       }
       const entryDisplay = joinAbsolute(displayDir, entry.name);
       const suffix = entry.ignored ? " (ignored)" : "";
-      const line = entry.is_dir
-        ? `[dir] ${entryDisplay}/${suffix}`
-        : `[file] ${entryDisplay}${suffix}`;
+      const line = entry.outside_workspace
+        ? `[skipped] ${entryDisplay} (outside workspace)${suffix}`
+        : entry.is_dir
+          ? `[dir] ${entryDisplay}/${suffix}`
+          : `[file] ${entryDisplay}${suffix}`;
       if (!output.addEntry(line)) {
         state.stop = true;
         return;
       }
-      if (entry.is_dir && !entry.ignored && readLevel < maxDepth) {
+      if (entry.outside_workspace) {
+        output.markTruncated();
+      } else if (entry.is_dir && !entry.ignored && readLevel < maxDepth) {
         childDirs.push(entryDisplay);
       }
+    }
+    if (nativeTruncated || output.entryCount >= LIST_DIR_MAX_ENTRIES) {
+      output.markTruncated();
+      state.stop = true;
+      return;
     }
 
     for (const childDisplay of childDirs) {
@@ -477,7 +519,7 @@ export interface ListDirToolCallInput {
   readonly raw: unknown;
   readonly workspaceRoot: string | null | undefined;
   readonly resolvePath: (rawPath: string) => string | null;
-  readonly readDir: (args: { path: string }) => Promise<readonly ListDirEntry[]>;
+  readonly readWorkspaceDir?: ReadWorkspaceDir;
   readonly realpath?: (args: { path: string }) => Promise<string>;
   readonly signal?: AbortSignal;
 }
@@ -527,7 +569,7 @@ export async function executeListDirToolCall(input: ListDirToolCallInput): Promi
     workspaceRoot: input.workspaceRoot,
     targetPath: resolved,
     maxDepth: parsed.maxDepth,
-    readDir: input.readDir,
+    readWorkspaceDir: input.readWorkspaceDir,
     realpath: input.realpath,
     signal: input.signal,
   });

@@ -79,7 +79,7 @@ export interface DesktopToolIpcPorts {
     | "searchInProject"
     | "findFilesScan"
   > &
-    Partial<Pick<FullIpcClient["files"], "replaceInProject" | "replaceInFile">> &
+    Partial<Pick<FullIpcClient["files"], "readWorkspaceDir" | "replaceInProject" | "replaceInFile">> &
     DesktopExtraFilesIpcPort;
   readonly tasks: Pick<FullIpcClient["tasks"], "taskRunCapture"> &
     Partial<Pick<FullIpcClient["tasks"], "list" | "taskCancelCapture" | "taskCancelStaleCaptures">>;
@@ -747,16 +747,16 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
         }
 
         case "list_dir": {
+          const { readWorkspaceDir } = options.ipcPorts.files;
+          const realpath = options.ipcPorts.coreZone?.realpath;
           return executeListDirToolCall({
-            operationId,
-            toolName,
-            call,
-            raw,
-            workspaceRoot,
+            operationId, toolName, call, raw, workspaceRoot, signal,
             resolvePath: (rawPath) => resolveWorkspacePath(rawPath, workspaceRoot),
-            readDir: options.ipcPorts.files.readDir,
-            realpath: options.ipcPorts.coreZone?.realpath,
-            signal,
+            readWorkspaceDir: workspaceRoot && readWorkspaceDir ? ({ path, limit }) => {
+              if (workspaceRoot !== options.getWorkspaceRoot()) throw new Error("工作区已切换，停止读取目录。");
+              return readWorkspaceDir({ workspaceRoot, path, limit });
+            } : undefined,
+            realpath: realpath && ((args) => realpath(args)),
           });
         }
 

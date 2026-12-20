@@ -60,7 +60,7 @@ test("只统计真实调用，别名、可选端口、裸 invoke 和 Wave3 式�
   assert.equal(result.commands.read_dir.length, 2);
   assert.equal(result.unresolved.length, 2);
   assert.equal(result.count + result.remaining.length, result.total);
-  assert.equal(result.total, 556);
+  assert.equal(result.total, 557);
   assert.deepEqual(result.native, {});
 });
 

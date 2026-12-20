@@ -1149,6 +1149,42 @@ pub struct DirEntry {
     ignored: bool,
 }
 
+#[derive(Serialize)]
+pub struct WorkspaceDirListing {
+    entries: Vec<WorkspaceDirEntry>,
+    truncated: bool,
+}
+
+#[derive(Serialize)]
+pub struct WorkspaceDirEntry {
+    name: String,
+    is_dir: bool,
+    ignored: bool,
+    outside_workspace: bool,
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+mod workspace_dir;
+
+/// Agent list_dir only. The file tree's read_dir also serves non-workspace reads
+/// and must neither inherit this cap nor be used as a compatibility fallback.
+#[tauri::command(async)]
+pub fn read_workspace_dir(
+    workspace_root: String,
+    path: String,
+    limit: usize,
+) -> Result<WorkspaceDirListing, String> {
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    {
+        workspace_dir::list(Path::new(&workspace_root), Path::new(&path), limit)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        let _ = (workspace_root, path, limit);
+        Err("workspace-bound directory enumeration is unavailable on this platform".into())
+    }
+}
+
 /// List the immediate children of a directory, directories first, then by name.
 /// Dotfiles are hidden by default to keep the tree tidy.
 // These commands perform synchronous filesystem work. Tauri's async execution

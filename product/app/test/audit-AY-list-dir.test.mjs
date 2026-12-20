@@ -85,9 +85,9 @@ function makeTempRoot(t, prefix) {
 }
 
 function createFsIpc(options = {}) {
-  const calls = { readDir: [], realpath: [], write: [], readText: [] };
+  const calls = { readDir: [], legacy: [], scoped: [], realpath: [], write: [], readText: [] };
   const ignoredNames = options.ignoredNames ?? IGNORED_NAMES;
-  const readDir = async (args) => {
+  const enumerate = async (args) => {
     const dir = args.path;
     calls.readDir.push(dir);
     if (options.onReadDir) await options.onReadDir(dir, calls.readDir.length);
@@ -114,6 +114,20 @@ function createFsIpc(options = {}) {
     if (options.reverseEntries) entries = entries.reverse();
     return entries;
   };
+  const readDir = async (args) => {
+    calls.legacy.push(args);
+    return enumerate(args);
+  };
+  // Mirror the native stream boundary before TS sorts the returned batch. Actual
+  // descriptor traversal, EOF and the hard cap are tested by Rust on disk.
+  const readWorkspaceDir = async (args) => {
+    calls.scoped.push(args);
+    const all = await enumerate(args);
+    return {
+      entries: all.slice(0, args.limit).map((e) => ({ outside_workspace: false, ...e })),
+      truncated: all.length >= args.limit,
+    };
+  };
   const realpath = async (args) => {
     const path = args.path;
     calls.realpath.push(path);
@@ -137,6 +151,7 @@ function createFsIpc(options = {}) {
         return 1;
       },
       readDir,
+      readWorkspaceDir,
       listProjectFiles: async () => ({ files: [], truncated: false }),
       searchInProject: async () => ({ files: [], scanned_files: 0, truncated: false, size_skipped: 0 }),
       findFilesScan: async () => ({ files: [], errors: [], truncated: false }),
@@ -415,6 +430,38 @@ function gatewayTools(prepared, wire) {
 // 1. 真实临时目录：默认一层、depth 2、绝对路径、同名子项、空目录、忽略项
 // ---------------------------------------------------------------------------
 
+// 旧宿主即使有 realpath + 全局 readDir，也不能用两次路径解析冒充受限枚举。
+test("AY63 list_dir refuses an old host without falling back to read_dir", async (t) => {
+  const root = makeTempRoot(t, "ay63-legacy-");
+  const ipc = createFsIpc();
+  delete ipc.ports.files.readWorkspaceDir;
+  const dispatch = createDispatch(root, ipc);
+  const receipt = await dispatch({ type: "list_dir", path: "." }, new AbortController().signal);
+  assert.equal(receipt.ok, false);
+  assert.equal(receipt.failure.code, "WORKSPACE_DIRECTORY_UNAVAILABLE");
+  assert.equal(receipt.attempted, false);
+  assert.deepEqual(ipc.calls.readDir, []);
+  assert.deepEqual(ipc.calls.realpath, []);
+});
+
+// The generated method may exist even on a host that lacks the Rust command.
+// An IPC failure or legacy/malformed payload must not look like an empty success.
+test("AY63 list_dir rejects unavailable or incompatible native responses", async (t) => {
+  const root = makeTempRoot(t, "ay63-ipc-");
+  for (const reply of [null, [], { entries: [], truncated: true }]) {
+    const ipc = createFsIpc();
+    ipc.ports.files.readWorkspaceDir = async () => {
+      if (reply === null) throw new Error("command unavailable");
+      return reply;
+    };
+    const receipt = await createDispatch(root, ipc)({ type: "list_dir", path: "." }, new AbortController().signal);
+    assert.equal(receipt.ok, false);
+    assert.equal(receipt.failure.code, "DIRECTORY_READ_FAILED");
+    assert.doesNotMatch(receipt.content, /empty directory/);
+    assert.deepEqual(ipc.calls.legacy, []);
+  }
+});
+
 test("AY list_dir depth and paths: default one level, depth 2 keeps absolute same-name children and resolved path", async (t) => {
   const root = makeTempRoot(t, "audit-ay-paths-");
   mkdirSync(join(root, "a"));
@@ -586,7 +633,70 @@ test("AY list_dir bounds: entry count limit truncates at 500 and reports truncat
   const fileLines = receipt.content.split("\n").filter((line) => line.startsWith("[file] "));
   assert.equal(fileLines.length, LIST_DIR_MAX_ENTRIES);
   assert.match(receipt.content, /truncated/i);
-  assert.equal(receipt.content.includes("f519.txt"), false);
+  // The native stream is deliberately reversed: a global sort before slicing
+  // would require reading all 520. Only sort the 500 entries actually returned.
+  assert.equal(fileLines[0], `[file] ${root}/f020.txt`);
+  assert.equal(fileLines.at(-1), `[file] ${root}/f519.txt`);
+  assert.equal(receipt.content.includes("f019.txt"), false);
+  assert.deepEqual(ipc.calls.scoped, [{ workspaceRoot: root, path: root, limit: 500 }]);
+  assert.deepEqual(ipc.calls.legacy, []);
+});
+
+test("AY63 list_dir stops if the host workspace changes during path resolution", async (t) => {
+  let current = makeTempRoot(t, "ay63-current-");
+  const next = makeTempRoot(t, "ay63-next-");
+  const ipc = createFsIpc({ onRealpath: () => { current = next; } });
+  const dispatch = createDesktopToolDispatch({ getWorkspaceRoot: () => current, ipcPorts: ipc.ports });
+  const receipt = await dispatch({ type: "list_dir", path: "." }, new AbortController().signal);
+  assert.equal(receipt.ok, false);
+  assert.match(receipt.content, /工作区已切换/);
+  assert.deepEqual(ipc.calls.scoped, []);
+  assert.deepEqual(ipc.calls.legacy, []);
+});
+
+test("AY63 list_dir passes only the host root and remaining native budget across siblings", async () => {
+  const root = "/ay63";
+  const dirs = ["a", "b", "c"].map((name) => ({ name, is_dir: true, ignored: false }));
+  const ipc = createFsIpc({
+    realpathOverride: { [root]: root, ...Object.fromEntries(dirs.map(({ name }) => [join(root, name), join(root, name)])) },
+    readDirOverride: {
+      [root]: dirs,
+      [join(root, "a")]: makeSyntheticEntries(root, 490, 12),
+      [join(root, "b")]: makeSyntheticEntries(root, 12, 12),
+    },
+  });
+  const receipt = await createDispatch(root, ipc)({ type: "list_dir", path: ".", depth: 2 }, new AbortController().signal);
+  assert.equal(receipt.ok, true);
+  assert.equal(receipt.truncated, true);
+  assert.equal(receipt.raw.entryCount, 500);
+  assert.deepEqual(ipc.calls.scoped, [
+    { workspaceRoot: root, path: root, limit: 500 },
+    { workspaceRoot: root, path: `${root}/a`, limit: 497 },
+    { workspaceRoot: root, path: `${root}/b`, limit: 7 },
+  ]);
+  assert.ok(!ipc.calls.realpath.includes(`${root}/c`));
+  assert.deepEqual(ipc.calls.legacy, []);
+});
+
+test("AY63 list_dir honors native skip markers and never reuses a failed batch budget", async (t) => {
+  const root = makeTempRoot(t, "ay63-batch-");
+  for (const name of ["a", "b"]) mkdirSync(join(root, name));
+  const ipc = createFsIpc({
+    readDirOverride: { [root]: [
+      { name: "link", is_dir: false, ignored: false, outside_workspace: true },
+      { name: "a", is_dir: true, ignored: false },
+      { name: "b", is_dir: true, ignored: false },
+    ] },
+    readDirErrors: { [join(root, "a")]: new Error("native read failed") },
+  });
+  const receipt = await createDispatch(root, ipc)({ type: "list_dir", path: ".", depth: 2 }, new AbortController().signal);
+  assert.equal(receipt.ok, false);
+  assert.equal(receipt.truncated, true);
+  assert.match(receipt.content, /link.*outside workspace/);
+  assert.match(receipt.content, /native read failed/);
+  assert.deepEqual(ipc.calls.readDir, [root, join(root, "a")]);
+  assert.ok(!ipc.calls.realpath.includes(join(root, "link")));
+  assert.deepEqual(ipc.calls.legacy, []);
 });
 
 test("AY list_dir bounds: single line and total output are capped with truncated receipts", async (t) => {
@@ -656,6 +766,9 @@ test("AY list_dir validation: invalid depth, path and extra args reject before a
     { type: "list_dir" },
     { type: "list_dir", path: ".", about: 123 },
     { type: "list_dir", path: ".", recursive: true },
+    { type: "list_dir", path: ".", workspaceRoot: root },
+    { type: "list_dir", path: ".", workspace_root: root },
+    { type: "list_dir", path: ".", limit: 501 },
   ]) {
     const capability = checkToolCapability(call, { gatewayMode: "agent" });
     assert.equal(capability.allowed, false, JSON.stringify(call));
@@ -828,6 +941,8 @@ test("AY read_dir compatibility: legacy call stays one-level relative format wit
   assert.equal(ipc.calls.readDir.length, 1);
   assert.equal(ipc.calls.readDir[0], root);
   assert.deepEqual(ipc.calls.realpath, [], "read_dir 旧调用不新增 realpath 依赖");
+  assert.deepEqual(ipc.calls.legacy, [{ path: root }]);
+  assert.deepEqual(ipc.calls.scoped, []);
   assert.equal(receipt.content.includes("nested.txt"), false);
 });
 

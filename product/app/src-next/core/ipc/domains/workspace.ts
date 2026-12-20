@@ -14,6 +14,7 @@ export function createWorkspaceDomain(invoke: IpcInvoker) {
       registerWorkspaceRoot: (args: IpcCommandArgs<"register_workspace_root">): Promise<IpcCommandResult<"register_workspace_root">> => invoke("register_workspace_root", args),
       createProjectDir: (args: IpcCommandArgs<"create_project_dir">): Promise<IpcCommandResult<"create_project_dir">> => invoke("create_project_dir", args),
       readDir: (args: IpcCommandArgs<"read_dir">): Promise<IpcCommandResult<"read_dir">> => invoke("read_dir", args),
+      readWorkspaceDir: (args: IpcCommandArgs<"read_workspace_dir">): Promise<IpcCommandResult<"read_workspace_dir">> => invoke("read_workspace_dir", args),
       readTextFile: (args: IpcCommandArgs<"read_text_file">): Promise<IpcCommandResult<"read_text_file">> => invoke("read_text_file", args),
       readLogTail: (args: IpcCommandArgs<"read_log_tail">): Promise<IpcCommandResult<"read_log_tail">> => invoke("read_log_tail", args),
       readFileDataUrl: (args: IpcCommandArgs<"read_file_data_url">): Promise<IpcCommandResult<"read_file_data_url">> => invoke("read_file_data_url", args),

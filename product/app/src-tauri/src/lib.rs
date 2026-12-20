@@ -576,6 +576,7 @@ pub fn run() {
             files::register_workspace_root,
             files::create_project_dir,
             files::read_dir,
+            files::read_workspace_dir,
             files::read_text_file,
             files::read_log_tail,
             files::read_file_data_url,
