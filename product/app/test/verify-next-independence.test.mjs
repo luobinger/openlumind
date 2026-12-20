@@ -645,7 +645,7 @@ test("build inputs are extracted from imports, styles, markup, configs, scripts 
     'const f = new URL("../zzlegacy-src/f.png", import.meta.url);',
     'const g = import.meta.glob(["../zzlegacy-src/**/*.ts"]);',
     'const h = path.join(__dirname, "..", "zzlegacy-src", "h.js");',
-    'const i = import("./zzlegacy-src");',
+    'const i = import("../zzlegacy-src");',
     'const j = fetch("../zzlegacy-src/j.json");',
     'const k = import("..%2Fzzlegacy-src/k.js");',
     'const ok = import("./safe-local.js");',
@@ -672,7 +672,7 @@ test("build inputs are extracted from imports, styles, markup, configs, scripts 
     "};",
   ].join("\n") + "\n");
   writeRel(fixture.repo, "product/app/tsconfig.next.json", JSON.stringify({
-    compilerOptions: { paths: { "@zzlegacy-frag/*": ["../zzlegacy-src/*"] } },
+    compilerOptions: { paths: { "@zzlegacy-frag/*": ["./zzlegacy-src/*"] } },
   }, null, 2));
   writeRel(fixture.repo, "product/app/src-tauri/tauri.conf.json", JSON.stringify({
     build: {
@@ -1371,4 +1371,257 @@ test("binary string scan keeps ASCII and UTF-16LE runs that share the same offse
   const report = verifyNextIndependence({ rules, root: fixture.repo, phase: "source" });
   assert.equal(report.ok, false);
   assert.ok(report.blockingFindings.some((f) => f.category === "brand" && f.kind === "binary-string"));
+});
+
+test("path resolution scopes dependency, lockfile, template, sample and artifact relative paths to their real owners", (t) => {
+  const fixture = createFixture(t);
+  createSourceCoverage(fixture.repo);
+  const rules = baseRules({
+    legacyDirectories: ["product/app/src", "product/app/dist", "product/release/frontend"],
+    legacyDirectoryFragments: [],
+    requiredCoverage: [],
+  });
+
+  // Dependency-internal relative imports, manifests and sample option strings must stay scoped to their own package.
+  writeRel(fixture.repo, "product/app/package.json", JSON.stringify({
+    name: "next-fixture",
+    dependencies: { "neutral-pkg": "1.0.0", "zz-esc": "1.0.0" },
+    devDependencies: { typescript: "6.0.3" },
+  }, null, 2));
+  writeRel(fixture.repo, "product/app/node_modules/neutral-pkg/package.json", JSON.stringify({
+    name: "neutral-pkg",
+    main: "dist/index.js",
+    module: "./dist/esm.js",
+    exports: { ".": "./dist/index.js" },
+    bin: { "neutral-pkg": "dist/cli.js" },
+  }, null, 2));
+  writeRel(fixture.repo, "product/app/node_modules/neutral-pkg/lib/index.js", [
+    'import inner from "./src/inner.js";',
+    'const util = require("./dist/util.js");',
+    'export const out = [inner, util];',
+  ].join("\n") + "\n");
+  writeRel(fixture.repo, "product/app/node_modules/typescript/package.json", JSON.stringify({ name: "typescript" }));
+  writeRel(fixture.repo, "product/app/node_modules/typescript/lib/typescript.js", [
+    "function generateTSConfig(options) {",
+    '  emitOption("rootDir", "./src", "optional");',
+    '  emitOption("outDir", "./dist", "optional");',
+    "}",
+  ].join("\n") + "\n");
+
+  // Same bundled artifact holds both emitted sample options (must pass) and a real legacy escape import (must block).
+  writeRel(fixture.repo, "product/app/dist-next/assets/ts.worker-sample.js", [
+    "function generateTSConfig() {",
+    '  emitOption("rootDir", "./src", "optional");',
+    '  emitOption("outDir", "./dist", "optional");',
+    "}",
+    'import realLegacy from "../../src/real-legacy.js";',
+    'export const leaked = realLegacy;',
+  ].join("\n") + "\n");
+
+  // Lockfile entries: dependency bin/main resolve inside each package; root package, escape and file: links still block.
+  writeRel(fixture.repo, "product/app/package-lock.json", JSON.stringify({
+    name: "next-fixture",
+    lockfileVersion: 3,
+    packages: {
+      "": {
+        name: "next-fixture",
+        bin: { app: "dist/root-cli.js" },
+      },
+      "node_modules/neutral-pkg": {
+        version: "1.0.0",
+        bin: { "neutral-pkg": "dist/cjs/src/bin.js" },
+      },
+      "node_modules/zz-esc": {
+        version: "1.0.0",
+        bin: { "zz-esc": "../../src/escape-cli.js" },
+      },
+      "node_modules/zz-link": {
+        link: true,
+        resolved: "src",
+      },
+      "node_modules/zz-file": {
+        resolved: "file:./dist/pkg.tgz",
+      },
+    },
+  }, null, 2));
+
+  // Real escape from inside a dependency, real symlink from inside a dependency, and real old brand in a dependency must block.
+  writeRel(fixture.repo, "product/app/node_modules/zz-esc/package.json", JSON.stringify({ name: "zz-esc" }));
+  writeRel(fixture.repo, "product/app/node_modules/zz-esc/lib/escape.js", [
+    'import safeLocal from "./src/safe.js";',
+    'import badEscape from "../../../src/legacy.js";',
+    'export const brand = "zzbrandalpha";',
+    'export const out = [safeLocal, badEscape];',
+  ].join("\n") + "\n");
+  mkdirSync(join(fixture.repo, "product/app/src"), { recursive: true });
+  symlinkSync("../../src", join(fixture.repo, "product/app/node_modules/zz-esc/link-legacy"));
+
+  // Next source file with own ./src and ../src relative paths must pass; ../../src, glob, encoding, path.join and repo-relative must block.
+  writeRel(fixture.repo, "product/app/tsconfig.next.json", JSON.stringify({
+    compilerOptions: { paths: { "@/*": ["./src-next/*"] } },
+  }, null, 2));
+  writeRel(fixture.repo, "product/app/src-next/sub/local.ts", [
+    'import a from "./src/local-a.ts";',
+    'import b from "../src/local-b.ts";',
+    'import c from "@/src/local-c.ts";',
+    'import d from "../../src/real-escape.ts";',
+    'const e = import("..%2F..%2Fsrc/encoded.ts");',
+    'const f = import.meta.glob(["../../src/**/*.ts"]);',
+    'const g = path.join(__dirname, "..", "..", "src", "joined.ts");',
+    'const h = "product/app/src/explicit.ts";',
+    'export { a, b, c, d, e, f, g, h };',
+  ].join("\n") + "\n");
+
+  // Template config & scaffold strings resolve against their own template/crate dirs, not product/app.
+  writeRel(fixture.repo, "product/app/src-tauri/templates/demo/tsconfig.json", JSON.stringify({
+    compilerOptions: { paths: { "@/*": ["./src/*"] } },
+    include: ["src"],
+  }, null, 2));
+  writeRel(fixture.repo, "product/app/src-tauri/templates/demo/vite.config.ts", [
+    'export default { resolve: { alias: { "@": new URL("./src", import.meta.url) } } };',
+  ].join("\n") + "\n");
+  writeRel(fixture.repo, "product/app/src-tauri/src/scaffold.rs", [
+    'fn make() -> Vec<&\'static str> { vec!["src/style.css", "dist/app.js"] }',
+  ].join("\n") + "\n");
+  writeRel(fixture.repo, "product/app/src-tauri/src/bad_path.rs", [
+    'fn load() { let p = Path::new("..").join("src").join("legacy.js"); let _ = p; }',
+  ].join("\n") + "\n");
+
+  // Config-level file reference in app root must still block.
+  writeRel(fixture.repo, "product/app/vite.next.config.ts", [
+    'export default { build: { outDir: "dist" } };',
+  ].join("\n") + "\n");
+
+  // Same file: innocent internal relative path + actual repo-relative legacy path inside dist-next.
+  writeRel(fixture.repo, "product/app/dist-next/assets/mixed.js", [
+    'const local = "./src/demo";',
+    'const bad = "product/app/src/legacy.js";',
+    'export { local, bad };',
+  ].join("\n") + "\n");
+
+  // Website / sub-project tsconfig and package-lock stay scoped to their own sub-project.
+  writeRel(fixture.repo, "product/app/website/tsconfig.json", JSON.stringify({
+    compilerOptions: { paths: { "@/*": ["./src/*"] } },
+  }, null, 2));
+
+  // Shell scripts that cd to a parent directory must resolve subsequent commands against that new cwd.
+  writeRel(fixture.repo, "product/scripts/copy-legacy.sh", [
+    'cd "$(dirname "$0")/.."',
+    "cp release/frontend/legacy.js app/dist-src/assets/",
+  ].join("\n") + "\n");
+  writeRel(fixture.repo, "product/app/scripts/deploy-legacy.sh", [
+    'cd "$(dirname "$0")/.."',
+    "ls dist/assets/main.js",
+  ].join("\n") + "\n");
+
+  const report = verifyNextIndependence({ rules, root: fixture.repo, phase: "source" });
+  const locations = report.blockingFindings.map((f) => f.location);
+
+  // False positives that MUST be absent:
+  assert.equal(locations.some((loc) => loc.startsWith("product/app/node_modules/neutral-pkg/")), false, JSON.stringify(locations.filter((l) => l.includes("neutral-pkg"))));
+  assert.equal(locations.some((loc) => loc.startsWith("product/app/node_modules/typescript/")), false, JSON.stringify(locations.filter((l) => l.includes("typescript"))));
+  assert.equal(locations.some((loc) => loc.startsWith("product/app/dist-next/assets/ts.worker-sample.js:2")), false);
+  assert.equal(locations.some((loc) => loc.startsWith("product/app/dist-next/assets/ts.worker-sample.js:3")), false);
+  assert.equal(locations.some((loc) => loc.startsWith("product/app/dist-next/assets/mixed.js:1")), false);
+  assert.equal(locations.some((loc) => loc.startsWith("product/app/src-next/sub/local.ts:1")), false);
+  assert.equal(locations.some((loc) => loc.startsWith("product/app/src-next/sub/local.ts:2")), false);
+  assert.equal(locations.some((loc) => loc.startsWith("product/app/src-next/sub/local.ts:3")), false);
+  assert.equal(locations.some((loc) => loc.startsWith("product/app/node_modules/zz-esc/lib/escape.js:1")), false);
+  assert.equal(locations.some((loc) => loc.startsWith("product/app/src-tauri/templates/demo/")), false);
+  assert.equal(locations.some((loc) => loc.startsWith("product/app/src-tauri/src/scaffold.rs")), false);
+  assert.equal(locations.some((loc) => loc.startsWith("product/app/website/tsconfig.json")), false);
+  // Lockfile neutral-pkg entry (line 11) must not block.
+  const lockLines = readFileSync(join(fixture.repo, "product/app/package-lock.json"), "utf8").split("\n");
+  const neutralLockLine = lockLines.findIndex((l) => l.includes("dist/cjs/src/bin.js")) + 1;
+  const rootLockLine = lockLines.findIndex((l) => l.includes("dist/root-cli.js")) + 1;
+  const escLockLine = lockLines.findIndex((l) => l.includes("../../src/escape-cli.js")) + 1;
+  const linkLockLine = lockLines.findIndex((l) => l.includes('"resolved": "src"')) + 1;
+  const fileLockLine = lockLines.findIndex((l) => l.includes("file:./dist/pkg.tgz")) + 1;
+  assert.equal(blockingAt(report, "product/app/package-lock.json", neutralLockLine).length, 0, "dependency bin inside package-lock must not block");
+
+  // Real violations that MUST stay blocked:
+  assert.ok(blockingAt(report, "product/app/dist-next/assets/ts.worker-sample.js", 5).some((f) => f.category === "build-input"));
+  assert.ok(blockingAt(report, "product/app/dist-next/assets/mixed.js", 2).length >= 1);
+  assert.ok(blockingAt(report, "product/app/package-lock.json", rootLockLine).some((f) => f.category === "build-input"));
+  assert.ok(blockingAt(report, "product/app/package-lock.json", escLockLine).some((f) => f.category === "build-input"));
+  assert.ok(blockingAt(report, "product/app/package-lock.json", linkLockLine).some((f) => f.category === "build-input"));
+  assert.ok(blockingAt(report, "product/app/package-lock.json", fileLockLine).some((f) => f.category === "build-input"));
+  assert.ok(blockingAt(report, "product/app/node_modules/zz-esc/lib/escape.js", 2).some((f) => f.category === "build-input"));
+  assert.ok(blockingAt(report, "product/app/node_modules/zz-esc/lib/escape.js", 3).some((f) => f.category === "brand"));
+  assert.ok(report.blockingFindings.some((f) => f.category === "symlink" && f.location === "product/app/node_modules/zz-esc/link-legacy"));
+  assert.ok(blockingAt(report, "product/app/src-next/sub/local.ts", 4).some((f) => f.category === "build-input"));
+  assert.ok(blockingAt(report, "product/app/src-next/sub/local.ts", 5).some((f) => f.category === "build-input"));
+  assert.ok(blockingAt(report, "product/app/src-next/sub/local.ts", 6).some((f) => f.category === "build-input"));
+  assert.ok(blockingAt(report, "product/app/src-next/sub/local.ts", 7).some((f) => f.category === "build-input"));
+  assert.ok(blockingAt(report, "product/app/src-next/sub/local.ts", 8).length >= 1);
+  assert.ok(blockingAt(report, "product/app/src-tauri/src/bad_path.rs", 1).some((f) => f.category === "build-input"));
+  assert.ok(blockingAt(report, "product/app/vite.next.config.ts", 1).some((f) => f.category === "build-input"));
+  assert.ok(blockingAt(report, "product/scripts/copy-legacy.sh", 2).some((f) => f.category === "build-input"));
+  assert.ok(blockingAt(report, "product/app/scripts/deploy-legacy.sh", 2).some((f) => f.category === "build-input"));
+});
+
+test("pure unreferenced historical archive partials do not block product phases, while repo diagnostics and referenced or shipped archives still block", (t) => {
+  const fixture = createFixture(t);
+  createSourceCoverage(fixture.repo);
+  const rules = baseRules({ requiredCoverage: [] });
+
+  // Pure historical non-shipped archive with an unsupported compression method.
+  const archiveRel = "design/archive/legacy-patch/old.zip";
+  writeBuffer(fixture.repo, archiveRel, createZip([
+    { name: "old-entry.txt", data: "historical payload", method: 0, unsupported: true },
+  ]));
+
+  // Full repo diagnostic must still surface archive partial as blocking.
+  const repoRules = baseRules({
+    requiredCoverage: [{ path: "product/app/src-next", kind: "next-source" }],
+  });
+  const repoReport = verifyNextIndependence({ rules: repoRules, root: fixture.repo, phase: "repo" });
+  assert.equal(repoReport.ok, false);
+  assert.ok(repoReport.summary.partialCoverage >= 1);
+  assert.ok(repoReport.partials.some((entry) => entry.reason === "unsupported-compression"));
+
+  // Product phase (source) must pass when the historical archive is unreferenced and non-shipped,
+  // while keeping the diagnostic visible under nonBlockingPartials.
+  const sourceClean = verifyNextIndependence({ rules, root: fixture.repo, phase: "source" });
+  assert.equal(sourceClean.ok, true, JSON.stringify(sourceClean.partials));
+  assert.equal(sourceClean.summary.partialCoverage, 0);
+  assert.ok(sourceClean.summary.nonBlockingPartials >= 1);
+  assert.ok(sourceClean.nonBlockingPartials.some((entry) => entry.path === archiveRel && entry.reason === "unsupported-compression"));
+
+  // Referenced by an active script: must become blocking in product phase.
+  writeRel(fixture.repo, "product/app/scripts/copy-old.sh", "cp ../../../design/archive/legacy-patch/old.zip ./out/\n");
+  const refByScript = verifyNextIndependence({ rules, root: fixture.repo, phase: "source" });
+  assert.equal(refByScript.ok, false);
+  assert.ok(refByScript.summary.partialCoverage >= 1);
+  assert.ok(refByScript.partials.some((entry) => entry.path === archiveRel && entry.reason === "unsupported-compression"));
+  rmSync(join(fixture.repo, "product/app/scripts/copy-old.sh"));
+
+  // Referenced by an active symlink: must become blocking in product phase.
+  symlinkSync("../../../design/archive/legacy-patch/old.zip", join(fixture.repo, "product/app/src-next/linked.zip"));
+  const refBySymlink = verifyNextIndependence({ rules, root: fixture.repo, phase: "source" });
+  assert.equal(refBySymlink.ok, false);
+  assert.ok(refBySymlink.summary.partialCoverage >= 1);
+  assert.ok(refBySymlink.partials.some((entry) => entry.path === archiveRel && entry.reason === "unsupported-compression"));
+  rmSync(join(fixture.repo, "product/app/src-next/linked.zip"));
+
+  // Referenced via enclosing historical directory: must become blocking in product phase.
+  writeRel(fixture.repo, "product/app/scripts/copy-dir.sh", "cp -r ../../../design/archive/legacy-patch ./out/\n");
+  const refByDir = verifyNextIndependence({ rules, root: fixture.repo, phase: "source" });
+  assert.equal(refByDir.ok, false);
+  assert.ok(refByDir.summary.partialCoverage >= 1);
+  rmSync(join(fixture.repo, "product/app/scripts/copy-dir.sh"));
+
+  // Same archive explicitly declared in requiredCoverage: must block product phase.
+  const requiredArchiveRules = baseRules({ requiredCoverage: [{ path: archiveRel, kind: "build-output" }] });
+  const refByCoverage = verifyNextIndependence({ rules: requiredArchiveRules, root: fixture.repo, phase: "source" });
+  assert.equal(refByCoverage.ok, false);
+  assert.ok(refByCoverage.summary.partialCoverage >= 1);
+
+  // Same archive placed inside shipped resources or build output: must block product phase.
+  writeBuffer(fixture.repo, "product/app/dist-next/old.zip", createZip([
+    { name: "shipped-entry.txt", data: "shipped payload", method: 0, unsupported: true },
+  ]));
+  const shipped = verifyNextIndependence({ rules, root: fixture.repo, phase: "source" });
+  assert.equal(shipped.ok, false);
+  assert.ok(shipped.partials.some((entry) => entry.path === "product/app/dist-next/old.zip" && entry.reason === "unsupported-compression"));
 });
