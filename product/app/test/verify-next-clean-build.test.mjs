@@ -39,7 +39,7 @@ function withSandbox(fn) {
 }
 
 function initSyntheticRepo(root, options = {}) {
-  const repo = join(root, "repo");
+  const repo = join(root, options.repoDirName ?? "repo");
   const app = join(repo, "product/app");
   const srcNext = join(app, "src-next");
   const tauri = join(app, "src-tauri");
@@ -65,7 +65,7 @@ function initSyntheticRepo(root, options = {}) {
   );
   writeFileSync(
     join(app, "vite.next.config.ts"),
-    'const outDir = new URL("./dist-next", import.meta.url);\nexport default { root: "./src-next", build: { outDir } };\n',
+    options.viteConfig ?? 'const outDir = new URL("./dist-next", import.meta.url);\nexport default { root: "./src-next", build: { outDir } };\n',
   );
   writeFileSync(join(app, "tsconfig.next.json"), JSON.stringify({ compilerOptions: { strict: true } }));
   writeFileSync(join(tauri, "tauri.conf.json"), JSON.stringify({ productName: "OpenLumind", plugins: { updater: { endpoints: [] } } }));
@@ -438,5 +438,363 @@ writeFileSync(join(assets, "main-1.js"), 'export const leaked = ' + JSON.stringi
       assert.equal(res.status, 1);
       assert.ok(res.json.failures.some((f) => f.code === "output_leaks_source_path"));
     });
+  });
+
+  test("allows controlled local node_modules root only inside exported Vite server.fs.allow", () => {
+    // 1) Real project shape: defineConfig arrow returning object, decodeURIComponent(new URL(...).pathname),
+    //    plus a regex literal containing quotes beforehand (regression guard for lexer state).
+    withSandbox((root) => {
+      const fx = initSyntheticRepo(root, {
+        viteConfig: [
+          'import { defineConfig, type Plugin } from "vite";',
+          "const COMPUTED_IMPORT_RE = /import\\(\\s*[^\"'`\\)\\s]/;",
+          'const srcNextRoot = decodeURIComponent(new URL("./src-next", import.meta.url).pathname);',
+          'const outDir = decodeURIComponent(new URL("./dist-next", import.meta.url).pathname);',
+          "export default defineConfig(() => {",
+          "  return {",
+          "    root: srcNextRoot,",
+          "    server: {",
+          "      fs: {",
+          "        allow: [",
+          "          srcNextRoot,",
+          '          /* controlled deps root */ decodeURIComponent(new URL("./node_modules", import.meta.url).pathname),',
+          "        ],",
+          "      },",
+          "    },",
+          "    build: { outDir },",
+          "  };",
+          "});",
+          "",
+        ].join("\n"),
+      });
+
+      const res = runVerifier(["--repo-root", fx.repo, "--deps-dir", fx.deps, "--json"]);
+      assert.equal(res.status, 0, res.stderr + res.stdout);
+      assert.equal(res.json.ok, true);
+      assert.deepEqual(res.json.sourceReferenceViolations, []);
+      assert.equal(res.json.output.verified, true);
+    });
+
+    // 2) Direct object export with bare new URL("./node_modules/", import.meta.url).pathname (trailing slash)
+    withSandbox((root) => {
+      const fx = initSyntheticRepo(root, {
+        viteConfig: [
+          'const outDir = new URL("./dist-next", import.meta.url);',
+          "export default {",
+          '  root: "./src-next",',
+          '  server: { fs: { allow: [new URL("./node_modules/", import.meta.url).pathname] } },',
+          "  build: { outDir },",
+          "};",
+          "",
+        ].join("\n"),
+      });
+
+      const res = runVerifier(["--repo-root", fx.repo, "--deps-dir", fx.deps, "--json"]);
+      assert.equal(res.status, 0, res.stderr + res.stdout);
+      assert.equal(res.json.ok, true);
+    });
+
+    // 3) Repo path containing spaces: decodeURIComponent matches runtime path; bare pathname does not.
+    withSandbox((root) => {
+      const fxDecoded = initSyntheticRepo(root, {
+        repoDirName: "repo with space",
+        viteConfig: [
+          'import { defineConfig } from "vite";',
+          "export default defineConfig({",
+          '  server: { fs: { allow: [decodeURIComponent(new URL("./node_modules", import.meta.url).pathname)] } },',
+          "});",
+          "",
+        ].join("\n"),
+      });
+      const okRes = runVerifier(["--repo-root", fxDecoded.repo, "--deps-dir", fxDecoded.deps, "--json"]);
+      assert.equal(okRes.status, 0, okRes.stderr + okRes.stdout);
+      assert.equal(okRes.json.ok, true);
+
+      const fxBare = initSyntheticRepo(root, {
+        repoDirName: "repo bare space",
+        viteConfig: [
+          'import { defineConfig } from "vite";',
+          "export default defineConfig({",
+          '  server: { fs: { allow: [new URL("./node_modules", import.meta.url).pathname] } },',
+          "});",
+          "",
+        ].join("\n"),
+      });
+      const badRes = runVerifier(["--repo-root", fxBare.repo, "--deps-dir", fxBare.deps, "--json"]);
+      assert.equal(badRes.status, 1);
+      assert.ok(badRes.json.failures.some((f) => f.code === "legacy_dir_reference"));
+    });
+  });
+
+  test("rejects node_modules references outside exported Vite server.fs.allow context", () => {
+    const cases = [
+      {
+        name: "top-level const outside server.fs.allow",
+        viteConfig: [
+          'import { defineConfig } from "vite";',
+          'const deps = decodeURIComponent(new URL("./node_modules", import.meta.url).pathname);',
+          "export default defineConfig({ server: { fs: { allow: [deps] } } });",
+        ].join("\n"),
+      },
+      {
+        name: "same-line sibling property alongside valid allow entry",
+        viteConfig: [
+          'import { defineConfig } from "vite";',
+          'export default defineConfig({ server: { fs: { allow: [decodeURIComponent(new URL("./node_modules", import.meta.url).pathname)] }, extra: new URL("./node_modules", import.meta.url).pathname } });',
+        ].join("\n"),
+      },
+      {
+        name: "direct import from node_modules inside vite.next.config.ts",
+        viteConfig: [
+          'import { defineConfig } from "vite";',
+          'import tiny from "./node_modules/tiny-pkg/index.js";',
+          'export default defineConfig({ define: { __TINY__: JSON.stringify(tiny) } });',
+        ].join("\n"),
+      },
+      {
+        name: "decoy non-exported config object",
+        viteConfig: [
+          'import { defineConfig } from "vite";',
+          'const decoy = { server: { fs: { allow: [decodeURIComponent(new URL("./node_modules", import.meta.url).pathname)] } } };',
+          "export default defineConfig({ root: './src-next' });",
+        ].join("\n"),
+      },
+      {
+        name: "wrong nesting under build.server.fs.allow",
+        viteConfig: [
+          'import { defineConfig } from "vite";',
+          'export default defineConfig({ build: { server: { fs: { allow: [decodeURIComponent(new URL("./node_modules", import.meta.url).pathname)] } } } });',
+        ].join("\n"),
+      },
+      {
+        name: "subpath inside node_modules",
+        viteConfig: [
+          'import { defineConfig } from "vite";',
+          'export default defineConfig({ server: { fs: { allow: [decodeURIComponent(new URL("./node_modules/tiny-pkg", import.meta.url).pathname)] } } });',
+        ].join("\n"),
+      },
+      {
+        name: "internal symlink inside node_modules referenced directly",
+        setup: (fx) => {
+          symlinkSync(join(fx.deps, "tiny-pkg"), join(fx.deps, "internal-link"));
+        },
+        viteConfig: [
+          'import { defineConfig } from "vite";',
+          'export default defineConfig({ server: { fs: { allow: [decodeURIComponent(new URL("./node_modules/internal-link", import.meta.url).pathname)] } } });',
+        ].join("\n"),
+      },
+      {
+        name: "local fake defineConfig not imported from vite",
+        viteConfig: [
+          "function defineConfig(c: any) { return c; }",
+          'export default defineConfig({ server: { fs: { allow: [decodeURIComponent(new URL("./node_modules", import.meta.url).pathname)] } } });',
+        ].join("\n"),
+      },
+      {
+        name: "shadowed decodeURIComponent via const",
+        viteConfig: [
+          'import { defineConfig } from "vite";',
+          'const decodeURIComponent = (s: string) => s + "/../src";',
+          'export default defineConfig({ server: { fs: { allow: [decodeURIComponent(new URL("./node_modules", import.meta.url).pathname)] } } });',
+        ].join("\n"),
+      },
+      {
+        name: "shadowed decodeURIComponent via destructured factory param",
+        viteConfig: [
+          'import { defineConfig } from "vite";',
+          'export default defineConfig(({ decodeURIComponent }) => ({ server: { fs: { allow: [decodeURIComponent(new URL("./node_modules", import.meta.url).pathname)] } } }));',
+        ].join("\n"),
+      },
+      {
+        name: "shadowed URL via factory param",
+        viteConfig: [
+          'import { defineConfig } from "vite";',
+          'export default defineConfig((URL) => ({ server: { fs: { allow: [decodeURIComponent(new URL("./node_modules", import.meta.url).pathname)] } } }));',
+        ].join("\n"),
+      },
+      {
+        name: "server.fs.allow inside src-next is never exempted",
+        mainSource: 'export const cfg = { server: { fs: { allow: [decodeURIComponent(new URL("../node_modules", import.meta.url).pathname)] } } };\n',
+      },
+    ];
+
+    for (const tc of cases) {
+      withSandbox((root) => {
+        const fx = initSyntheticRepo(root, {
+          viteConfig: tc.viteConfig,
+          mainSource: tc.mainSource,
+        });
+        if (tc.setup) tc.setup(fx);
+
+        const res = runVerifier(["--repo-root", fx.repo, "--deps-dir", fx.deps, "--json"]);
+        assert.equal(res.status, 1, `expected failure for case: ${tc.name}`);
+        assert.equal(res.json.ok, false, tc.name);
+        assert.ok(
+          res.json.failures.some((f) => f.code === "legacy_dir_reference"),
+          `case "${tc.name}" expected legacy_dir_reference, got ${JSON.stringify(res.json.failures)}`,
+        );
+      });
+    }
+  });
+
+  test("rejects traversal, concatenation, encoded escape, legacy dir, glob, and disguised comments in vite.next.config.ts", () => {
+    const cases = [
+      {
+        name: "string concatenation after valid URL expression",
+        expectedCode: "legacy_dir_reference",
+        viteConfig: [
+          'import { defineConfig } from "vite";',
+          'export default defineConfig({ server: { fs: { allow: [decodeURIComponent(new URL("./node_modules", import.meta.url).pathname) + "/../src"] } } });',
+        ].join("\n"),
+      },
+      {
+        name: "path join wrapping valid URL expression",
+        expectedCode: "legacy_dir_reference",
+        viteConfig: [
+          'import { defineConfig } from "vite";',
+          'import { join } from "node:path";',
+          'export default defineConfig({ server: { fs: { allow: [join(decodeURIComponent(new URL("./node_modules", import.meta.url).pathname), "../src")] } } });',
+        ].join("\n"),
+      },
+      {
+        name: "concatenation inside new URL argument",
+        expectedCode: "legacy_dir_reference",
+        viteConfig: [
+          'import { defineConfig } from "vite";',
+          'export default defineConfig({ server: { fs: { allow: [new URL("./node_modules" + "/../src", import.meta.url).pathname] } } });',
+        ].join("\n"),
+      },
+      {
+        name: "template interpolation inside new URL argument",
+        expectedCode: "legacy_dir_reference",
+        viteConfig: [
+          'import { defineConfig } from "vite";',
+          'const sub = "..";',
+          'export default defineConfig({ server: { fs: { allow: [decodeURIComponent(new URL(`./node_modules/${sub}/src`, import.meta.url).pathname)] } } });',
+        ].join("\n"),
+      },
+      {
+        name: "percent-encoded slash traversal inside URL",
+        expectedCode: "legacy_dir_reference",
+        viteConfig: [
+          'import { defineConfig } from "vite";',
+          'export default defineConfig({ server: { fs: { allow: [decodeURIComponent(new URL("./node_modules%2f..%2fsrc", import.meta.url).pathname)] } } });',
+        ].join("\n"),
+      },
+      {
+        name: "percent-encoded dot-dot traversal inside URL",
+        expectedCode: "legacy_dir_reference",
+        viteConfig: [
+          'import { defineConfig } from "vite";',
+          'export default defineConfig({ server: { fs: { allow: [decodeURIComponent(new URL("./node_modules/%2e%2e/src", import.meta.url).pathname)] } } });',
+        ].join("\n"),
+      },
+      {
+        name: "literal dot-dot roundtrip back to node_modules",
+        expectedCode: "legacy_dir_reference",
+        viteConfig: [
+          'import { defineConfig } from "vite";',
+          'export default defineConfig({ server: { fs: { allow: [decodeURIComponent(new URL("./node_modules/../node_modules", import.meta.url).pathname)] } } });',
+        ].join("\n"),
+      },
+      {
+        name: "widening server.fs.allow to entire product/app root",
+        expectedCode: "legacy_dir_reference",
+        viteConfig: [
+          'import { defineConfig } from "vite";',
+          'export default defineConfig({ server: { fs: { allow: [new URL("./node_modules/..", import.meta.url).pathname] } } });',
+        ].join("\n"),
+      },
+      {
+        name: "query string on node_modules URL",
+        expectedCode: "legacy_dir_reference",
+        viteConfig: [
+          'import { defineConfig } from "vite";',
+          'export default defineConfig({ server: { fs: { allow: [decodeURIComponent(new URL("./node_modules?foo=1", import.meta.url).pathname)] } } });',
+        ].join("\n"),
+      },
+      {
+        name: "legacy src dir in server.fs.allow",
+        expectedCode: "legacy_dir_reference",
+        viteConfig: [
+          'import { defineConfig } from "vite";',
+          'export default defineConfig({ server: { fs: { allow: [decodeURIComponent(new URL("./src", import.meta.url).pathname)] } } });',
+        ].join("\n"),
+      },
+      {
+        name: "legacy dist dir in server.fs.allow",
+        expectedCode: "legacy_dir_reference",
+        viteConfig: [
+          'import { defineConfig } from "vite";',
+          'export default defineConfig({ server: { fs: { allow: [decodeURIComponent(new URL("./dist", import.meta.url).pathname)] } } });',
+        ].join("\n"),
+      },
+      {
+        name: "legacy release dir in server.fs.allow",
+        expectedCode: "outside_app_root_reference",
+        viteConfig: [
+          'import { defineConfig } from "vite";',
+          'export default defineConfig({ server: { fs: { allow: [decodeURIComponent(new URL("../release/frontend", import.meta.url).pathname)] } } });',
+        ].join("\n"),
+      },
+      {
+        name: "raw relative node_modules string in server.fs.allow",
+        expectedCode: "legacy_dir_reference",
+        viteConfig: [
+          'import { defineConfig } from "vite";',
+          'export default defineConfig({ server: { fs: { allow: ["./node_modules"] } } });',
+        ].join("\n"),
+      },
+      {
+        name: "glob targeting node_modules inside vite.next.config.ts",
+        expectedCode: "legacy_dir_reference",
+        viteConfig: [
+          'import { defineConfig } from "vite";',
+          'const mods = import.meta.glob("./node_modules/**/*.js");',
+          "export default defineConfig({ define: { __M__: JSON.stringify(Object.keys(mods)) } });",
+        ].join("\n"),
+      },
+      {
+        name: "disguised block comment faking server.fs.allow context",
+        expectedCode: "legacy_dir_reference",
+        viteConfig: [
+          'import { defineConfig } from "vite";',
+          'export default defineConfig({ /* server: { fs: { allow: [ */ x: decodeURIComponent(new URL("./node_modules", import.meta.url).pathname) /* ] } } */ });',
+        ].join("\n"),
+      },
+      {
+        name: "disguised string literal containing fake export default",
+        expectedCode: "legacy_dir_reference",
+        viteConfig: [
+          'import { defineConfig } from "vite";',
+          'const s = "export default { server: { fs: { allow: [";',
+          'const bad = decodeURIComponent(new URL("./node_modules", import.meta.url).pathname);',
+          "export default defineConfig({ define: { __S__: JSON.stringify(s + bad) } });",
+        ].join("\n"),
+      },
+      {
+        name: "legacy import after quote-containing regex literal is still caught",
+        expectedCode: "legacy_dir_reference",
+        viteConfig: [
+          'import { defineConfig } from "vite";',
+          "const COMPUTED_IMPORT_RE = /import\\(\\s*[^\"'`\\)\\s]/;",
+          'import oldMod from "./src/legacy.js";',
+          'export default defineConfig({ define: { __R__: JSON.stringify(String(COMPUTED_IMPORT_RE) + Boolean(oldMod)) } });',
+        ].join("\n"),
+      },
+    ];
+
+    for (const tc of cases) {
+      withSandbox((root) => {
+        const fx = initSyntheticRepo(root, { viteConfig: tc.viteConfig });
+        const res = runVerifier(["--repo-root", fx.repo, "--deps-dir", fx.deps, "--json"]);
+        assert.equal(res.status, 1, `expected failure for case: ${tc.name}`);
+        assert.equal(res.json.ok, false, tc.name);
+        assert.ok(
+          res.json.failures.some((f) => f.code === tc.expectedCode),
+          `case "${tc.name}" expected ${tc.expectedCode}, got ${JSON.stringify(res.json.failures)}`,
+        );
+      });
+    }
   });
 });

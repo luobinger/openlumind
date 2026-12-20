@@ -61,7 +61,7 @@ import {
   resolve,
   sep,
 } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const DEFAULT_REPO_ROOT = resolve(SCRIPT_DIR, "../../..");
@@ -300,9 +300,471 @@ function makeTimestamp() {
   return `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}T${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}Z`;
 }
 
-function stripCommentsPreserveStrings(source, mode) {
+const REGEX_PREFIX_KEYWORDS = new Set([
+  "return",
+  "throw",
+  "case",
+  "default",
+  "yield",
+  "await",
+  "typeof",
+  "void",
+  "delete",
+  "in",
+  "instanceof",
+  "new",
+  "of",
+  "else",
+  "do",
+  "export",
+]);
+
+const CONTROL_PAREN_KEYWORDS = new Set(["if", "while", "for", "with"]);
+
+const MULTI_CHAR_PUNCTS = [
+  ">>>=",
+  "===",
+  "!==",
+  ">>>",
+  "<<=",
+  ">>=",
+  "**=",
+  "&&=",
+  "||=",
+  "??=",
+  "...",
+  "=>",
+  "?.",
+  "==",
+  "!=",
+  "<=",
+  ">=",
+  "&&",
+  "||",
+  "??",
+  "++",
+  "--",
+  "<<",
+  ">>",
+  "**",
+  "+=",
+  "-=",
+  "*=",
+  "/=",
+  "%=",
+  "&=",
+  "|=",
+  "^=",
+];
+
+const REGEX_AFTER_PUNCTS = new Set([
+  "(",
+  "[",
+  "{",
+  ",",
+  ";",
+  ":",
+  "=",
+  "?",
+  "!",
+  "&",
+  "|",
+  "^",
+  "~",
+  "+",
+  "-",
+  "*",
+  "/",
+  "%",
+  "<",
+  ">",
+  "=>",
+  "==",
+  "!=",
+  "===",
+  "!==",
+  "<=",
+  ">=",
+  "&&",
+  "||",
+  "??",
+  "<<",
+  ">>",
+  ">>>",
+  "**",
+  "...",
+  "+=",
+  "-=",
+  "*=",
+  "/=",
+  "%=",
+  "&=",
+  "|=",
+  "^=",
+  "<<=",
+  ">>=",
+  ">>>=",
+  "**=",
+  "&&=",
+  "||=",
+  "??=",
+]);
+
+function decodeJsEscape(source, index) {
+  const ch = source[index];
+  if (ch === "n") return { value: "\n", next: index + 1 };
+  if (ch === "r") return { value: "\r", next: index + 1 };
+  if (ch === "t") return { value: "\t", next: index + 1 };
+  if (ch === "b") return { value: "\b", next: index + 1 };
+  if (ch === "f") return { value: "\f", next: index + 1 };
+  if (ch === "v") return { value: "\v", next: index + 1 };
+  if (ch === "0" && !/[0-9]/.test(source[index + 1] ?? "")) return { value: "\0", next: index + 1 };
+  if (ch === "\n") return { value: "", next: index + 1 };
+  if (ch === "\r") return { value: "", next: source[index + 1] === "\n" ? index + 2 : index + 1 };
+  if (ch === "x") {
+    const hex = source.slice(index + 1, index + 3);
+    if (/^[0-9a-fA-F]{2}$/.test(hex)) {
+      return { value: String.fromCharCode(parseInt(hex, 16)), next: index + 3 };
+    }
+  }
+  if (ch === "u") {
+    if (source[index + 1] === "{") {
+      const end = source.indexOf("}", index + 2);
+      if (end !== -1) {
+        const hex = source.slice(index + 2, end);
+        if (/^[0-9a-fA-F]+$/.test(hex)) {
+          const code = parseInt(hex, 16);
+          if (code <= 0x10ffff) return { value: String.fromCodePoint(code), next: end + 1 };
+        }
+      }
+    } else {
+      const hex = source.slice(index + 1, index + 5);
+      if (/^[0-9a-fA-F]{4}$/.test(hex)) {
+        return { value: String.fromCharCode(parseInt(hex, 16)), next: index + 5 };
+      }
+    }
+  }
+  return { value: ch, next: index + 1 };
+}
+
+function isIdentStart(ch) {
+  return /[A-Za-z_$]/.test(ch);
+}
+
+function isIdentPart(ch) {
+  return /[A-Za-z0-9_$]/.test(ch);
+}
+
+/**
+ * Regex- and template-aware JS/TS lexer.
+ * Produces both a length-preserving comment-stripped string (so quotes inside
+ * regex literals like `vite.next.config.ts`'s COMPUTED_IMPORT_RE never invert
+ * subsequent string/comment states) and a structural token stream for exact
+ * config-context inspection.
+ */
+function lexJs(source, isJsx = false) {
+  const len = source.length;
+  let i = 0;
+  let line = 1;
+  let stripped = "";
+  const tokens = [];
+
+  let canStartRegex = true;
+  let braceDepth = 0;
+  const templateBraceStack = [];
+  const parenKindStack = [];
+  let prevToken = null;
+  let prevNonDotIdent = null;
+
+  const pushToken = (type, raw, value, start, end, tokLine) => {
+    const tok = { type, raw, value, start, end, line: tokLine };
+    tokens.push(tok);
+    prevToken = tok;
+  };
+
+  const scanTemplateSegment = (isHead) => {
+    const start = i;
+    const tokLine = line;
+    let value = "";
+    if (isHead) {
+      stripped += source[i];
+      i++;
+    }
+    while (i < len) {
+      const c = source[i];
+      if (c === "\\") {
+        if (i + 1 < len) {
+          const esc = source[i + 1];
+          stripped += c + esc;
+          if (esc === "\n") line++;
+          const decoded = decodeJsEscape(source, i + 1);
+          value += decoded.value;
+          if (decoded.next > i + 2) {
+            stripped += source.slice(i + 2, decoded.next);
+          }
+          i = decoded.next;
+          continue;
+        }
+        stripped += c;
+        value += c;
+        i++;
+        continue;
+      }
+      if (c === "`") {
+        stripped += c;
+        i++;
+        pushToken(
+          isHead ? "template" : "template_tail",
+          source.slice(start, i),
+          value,
+          start,
+          i,
+          tokLine,
+        );
+        canStartRegex = false;
+        prevNonDotIdent = null;
+        return;
+      }
+      if (c === "$" && source[i + 1] === "{") {
+        stripped += "${";
+        i += 2;
+        braceDepth++;
+        templateBraceStack.push(braceDepth);
+        pushToken(
+          isHead ? "template_head" : "template_middle",
+          source.slice(start, i),
+          value,
+          start,
+          i,
+          tokLine,
+        );
+        canStartRegex = true;
+        prevNonDotIdent = null;
+        return;
+      }
+      if (c === "\n") line++;
+      stripped += c;
+      value += c;
+      i++;
+    }
+    pushToken(
+      isHead ? "template" : "template_tail",
+      source.slice(start, i),
+      value,
+      start,
+      i,
+      tokLine,
+    );
+    canStartRegex = false;
+  };
+
+  while (i < len) {
+    const ch = source[i];
+    const next = source[i + 1];
+
+    // Whitespace
+    if (ch === " " || ch === "\t" || ch === "\r" || ch === "\n" || ch === "\f" || ch === "\v") {
+      if (ch === "\n") line++;
+      stripped += ch;
+      i++;
+      continue;
+    }
+
+    // Comments (blanked to preserve exact offsets and line numbers)
+    if (ch === "/" && next === "/") {
+      stripped += "  ";
+      i += 2;
+      while (i < len && source[i] !== "\n") {
+        stripped += " ";
+        i++;
+      }
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      stripped += "  ";
+      i += 2;
+      while (i < len) {
+        if (source[i] === "*" && source[i + 1] === "/") {
+          stripped += "  ";
+          i += 2;
+          break;
+        }
+        if (source[i] === "\n") {
+          line++;
+          stripped += "\n";
+        } else {
+          stripped += " ";
+        }
+        i++;
+      }
+      continue;
+    }
+
+    // String literals
+    if (ch === "'" || ch === '"') {
+      const quote = ch;
+      const start = i;
+      const tokLine = line;
+      let value = "";
+      stripped += ch;
+      i++;
+      while (i < len) {
+        const c = source[i];
+        if (c === "\\") {
+          if (i + 1 < len) {
+            const esc = source[i + 1];
+            if (esc === "\n") line++;
+            const decoded = decodeJsEscape(source, i + 1);
+            stripped += source.slice(i, decoded.next);
+            value += decoded.value;
+            i = decoded.next;
+            continue;
+          }
+          stripped += c;
+          value += c;
+          i++;
+          continue;
+        }
+        if (c === "\n") line++;
+        stripped += c;
+        i++;
+        if (c === quote) break;
+        value += c;
+      }
+      pushToken("string", source.slice(start, i), value, start, i, tokLine);
+      canStartRegex = false;
+      prevNonDotIdent = null;
+      continue;
+    }
+
+    // Template literals
+    if (ch === "`") {
+      scanTemplateSegment(true);
+      continue;
+    }
+
+    // Template interpolation close brace
+    if (
+      ch === "}" &&
+      templateBraceStack.length > 0 &&
+      templateBraceStack[templateBraceStack.length - 1] === braceDepth
+    ) {
+      templateBraceStack.pop();
+      braceDepth--;
+      scanTemplateSegment(false);
+      continue;
+    }
+
+    // Regex literals (must run before punctuator `/` handling).
+    // JS regex literals cannot contain unescaped newlines; if we hit EOL/EOF
+    // before a closing `/`, treat `/` as a division/JSX-tag punctuator instead.
+    const isJsxClosingSlash = isJsx && prevToken?.type === "punct" && prevToken.value === "<";
+    if (ch === "/" && canStartRegex && !isJsxClosingSlash) {
+      const start = i;
+      const tokLine = line;
+      let j = i + 1;
+      let inClass = false;
+      let closed = false;
+      while (j < len) {
+        const c = source[j];
+        if (c === "\n" || c === "\r") break;
+        if (c === "\\") {
+          if (j + 1 < len && source[j + 1] !== "\n" && source[j + 1] !== "\r") {
+            j += 2;
+            continue;
+          }
+          break;
+        }
+        if (c === "[") {
+          inClass = true;
+        } else if (c === "]") {
+          inClass = false;
+        } else if (c === "/" && !inClass) {
+          j++;
+          while (j < len && /[A-Za-z]/.test(source[j])) j++;
+          closed = true;
+          break;
+        }
+        j++;
+      }
+      if (closed) {
+        const raw = source.slice(start, j);
+        stripped += raw;
+        i = j;
+        pushToken("regex", raw, raw, start, i, tokLine);
+        canStartRegex = false;
+        prevNonDotIdent = null;
+        continue;
+      }
+    }
+
+    // Identifiers / keywords
+    if (isIdentStart(ch)) {
+      const start = i;
+      const tokLine = line;
+      while (i < len && isIdentPart(source[i])) i++;
+      const raw = source.slice(start, i);
+      stripped += raw;
+      const afterDot = prevToken && prevToken.type === "punct" && (prevToken.value === "." || prevToken.value === "?.");
+      pushToken("ident", raw, raw, start, i, tokLine);
+      canStartRegex = !afterDot && REGEX_PREFIX_KEYWORDS.has(raw);
+      prevNonDotIdent = !afterDot ? raw : null;
+      continue;
+    }
+
+    // Numeric literals
+    if (/[0-9]/.test(ch)) {
+      const start = i;
+      const tokLine = line;
+      while (i < len && /[0-9A-Za-z_.]/.test(source[i])) i++;
+      const raw = source.slice(start, i);
+      stripped += raw;
+      pushToken("number", raw, raw, start, i, tokLine);
+      canStartRegex = false;
+      prevNonDotIdent = null;
+      continue;
+    }
+
+    // Punctuators
+    let matched = ch;
+    for (const p of MULTI_CHAR_PUNCTS) {
+      if (source.startsWith(p, i)) {
+        matched = p;
+        break;
+      }
+    }
+    const start = i;
+    const tokLine = line;
+    stripped += matched;
+    i += matched.length;
+    pushToken("punct", matched, matched, start, i, tokLine);
+
+    if (matched === "{") {
+      braceDepth++;
+    } else if (matched === "}" && braceDepth > 0) {
+      braceDepth--;
+    } else if (matched === "(") {
+      parenKindStack.push(CONTROL_PAREN_KEYWORDS.has(prevNonDotIdent));
+    } else if (matched === ")") {
+      const isControl = parenKindStack.pop() ?? false;
+      canStartRegex = isControl;
+      prevNonDotIdent = null;
+      continue;
+    }
+
+    canStartRegex = REGEX_AFTER_PUNCTS.has(matched);
+    prevNonDotIdent = null;
+  }
+
+  return { stripped, tokens };
+}
+
+function stripCommentsPreserveStrings(source, mode, isJsx = false) {
   if (mode === "html") {
     return source.replace(/<!--[\s\S]*?-->/g, (m) => m.replace(/[^\n]/g, " "));
+  }
+  if (mode === "js") {
+    return lexJs(source, isJsx).stripped;
   }
   let out = "";
   let i = 0;
@@ -311,7 +773,7 @@ function stripCommentsPreserveStrings(source, mode) {
     const ch = source[i];
     const next = source[i + 1];
 
-    if (ch === "'" || ch === '"' || (mode === "js" && ch === "`")) {
+    if (ch === "'" || ch === '"') {
       const quote = ch;
       out += ch;
       i++;
@@ -339,16 +801,6 @@ function stripCommentsPreserveStrings(source, mode) {
           break;
         }
         out += source[i] === "\n" ? "\n" : " ";
-        i++;
-      }
-      continue;
-    }
-
-    if (mode === "js" && ch === "/" && next === "/") {
-      out += "  ";
-      i += 2;
-      while (i < len && source[i] !== "\n") {
-        out += " ";
         i++;
       }
       continue;
@@ -386,18 +838,19 @@ function globStaticPrefix(spec) {
   return before.slice(0, slash) || "/";
 }
 
-function extractReferencesFromFile(content, filePath) {
+function extractReferencesFromFile(content, filePath, precomputedClean = null) {
   const ext = extname(filePath).toLowerCase();
   const refs = [];
 
-  const pushRef = (kind, rawSpec, index, text) => {
+  const pushRef = (kind, rawSpec, start, end, text) => {
     const spec = rawSpec.trim();
     if (!spec) return;
-    refs.push({ kind, spec, line: lineNumberAt(text, index) });
+    refs.push({ kind, spec, line: lineNumberAt(text, start), start, end });
   };
 
   if (SCANNABLE_CODE_EXTS.has(ext)) {
-    const clean = stripCommentsPreserveStrings(content, "js");
+    const isJsx = ext === ".tsx" || ext === ".jsx";
+    const clean = precomputedClean ?? stripCommentsPreserveStrings(content, "js", isJsx);
     const patterns = [
       { kind: "import_from", re: /\b(?:import|export)\s+(?:type\s+)?[^;"']{0,800}?\bfrom\s+["']([^"']+)["']/g },
       { kind: "side_effect_import", re: /\bimport\s+["']([^"']+)["']/g },
@@ -408,7 +861,7 @@ function extractReferencesFromFile(content, filePath) {
     for (const { kind, re } of patterns) {
       let m;
       while ((m = re.exec(clean)) !== null) {
-        pushRef(kind, m[1], m.index, clean);
+        pushRef(kind, m[1], m.index, m.index + m[0].length, clean);
       }
     }
     // import.meta.glob(...) supporting single literal or array of literals
@@ -419,34 +872,574 @@ function extractReferencesFromFile(content, filePath) {
       const strRe = /["'`]([^"'`${}]+)["'`]/g;
       let sm;
       while ((sm = strRe.exec(arg)) !== null) {
-        pushRef("import_meta_glob", sm[1], gm.index + sm.index, clean);
+        const start = gm.index + sm.index;
+        pushRef("import_meta_glob", sm[1], start, start + sm[0].length, clean);
       }
     }
   } else if (SCANNABLE_STYLE_EXTS.has(ext)) {
-    const clean = stripCommentsPreserveStrings(content, "css");
+    const clean = precomputedClean ?? stripCommentsPreserveStrings(content, "css");
     const urlRe = /\burl\(\s*(?:"([^"]+)"|'([^']+)'|([^)\s"']+))\s*\)/gi;
     let m;
     while ((m = urlRe.exec(clean)) !== null) {
-      pushRef("css_url", m[1] ?? m[2] ?? m[3] ?? "", m.index, clean);
+      pushRef("css_url", m[1] ?? m[2] ?? m[3] ?? "", m.index, m.index + m[0].length, clean);
     }
     const importRe = /@import\s+(?:"([^"]+)"|'([^']+)')/gi;
     while ((m = importRe.exec(clean)) !== null) {
-      pushRef("css_import", m[1] ?? m[2] ?? "", m.index, clean);
+      pushRef("css_import", m[1] ?? m[2] ?? "", m.index, m.index + m[0].length, clean);
     }
   } else if (SCANNABLE_HTML_EXTS.has(ext)) {
-    const clean = stripCommentsPreserveStrings(content, "html");
+    const clean = precomputedClean ?? stripCommentsPreserveStrings(content, "html");
     const attrRe = /<(?:script|link|img|source)\b[^>]*?\b(?:src|href)\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/gi;
     let m;
     while ((m = attrRe.exec(clean)) !== null) {
-      pushRef("html_attr", m[1] ?? m[2] ?? m[3] ?? "", m.index, clean);
+      pushRef("html_attr", m[1] ?? m[2] ?? m[3] ?? "", m.index, m.index + m[0].length, clean);
     }
     const urlRe = /\burl\(\s*(?:"([^"]+)"|'([^']+)'|([^)\s"']+))\s*\)/gi;
     while ((m = urlRe.exec(clean)) !== null) {
-      pushRef("html_css_url", m[1] ?? m[2] ?? m[3] ?? "", m.index, clean);
+      pushRef("html_css_url", m[1] ?? m[2] ?? m[3] ?? "", m.index, m.index + m[0].length, clean);
     }
   }
 
   return refs;
+}
+
+function matchDelimiter(tokens, openIdx, openSym, closeSym) {
+  let depth = 0;
+  for (let i = openIdx; i < tokens.length; i++) {
+    const tok = tokens[i];
+    if (tok.type === "punct") {
+      if (tok.value === openSym) depth++;
+      else if (tok.value === closeSym) {
+        depth--;
+        if (depth === 0) return i;
+      }
+    }
+  }
+  return -1;
+}
+
+function findDirectObjectProperty(tokens, objOpenIdx, objCloseIdx, keyName) {
+  const matches = [];
+  let i = objOpenIdx + 1;
+  while (i < objCloseIdx) {
+    const tok = tokens[i];
+    if (tok.type === "punct" && tok.value === ",") {
+      i++;
+      continue;
+    }
+    // Skip spread entries (`...other`) and computed keys (`[expr]: ...`).
+    let propKey = null;
+    if (
+      (tok.type === "ident" || tok.type === "string") &&
+      tokens[i + 1]?.type === "punct" &&
+      tokens[i + 1].value === ":"
+    ) {
+      propKey = tok.value;
+      i += 2;
+    }
+    const valStart = i;
+    let depth = 0;
+    while (i < objCloseIdx) {
+      const t = tokens[i];
+      if (t.type === "punct") {
+        if (t.value === "{" || t.value === "[" || t.value === "(") depth++;
+        else if (t.value === "}" || t.value === "]" || t.value === ")") depth--;
+        else if (t.value === "," && depth === 0) break;
+      }
+      i++;
+    }
+    if (propKey === keyName) {
+      matches.push({ valueStart: valStart, valueEnd: i });
+    }
+    if (i < objCloseIdx && tokens[i].type === "punct" && tokens[i].value === ",") {
+      i++;
+    }
+  }
+  return matches.length === 1 ? matches[0] : null;
+}
+
+function splitTopLevelElements(tokens, openIdx, closeIdx) {
+  const elements = [];
+  let start = openIdx + 1;
+  let depth = 0;
+  for (let i = openIdx + 1; i < closeIdx; i++) {
+    const tok = tokens[i];
+    if (tok.type === "punct") {
+      if (tok.value === "{" || tok.value === "[" || tok.value === "(") depth++;
+      else if (tok.value === "}" || tok.value === "]" || tok.value === ")") depth--;
+      else if (tok.value === "," && depth === 0) {
+        if (i > start) elements.push({ start, end: i });
+        start = i + 1;
+      }
+    }
+  }
+  if (closeIdx > start) elements.push({ start, end: closeIdx });
+  return elements;
+}
+
+function collectViteDefineConfigBindings(tokens) {
+  const names = new Set();
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i];
+    if (tok.type !== "ident" || tok.value !== "import") continue;
+    if (tokens[i - 1]?.type === "punct" && (tokens[i - 1].value === "." || tokens[i - 1].value === "?.")) {
+      continue;
+    }
+    // Match top-level `import { ..., defineConfig [as alias], ... } from "vite"`
+    let j = i + 1;
+    if (tokens[j]?.type === "ident" && tokens[j].value === "type") continue;
+    if (tokens[j]?.type === "punct" && tokens[j].value === "{") {
+      const closeBrace = matchDelimiter(tokens, j, "{", "}");
+      if (closeBrace === -1) continue;
+      const fromTok = tokens[closeBrace + 1];
+      const modTok = tokens[closeBrace + 2];
+      if (fromTok?.type === "ident" && fromTok.value === "from" && modTok?.type === "string" && modTok.value === "vite") {
+        let k = j + 1;
+        while (k < closeBrace) {
+          if (tokens[k].type === "punct" && tokens[k].value === ",") {
+            k++;
+            continue;
+          }
+          if (tokens[k].type === "ident" && tokens[k].value === "type" && tokens[k + 1]?.type === "ident") {
+            k++;
+          }
+          const imported = tokens[k];
+          let local = imported;
+          k++;
+          if (tokens[k]?.type === "ident" && tokens[k].value === "as" && tokens[k + 1]?.type === "ident") {
+            local = tokens[k + 1];
+            k += 2;
+          }
+          if (imported?.type === "ident" && imported.value === "defineConfig" && local?.type === "ident") {
+            names.add(local.value);
+          }
+          while (k < closeBrace && !(tokens[k].type === "punct" && tokens[k].value === ",")) k++;
+        }
+      }
+      i = closeBrace;
+    }
+  }
+  return names;
+}
+
+function hasShadowedGlobal(tokens, name) {
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i];
+    if (tok.type !== "ident" || tok.value !== name) continue;
+    const prev = tokens[i - 1];
+    const next = tokens[i + 1];
+
+    // Direct declaration, import, alias, catch binding, or assignment.
+    if (prev?.type === "ident" && ["const", "let", "var", "function", "class", "import", "as", "catch"].includes(prev.value)) {
+      return true;
+    }
+    if (next?.type === "punct" && (next.value === "=" || next.value === "+=" || next.value === "??=" || next.value === "||=" || next.value === "&&=")) {
+      return true;
+    }
+    // Import specifier or destructured/parameter binding (`{ URL }`, `({ decodeURIComponent }) =>`, `(URL)`).
+    if (
+      prev?.type === "punct" &&
+      (prev.value === "{" || prev.value === "," || prev.value === "(") &&
+      next?.type === "punct" &&
+      (next.value === "}" || next.value === "," || next.value === ")" || next.value === ":")
+    ) {
+      return true;
+    }
+    if (
+      prev?.type === "punct" &&
+      prev.value === ":" &&
+      next?.type === "punct" &&
+      (next.value === "}" || next.value === ",")
+    ) {
+      return true;
+    }
+    if (
+      prev?.type === "punct" &&
+      prev.value === "." &&
+      tokens[i - 2]?.type === "ident" &&
+      tokens[i - 2].value === "globalThis" &&
+      next?.type === "punct" &&
+      next.value === "="
+    ) {
+      return true;
+    }
+    // In `vite.next.config.ts`, `URL` must only appear as `new URL(...)` or member access.
+    if (name === "URL") {
+      const isNewUrl = prev?.type === "ident" && prev.value === "new";
+      const isMember = prev?.type === "punct" && (prev.value === "." || prev.value === "?.");
+      if (!isNewUrl && !isMember) return true;
+    }
+    // In `vite.next.config.ts`, `decodeURIComponent` must only appear as a direct call or member access.
+    if (name === "decodeURIComponent") {
+      const isCall = next?.type === "punct" && next.value === "(";
+      const isMember = prev?.type === "punct" && (prev.value === "." || prev.value === "?.");
+      if (!isCall && !isMember) return true;
+    }
+  }
+  return false;
+}
+
+function extractReturnedObjectLiterals(tokens, bodyOpenIdx, bodyCloseIdx) {
+  const objects = [];
+  let depth = 0;
+  for (let i = bodyOpenIdx + 1; i < bodyCloseIdx; i++) {
+    const tok = tokens[i];
+    if (tok.type === "punct") {
+      if (tok.value === "{" || tok.value === "[" || tok.value === "(") depth++;
+      else if (tok.value === "}" || tok.value === "]" || tok.value === ")") depth--;
+      continue;
+    }
+    if (depth === 0 && tok.type === "ident" && tok.value === "return") {
+      let j = i + 1;
+      let wrapClose = -1;
+      if (tokens[j]?.type === "punct" && tokens[j].value === "(") {
+        wrapClose = matchDelimiter(tokens, j, "(", ")");
+        if (wrapClose === -1) continue;
+        j++;
+      }
+      if (tokens[j]?.type === "punct" && tokens[j].value === "{") {
+        const objClose = matchDelimiter(tokens, j, "{", "}");
+        if (objClose !== -1 && (wrapClose === -1 || objClose === wrapClose - 1)) {
+          objects.push({ open: j, close: objClose });
+        }
+      }
+    }
+  }
+  return objects;
+}
+
+function extractConfigObjectsFromExpr(tokens, startIdx, endIdx, viteDefineConfigNames) {
+  let i = startIdx;
+  if (i >= endIdx) return [];
+
+  // Direct object literal: `{ ... }`
+  if (tokens[i].type === "punct" && tokens[i].value === "{") {
+    const close = matchDelimiter(tokens, i, "{", "}");
+    if (close !== -1 && close < endIdx) {
+      return [{ open: i, close }];
+    }
+    return [];
+  }
+
+  // `defineConfig(<arg>)` where `defineConfig` was imported from `"vite"`
+  if (tokens[i].type === "ident" && viteDefineConfigNames.has(tokens[i].value)) {
+    let callOpen = i + 1;
+    // Allow optional TypeScript generic type arguments `defineConfig<...>(...)`.
+    if (tokens[callOpen]?.type === "punct" && tokens[callOpen].value === "<") {
+      let angleDepth = 0;
+      while (callOpen < endIdx) {
+        if (tokens[callOpen].type === "punct" && tokens[callOpen].value === "<") angleDepth++;
+        else if (tokens[callOpen].type === "punct" && tokens[callOpen].value === ">") {
+          angleDepth--;
+          if (angleDepth === 0) {
+            callOpen++;
+            break;
+          }
+        }
+        callOpen++;
+      }
+    }
+    if (tokens[callOpen]?.type !== "punct" || tokens[callOpen].value !== "(") return [];
+    const callClose = matchDelimiter(tokens, callOpen, "(", ")");
+    if (callClose === -1 || callClose >= endIdx) return [];
+
+    let argIdx = callOpen + 1;
+    if (tokens[argIdx]?.type === "ident" && tokens[argIdx].value === "async") argIdx++;
+
+    // `defineConfig({ ... })`
+    if (tokens[argIdx]?.type === "punct" && tokens[argIdx].value === "{") {
+      const objClose = matchDelimiter(tokens, argIdx, "{", "}");
+      if (objClose !== -1 && objClose < callClose) return [{ open: argIdx, close: objClose }];
+      return [];
+    }
+
+    // `defineConfig(function [name](...) { return { ... }; })`
+    if (tokens[argIdx]?.type === "ident" && tokens[argIdx].value === "function") {
+      let p = argIdx + 1;
+      if (tokens[p]?.type === "ident") p++;
+      if (tokens[p]?.type === "punct" && tokens[p].value === "(") {
+        const pClose = matchDelimiter(tokens, p, "(", ")");
+        if (pClose === -1) return [];
+        p = pClose + 1;
+        // Skip optional return type annotation before `{`.
+        while (p < callClose && !(tokens[p].type === "punct" && tokens[p].value === "{")) p++;
+        if (p < callClose && tokens[p].type === "punct" && tokens[p].value === "{") {
+          const bodyClose = matchDelimiter(tokens, p, "{", "}");
+          if (bodyClose !== -1 && bodyClose < callClose) {
+            return extractReturnedObjectLiterals(tokens, p, bodyClose);
+          }
+        }
+      }
+      return [];
+    }
+
+    // `defineConfig((...) => ({ ... }) | { return { ... }; })`
+    let arrowIdx = -1;
+    let p = argIdx;
+    if (tokens[p]?.type === "punct" && tokens[p].value === "(") {
+      const pClose = matchDelimiter(tokens, p, "(", ")");
+      if (pClose !== -1 && pClose < callClose) {
+        let q = pClose + 1;
+        // Skip optional TS return type annotation up to `=>`.
+        while (q < callClose && !(tokens[q].type === "punct" && tokens[q].value === "=>")) q++;
+        if (q < callClose) arrowIdx = q;
+      }
+    } else if (tokens[p]?.type === "ident" && tokens[p + 1]?.type === "punct" && tokens[p + 1].value === "=>") {
+      arrowIdx = p + 1;
+    }
+
+    if (arrowIdx !== -1) {
+      const bodyStart = arrowIdx + 1;
+      if (tokens[bodyStart]?.type === "punct" && tokens[bodyStart].value === "(") {
+        const wrapClose = matchDelimiter(tokens, bodyStart, "(", ")");
+        if (
+          wrapClose !== -1 &&
+          wrapClose < callClose &&
+          tokens[bodyStart + 1]?.type === "punct" &&
+          tokens[bodyStart + 1].value === "{"
+        ) {
+          const objClose = matchDelimiter(tokens, bodyStart + 1, "{", "}");
+          if (objClose === wrapClose - 1) return [{ open: bodyStart + 1, close: objClose }];
+        }
+      } else if (tokens[bodyStart]?.type === "punct" && tokens[bodyStart].value === "{") {
+        const bodyClose = matchDelimiter(tokens, bodyStart, "{", "}");
+        if (bodyClose !== -1 && bodyClose < callClose) {
+          return extractReturnedObjectLiterals(tokens, bodyStart, bodyClose);
+        }
+      }
+    }
+  }
+
+  return [];
+}
+
+function resolvesToControlledNodeModulesRoot(spec, filePath, stagedApp, stagedNodeModules, usesDecodeURIComponent) {
+  if (typeof spec !== "string" || !spec || spec.includes("\0") || spec.includes("\\")) {
+    return false;
+  }
+  let parsed;
+  try {
+    parsed = new URL(spec, pathToFileURL(filePath));
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "file:" || parsed.search !== "" || parsed.hash !== "") {
+    return false;
+  }
+  let decodedSpec;
+  try {
+    decodedSpec = decodeURIComponent(spec);
+  } catch {
+    return false;
+  }
+  if (decodedSpec.includes("\0") || decodedSpec.includes("\\") || decodedSpec.split("/").includes("..")) {
+    return false;
+  }
+  let evaluatedPath;
+  try {
+    evaluatedPath = usesDecodeURIComponent
+      ? decodeURIComponent(parsed.pathname)
+      : fileURLToPath(parsed);
+  } catch {
+    return false;
+  }
+  // If `decodeURIComponent` is NOT called at runtime, verify the raw `.pathname` matches too.
+  if (!usesDecodeURIComponent && resolve(parsed.pathname) !== stagedNodeModules) {
+    return false;
+  }
+  if (evaluatedPath.includes("\0") || evaluatedPath.includes("\\")) {
+    return false;
+  }
+  const resolvedPath = resolve(evaluatedPath);
+  if (resolvedPath !== stagedNodeModules) return false;
+  if (!isStrictlyInside(stagedApp, resolvedPath)) return false;
+  const ls = lstatSafe(resolvedPath);
+  if (!ls || ls.isSymbolicLink() || !ls.isDirectory()) return false;
+  const realResolved = realpathSync(resolvedPath);
+  const realExpected = realpathSync(stagedNodeModules);
+  return realResolved === realExpected;
+}
+
+/**
+ * Inspect `vite.next.config.ts` strictly inside the top-level exported Vite
+ * config object's own `server.fs.allow` array literal.
+ *
+ * Returns:
+ * - `allowedNodeModulesRanges`: exact `start:end` character spans of `new URL(...)`
+ *   expressions that constitute a valid, unconcatenated, non-traversing
+ *   declaration of the controlled local `product/app/node_modules` root.
+ * - `allowViolations`: extra violations for dynamic/concatenated/unsafe elements
+ *   inside `server.fs.allow` that regex-based scanning cannot see.
+ */
+function analyzeViteServerFsAllow(tokens, source, filePath, relFile, stagedWorkspace, stagedApp, realRepoRoot) {
+  const allowedNodeModulesRanges = new Set();
+  const allowViolations = [];
+  const stagedNodeModules = resolve(stagedApp, "node_modules");
+  const viteDefineConfigNames = collectViteDefineConfigBindings(tokens);
+  const urlShadowed = hasShadowedGlobal(tokens, "URL");
+  const decodeShadowed = hasShadowedGlobal(tokens, "decodeURIComponent");
+
+  // Locate top-level `export default` statements; refuse exemption if ambiguous.
+  const exportDefaults = [];
+  let depth = 0;
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i];
+    if (tok.type === "punct") {
+      if (tok.value === "{" || tok.value === "[" || tok.value === "(") depth++;
+      else if (tok.value === "}" || tok.value === "]" || tok.value === ")") depth--;
+      continue;
+    }
+    if (
+      depth === 0 &&
+      tok.type === "ident" &&
+      tok.value === "export" &&
+      tokens[i + 1]?.type === "ident" &&
+      tokens[i + 1].value === "default"
+    ) {
+      exportDefaults.push(i + 2);
+    }
+  }
+  if (exportDefaults.length !== 1) {
+    return { allowedNodeModulesRanges, allowViolations };
+  }
+
+  const configObjects = extractConfigObjectsFromExpr(
+    tokens,
+    exportDefaults[0],
+    tokens.length,
+    viteDefineConfigNames,
+  );
+
+  for (const cfgObj of configObjects) {
+    const serverProp = findDirectObjectProperty(tokens, cfgObj.open, cfgObj.close, "server");
+    if (!serverProp) continue;
+    const serverTok = tokens[serverProp.valueStart];
+    if (!serverTok || serverTok.type !== "punct" || serverTok.value !== "{") continue;
+    const serverClose = matchDelimiter(tokens, serverProp.valueStart, "{", "}");
+    if (serverClose === -1 || serverClose >= serverProp.valueEnd) continue;
+
+    const fsProp = findDirectObjectProperty(tokens, serverProp.valueStart, serverClose, "fs");
+    if (!fsProp) continue;
+    const fsTok = tokens[fsProp.valueStart];
+    if (!fsTok || fsTok.type !== "punct" || fsTok.value !== "{") continue;
+    const fsClose = matchDelimiter(tokens, fsProp.valueStart, "{", "}");
+    if (fsClose === -1 || fsClose >= fsProp.valueEnd) continue;
+
+    const allowProp = findDirectObjectProperty(tokens, fsProp.valueStart, fsClose, "allow");
+    if (!allowProp) continue;
+    const allowTok = tokens[allowProp.valueStart];
+    if (!allowTok || allowTok.type !== "punct" || allowTok.value !== "[") continue;
+    const allowClose = matchDelimiter(tokens, allowProp.valueStart, "[", "]");
+    if (allowClose === -1 || allowClose >= allowProp.valueEnd) continue;
+
+    const elements = splitTopLevelElements(tokens, allowProp.valueStart, allowClose);
+    for (const elem of elements) {
+      const elemTokens = tokens.slice(elem.start, elem.end);
+      if (elemTokens.length === 0) continue;
+      const elemRaw = source.slice(elemTokens[0].start, elemTokens[elemTokens.length - 1].end);
+      const elemLine = elemTokens[0].line;
+
+      // Case 1: plain identifier (e.g. `srcNextRoot`) — checked separately at its definition.
+      if (elemTokens.length === 1 && elemTokens[0].type === "ident") {
+        continue;
+      }
+
+      // Case 2: exact `decodeURIComponent(new URL(<lit>, import.meta.url).pathname)`
+      //      or `new URL(<lit>, import.meta.url).pathname`.
+      let usesDecodeURIComponent = false;
+      let inner = elemTokens;
+      if (
+        elemTokens.length === 16 &&
+        elemTokens[0].type === "ident" &&
+        elemTokens[0].value === "decodeURIComponent" &&
+        elemTokens[1].type === "punct" &&
+        elemTokens[1].value === "(" &&
+        elemTokens[15].type === "punct" &&
+        elemTokens[15].value === ")"
+      ) {
+        usesDecodeURIComponent = true;
+        inner = elemTokens.slice(2, 15);
+      }
+
+      const isExactUrlPathname =
+        inner.length === 13 &&
+        inner[0].type === "ident" && inner[0].value === "new" &&
+        inner[1].type === "ident" && inner[1].value === "URL" &&
+        inner[2].type === "punct" && inner[2].value === "(" &&
+        (inner[3].type === "string" || inner[3].type === "template") &&
+        inner[4].type === "punct" && inner[4].value === "," &&
+        inner[5].type === "ident" && inner[5].value === "import" &&
+        inner[6].type === "punct" && inner[6].value === "." &&
+        inner[7].type === "ident" && inner[7].value === "meta" &&
+        inner[8].type === "punct" && inner[8].value === "." &&
+        inner[9].type === "ident" && inner[9].value === "url" &&
+        inner[10].type === "punct" && inner[10].value === ")" &&
+        inner[11].type === "punct" && inner[11].value === "." &&
+        inner[12].type === "ident" && inner[12].value === "pathname";
+
+      if (isExactUrlPathname) {
+        if (!urlShadowed && (!usesDecodeURIComponent || !decodeShadowed)) {
+          const spec = inner[3].value;
+          if (resolvesToControlledNodeModulesRoot(spec, filePath, stagedApp, stagedNodeModules, usesDecodeURIComponent)) {
+            allowedNodeModulesRanges.add(`${inner[0].start}:${inner[10].end}`);
+          }
+        }
+        continue;
+      }
+
+      // Case 3: direct static string/template literal inside server.fs.allow.
+      if (elemTokens.length === 1 && (elemTokens[0].type === "string" || elemTokens[0].type === "template")) {
+        const val = elemTokens[0].value;
+        const resolved = isAbsolute(val) ? resolve(val) : resolve(dirname(filePath), val);
+        const escapesWorkspace = !isInsideOrEqual(stagedWorkspace, resolved);
+        const escapesApp = !isInsideOrEqual(stagedApp, resolved);
+        const relInsideApp = toPosix(relative(stagedApp, resolved));
+        const topSeg = relInsideApp.split("/")[0];
+        if (escapesWorkspace) {
+          allowViolations.push({
+            kind: "source_repo_readback",
+            file: relFile,
+            line: elemLine,
+            spec: elemRaw,
+            target: toPosix(relative(realRepoRoot, resolved)),
+            existsInStaged: existsSync(resolved),
+          });
+        } else if (escapesApp) {
+          allowViolations.push({
+            kind: "outside_app_root",
+            file: relFile,
+            line: elemLine,
+            spec: elemRaw,
+            target: toPosix(relative(stagedWorkspace, resolved)),
+            existsInStaged: existsSync(resolved),
+          });
+        } else if (relInsideApp === "" || (topSeg && (FORBIDDEN_SOURCE_DIR_NAMES.has(topSeg) || topSeg === "src"))) {
+          allowViolations.push({
+            kind: "legacy_dir_reference",
+            file: relFile,
+            line: elemLine,
+            spec: elemRaw,
+            target: relInsideApp ? `product/app/${relInsideApp}` : "product/app",
+            existsInStaged: existsSync(resolved),
+          });
+        }
+        continue;
+      }
+
+      // Case 4: any other expression (string concatenation, template interpolation,
+      // path.join/resolve, computed call, etc.) is rejected in server.fs.allow.
+      allowViolations.push({
+        kind: "legacy_dir_reference",
+        file: relFile,
+        line: elemLine,
+        spec: elemRaw,
+        target: "server.fs.allow (disallowed dynamic/compound expression)",
+        existsInStaged: false,
+      });
+    }
+  }
+
+  return { allowedNodeModulesRanges, allowViolations };
 }
 
 function collectFilesRecursively(dirPath, acc = []) {
@@ -663,9 +1656,11 @@ function scanStagedSourceReferences(stagedWorkspace, stagedApp, realRepoRoot) {
     const content = readFileSync(filePath, "utf8");
 
     // Catch hard-coded absolute references pointing back into the source worktree.
-    const strippedForAbs = ext === ".html"
-      ? stripCommentsPreserveStrings(content, "html")
-      : stripCommentsPreserveStrings(content, SCANNABLE_STYLE_EXTS.has(ext) ? "css" : "js");
+    const isJsx = ext === ".tsx" || ext === ".jsx";
+    const jsLex = SCANNABLE_CODE_EXTS.has(ext) ? lexJs(content, isJsx) : null;
+    const strippedForAbs = jsLex
+      ? jsLex.stripped
+      : stripCommentsPreserveStrings(content, SCANNABLE_STYLE_EXTS.has(ext) ? "css" : "html");
     const absMatch = absSourceRepoRe.exec(strippedForAbs);
     if (absMatch) {
       violations.push({
@@ -678,7 +1673,15 @@ function scanStagedSourceReferences(stagedWorkspace, stagedApp, realRepoRoot) {
       });
     }
 
-    const refs = extractReferencesFromFile(content, filePath);
+    const viteFsAllow =
+      relFile === "product/app/vite.next.config.ts" && jsLex
+        ? analyzeViteServerFsAllow(jsLex.tokens, content, filePath, relFile, stagedWorkspace, stagedApp, realRepoRoot)
+        : { allowedNodeModulesRanges: new Set(), allowViolations: [] };
+    for (const v of viteFsAllow.allowViolations) {
+      violations.push(v);
+    }
+
+    const refs = extractReferencesFromFile(content, filePath, strippedForAbs);
     for (const ref of refs) {
       const cleaned = stripQueryAndHash(ref.spec);
       if (!cleaned || NON_LOCAL_SCHEME_RE.test(cleaned)) continue;
@@ -699,7 +1702,15 @@ function scanStagedSourceReferences(stagedWorkspace, stagedApp, realRepoRoot) {
       if (cleaned.startsWith("@/")) {
         baseResolved = resolve(stagedSrcNext, cleaned.slice(2));
       } else if (cleaned.startsWith("./") || cleaned.startsWith("../")) {
-        baseResolved = resolve(dirname(filePath), cleaned);
+        let decodedSpec = cleaned;
+        if (ref.kind === "new_url") {
+          try {
+            decodedSpec = decodeURIComponent(cleaned);
+          } catch {
+            // Keep raw cleaned specifier if percent-decoding fails.
+          }
+        }
+        baseResolved = resolve(dirname(filePath), decodedSpec);
       } else if (isAbsolute(cleaned)) {
         // Ignore HTML root-relative URLs like /assets/... only if checked later;
         // treat absolute OS paths referencing existing files outside stagedApp as escapes.
@@ -746,13 +1757,23 @@ function scanStagedSourceReferences(stagedWorkspace, stagedApp, realRepoRoot) {
           relFile === "product/app/vite.next.config.ts" &&
           ref.kind === "new_url" &&
           relInsideApp === "dist-next";
-        if (!isViteOutDir && topSeg && (FORBIDDEN_SOURCE_DIR_NAMES.has(topSeg) || topSeg === "src")) {
+        const isAllowedServerFsDepsRoot =
+          relFile === "product/app/vite.next.config.ts" &&
+          ref.kind === "new_url" &&
+          viteFsAllow.allowedNodeModulesRanges.has(`${ref.start}:${ref.end}`);
+        const isAppRootWidening =
+          relFile === "product/app/vite.next.config.ts" &&
+          relInsideApp === "";
+        if (
+          isAppRootWidening ||
+          (!isViteOutDir && !isAllowedServerFsDepsRoot && topSeg && (FORBIDDEN_SOURCE_DIR_NAMES.has(topSeg) || topSeg === "src"))
+        ) {
           violations.push({
             kind: "legacy_dir_reference",
             file: relFile,
             line: ref.line,
             spec: ref.spec,
-            target: `product/app/${relInsideApp}`,
+            target: relInsideApp ? `product/app/${relInsideApp}` : "product/app",
             existsInStaged: existsSync(probePath),
           });
         }
