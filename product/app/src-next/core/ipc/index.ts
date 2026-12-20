@@ -1,5 +1,5 @@
 /**
- * Public entry point for the OpenLumind strongly-typed Rust IPC SDK (556 commands / 77 modules).
+ * Public entry point for the OpenLumind strongly-typed Rust IPC SDK (counts in manifest.generated.ts).
  * Dependency boundary: thin aggregate export over `./types`, `./manifest.generated`, `./transport`, `./invoke`, and `./domains`.
  */
 

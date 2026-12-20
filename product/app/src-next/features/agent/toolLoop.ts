@@ -39,9 +39,11 @@ import {
   type ToolReceipt,
 } from "./receipts";
 import { isExecutionUnknown, isTermtaskStarting } from "./termtaskState";
+import { readFileWireContent } from "./readFilePage";
 import {
   BROWSER_TOOL_NAMES,
   TERMINAL_TASK_TOOL_NAMES,
+  TEXT_READ_TOOL_TYPES,
   browserActionOf,
   commandForCall,
   dynamicMcpArgs,
@@ -49,6 +51,7 @@ import {
   hasLocalSideEffect,
   hasLocalWriteFlag,
   isMcpToolType,
+  isWorkspaceReadTool,
   mcpActionOf,
   normalizeAgentToolCall,
   parseDynamicMcpToolName,
@@ -143,7 +146,8 @@ export function formatToolLoopMessages(
         role: "tool",
         tool_call_id: item.toolCallId,
         name: wireToolName(item.toolName),
-        content: item.receipt.content || JSON.stringify({ ok: item.receipt.ok, status: item.receipt.status }),
+        content: readFileWireContent(item.toolName, item.receipt) ??
+          (item.receipt.content || JSON.stringify({ ok: item.receipt.ok, status: item.receipt.status })),
       });
     } else if (item.role === "assistant" && item.calls?.length) {
       const accepted = acceptedGuideCalls(history, index, item.calls);
@@ -1058,6 +1062,12 @@ export async function runToolLoop(
         const targets = mutationTargets(call);
         const check = inspectReceipt(call, rawReply, deps.root);
         let ok = !starting && rawReply?.ok !== false && !rawReply?.failure && !check?.reason;
+        // 宿主可能只给出 status 或 cancelled。拒绝、未执行和取消优先于稀疏回执中的默认成功。
+        const fileRead = isWorkspaceReadTool(call.type);
+        if (fileRead) {
+          ok = ok && !!rawReply && !rawReply.cancelled && rawReply.attempted !== false &&
+            (rawReply.status === undefined || rawReply.status === "executed");
+        }
         // 通用工具允许省略状态；会影响下一轮装配的检索和指南必须明确受理。
         if (call.type === "load_guide" || call.type === "search_tools") {
           ok = ok && rawReply?.ok === true && rawReply.status === "executed" &&
@@ -1114,7 +1124,8 @@ export async function runToolLoop(
                 ? "invalid_arguments"
                 : "failed";
         const attempted =
-          rawReply?.attempted !== false && rawFailure?.attempted !== false;
+          rawReply?.attempted !== false && rawFailure?.attempted !== false &&
+          !(fileRead && (receiptStatus === "denied" || receiptStatus === "invalid_arguments"));
         const receipt: ToolReceipt = {
           operationId: rawCall.id,
           toolName: rawCall.name,
@@ -1134,6 +1145,7 @@ export async function runToolLoop(
           running: rawReply?.running,
           completed: rawReply?.completed,
           truncated: rawReply?.truncated,
+          ...(ok && TEXT_READ_TOOL_TYPES.has(call.type) && rawReply?.readPage ? { readPage: rawReply.readPage } : {}),
           recheckRequired,
           ...(dispatchFailure ? { failure: dispatchFailure } : {}),
           raw: rawReply,

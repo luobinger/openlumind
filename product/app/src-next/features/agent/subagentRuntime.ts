@@ -27,6 +27,7 @@ import {
   type ReceiptLike,
 } from "./evidenceLedger";
 import type { ToolReceipt } from "./receipts";
+import { staticToolSchema } from "./toolSchemas";
 import {
   formatToolLoopMessages,
   runToolLoop,
@@ -190,11 +191,23 @@ export function createGatewaySubagentModelProvider(
 ): SubagentModelProvider {
   return async ({ model, taskId, role, history, systemPrompt, signal, emitDelta, headers, tools }) => {
     if (!model) throw new Error("MISSING_MODEL: 当前没有激活的模型。");
+    // 子代理独立组包。只发名字会让网关补回 pages 或无上下限的 depth；不扩大宿主白名单。
+    const fileSchemas = ["read_file", "list_dir"].flatMap(name => {
+      const schema = allowedTools?.has(name) && staticToolSchema(name, undefined, "subagent");
+      return schema ? [schema] : [];
+    });
+    const bodyTools = [
+      ...(tools ?? []).filter(tool => {
+        const { name } = (tool.function ?? tool) as { name?: string };
+        return !fileSchemas.some(schema => schema.function.name === name);
+      }),
+      ...fileSchemas,
+    ];
     const stream = gateway.streamChatCompletions({
       body: {
         model,
         messages: formatToolLoopMessages(history, systemPrompt),
-        ...(tools?.length ? { tools } : {}),
+        ...(bodyTools.length ? { tools: bodyTools } : {}),
       },
       signal,
       headers: {

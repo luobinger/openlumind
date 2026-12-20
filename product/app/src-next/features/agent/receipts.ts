@@ -33,6 +33,7 @@ export interface ToolReceipt {
   readonly running?: boolean;
   readonly completed?: boolean;
   readonly truncated?: boolean;
+  readonly readPage?: import("./readFilePage").ReadPage;
   readonly recheckRequired?: boolean;
   /** 交互提问取消等非执行失败状态；toolLoop 据此生成 cancelled 回执。 */
   readonly cancelled?: boolean;

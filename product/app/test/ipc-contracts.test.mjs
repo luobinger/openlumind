@@ -11,12 +11,12 @@ import { verifyIpcContracts } from "../scripts/verify-ipc-contracts.mjs";
 const APP_ROOT = fileURLToPath(new URL("../", import.meta.url));
 const IPC_DIR = join(APP_ROOT, "src-next", "core", "ipc");
 
-test("verifyIpcContracts passes with 100% coverage across 556 commands and 77 modules", () => {
+test("verifyIpcContracts passes with 100% coverage across 557 commands and 77 modules", () => {
   const result = verifyIpcContracts();
   assert.equal(result.ok, true, `Expected ok, got errors: ${result.errors.join("; ")}`);
-  assert.equal(result.stats.totalCommands, 556);
+  assert.equal(result.stats.totalCommands, 557);
   assert.equal(result.stats.topModuleCount, 77);
-  assert.equal(result.domainCommandCount, 556);
+  assert.equal(result.domainCommandCount, 557);
 });
 
 test("Tauri 2 rename_all rules convert camelCase by default and preserve snake_case when requested", () => {
@@ -30,7 +30,7 @@ test("typed SDK dispatches exact command names, camelCase payload keys, and wrap
   const ipcMod = await tsImport("../src-next/core/ipc/index.ts", import.meta.url);
   const { createIpcClient, invokeCommand, IpcError, IPC_COMMAND_SPECS, IPC_COMMAND_COUNT, IPC_MODULE_COUNT } = ipcMod;
 
-  assert.equal(IPC_COMMAND_COUNT, 556);
+  assert.equal(IPC_COMMAND_COUNT, 557);
   assert.equal(IPC_MODULE_COUNT, 77);
   assert.deepEqual(IPC_COMMAND_SPECS.chat_mirror_write.params, ["part", "savedAt", "body"]);
   assert.deepEqual(IPC_COMMAND_SPECS.chat_mirror_write.requiredParams, ["part", "body"]);
@@ -69,6 +69,16 @@ test("typed SDK dispatches exact command names, camelCase payload keys, and wrap
   assert.deepEqual(calls[1].args, { part: "open", savedAt: 1700000000, body: "{}" });
   assert.equal(calls[2].args, undefined);
   assert.deepEqual(calls[4].args, { path: "README.md" });
+
+  // A legacy read_dir payload must never be substituted for the scoped command.
+  const scoped = { workspaceRoot: "/project", path: "/project/src", limit: 17 };
+  await client.files.readWorkspaceDir(scoped);
+  await client.files.readDir({ path: scoped.path });
+  assert.deepEqual(calls.slice(-2), [
+    { command: "read_workspace_dir", args: scoped },
+    { command: "read_dir", args: { path: scoped.path } },
+  ]);
+  assert.deepEqual(IPC_COMMAND_SPECS.read_workspace_dir.requiredParams, ["workspaceRoot", "path", "limit"]);
 
   const failingTransport = {
     async invoke() {

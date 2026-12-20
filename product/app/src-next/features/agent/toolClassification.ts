@@ -286,12 +286,15 @@ export const LSP_READ_ACTIONS = new Set([
   "symbols",
 ]);
 
+export const TEXT_READ_TOOL_TYPES: ReadonlySet<string> = new Set(["read_file", "read_text_file", "read", "view_file"]);
+
+export function isWorkspaceReadTool(type: string): boolean {
+  return type === "list_dir" || TEXT_READ_TOOL_TYPES.has(type);
+}
+
 /** 明确只读的工具名单；未列入且无专门分支的调用一律 fail-closed 不当只读。 */
 export const READ_ONLY_TOOL_TYPES = new Set([
-  "read_file",
-  "read_text_file",
-  "read",
-  "view_file",
+  ...TEXT_READ_TOOL_TYPES,
   "list_dir",
   "read_dir",
   "list_project_files",

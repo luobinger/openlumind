@@ -454,7 +454,12 @@ test("AW63 子代理即使猜中已激活公开名也没有检索、MCP 或审�
     assert.equal(req.headers["x-ide-mode"], "subagent");
     assert.equal(req.headers["x-ide-loadable"], undefined);
     assert.doesNotMatch(req.headers["x-ide-tools"], /search_tools|mcp__/);
-    assert.deepEqual(names(req), []);
+    // 只按名发送会被网关补回 pages；仅允许白名单内两个受限文件声明，不继承主 Agent 的动态窗口。
+    assert.deepEqual(names(req).sort(), ["list_dir", "read_file"]);
+    for (const name of names(req)) {
+      assert.ok(req.headers["x-ide-tools"].split(",").includes(name));
+      assert.deepEqual(schema(req, name), schema(h.requests[1], name));
+    }
   }
   assert.match(assertPair(h.requests[3], "child", "search_tools"), /TOOL_NOT_IN_ALLOWED_SCOPE/);
   assert.deepEqual([...h.calls, ...h.approvals], []);

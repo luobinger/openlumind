@@ -1192,6 +1192,18 @@ export interface UiElement {
   id: string;
 }
 
+export interface WorkspaceDirEntry {
+  name: string;
+  is_dir: boolean;
+  ignored: boolean;
+  outside_workspace: boolean;
+}
+
+export interface WorkspaceDirListing {
+  entries: WorkspaceDirEntry[];
+  truncated: boolean;
+}
+
 export interface WorkspaceFacts {
   root: string;
   is_git_repo: boolean;

@@ -44,6 +44,7 @@ import {
 } from "./knowledgeSearchTool";
 import { createDefaultAgentTaskStoragePort, type AgentTaskStoragePort } from "./agentTaskStore";
 import { handleAgentTaskTool } from "./taskToolHandlers";
+import { handleReadFile } from "./readFilePage";
 import { resolveDynamicMcpCall } from "./toolContract";
 import {
   buildAskUserAnswers,
@@ -53,6 +54,7 @@ import {
   type AskUserInteractionOutcome,
   type AskUserInteractionRequest,
 } from "./askUserTool";
+import { executeListDirToolCall } from "./listDirTool";
 import { normalizeAgentToolCall, terminalTaskAction } from "./toolClassification";
 import {
   extractFirstActionableError,
@@ -78,12 +80,13 @@ export interface DesktopToolIpcPorts {
     | "searchInProject"
     | "findFilesScan"
   > &
-    Partial<Pick<FullIpcClient["files"], "replaceInProject" | "replaceInFile">> &
+    Partial<Pick<FullIpcClient["files"], "readWorkspaceDir" | "replaceInProject" | "replaceInFile">> &
     DesktopExtraFilesIpcPort;
   readonly tasks: Pick<FullIpcClient["tasks"], "taskRunCapture"> &
     Partial<Pick<FullIpcClient["tasks"], "list" | "taskCancelCapture" | "taskCancelStaleCaptures">>;
   readonly ai: Pick<FullIpcClient["ai"], "webSearch" | "webFetch">;
   readonly machine: Pick<FullIpcClient["machine"], "probeCommand">;
+  readonly coreZone?: Pick<FullIpcClient["coreZone"], "realpath">;
   readonly browser?: DesktopBrowserIpcPort;
   readonly terminal?: DesktopTerminalIpcPort;
   readonly mcp?: DesktopMcpIpcPort;
@@ -125,6 +128,7 @@ export function createDefaultDesktopToolIpcPorts(): DesktopToolIpcPorts {
     tasks: ipc.tasks,
     ai: ipc.ai,
     machine: ipc.machine,
+    coreZone: ipc.coreZone,
     browser: {
       ...ipc.browser,
       browserPaneTabs: ipc.browserParity.browserPaneTabs,
@@ -649,17 +653,12 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
         case "view_file":
         case "read_text_file": {
           const rawPath = pickString(raw, "path", "file_path", "target_file", "filePath");
-          if (!rawPath) {
-            return makeInvalidArgumentsReceipt(operationId, toolName, call, "missing required argument: path");
-          }
-          const resolved = resolveWorkspacePath(rawPath, workspaceRoot);
-          if (!resolved) {
-            return makeFailedReceipt(operationId, toolName, call, "NO_WORKSPACE", "未打开工作区且路径为相对路径，无法解析文件路径。", {
-              attempted: false,
-            });
-          }
-          const text = await options.ipcPorts.files.readTextFile({ path: resolved });
-          return makeSuccessReceipt(operationId, toolName, call, text);
+          return await handleReadFile(options.ipcPorts.files, rawPath, signal, {
+            operationId, toolName, call, raw,
+            resolvePath: path => resolveWorkspacePath(path, workspaceRoot),
+            ok: (content, opts) => makeSuccessReceipt(operationId, toolName, call, content, opts),
+            fail: (code, message, opts) => makeFailedReceipt(operationId, toolName, call, code, message, opts),
+          });
         }
 
         case "write_file":
@@ -728,8 +727,7 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
           });
         }
 
-        case "read_dir":
-        case "list_dir": {
+        case "read_dir": {
           const rawPath = pickString(raw, "path", "dir", "directory", "target_dir") ?? ".";
           const resolved = resolveWorkspacePath(rawPath, workspaceRoot);
           if (!resolved) {
@@ -741,6 +739,20 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
           const lines = entries.map((e) => `${e.is_dir ? "[dir]" : "[file]"} ${e.name}${e.ignored ? " (ignored)" : ""}`);
           return makeSuccessReceipt(operationId, toolName, call, lines.join("\n") || "(empty directory)", {
             raw: entries,
+          });
+        }
+
+        case "list_dir": {
+          const { readWorkspaceDir } = options.ipcPorts.files;
+          const realpath = options.ipcPorts.coreZone?.realpath;
+          return executeListDirToolCall({
+            operationId, toolName, call, raw, workspaceRoot, signal,
+            resolvePath: (rawPath) => resolveWorkspacePath(rawPath, workspaceRoot),
+            readWorkspaceDir: workspaceRoot && readWorkspaceDir ? ({ path, limit }) => {
+              if (workspaceRoot !== options.getWorkspaceRoot()) throw new Error("工作区已切换，停止读取目录。");
+              return readWorkspaceDir({ workspaceRoot, path, limit });
+            } : undefined,
+            realpath: realpath && ((args) => realpath(args)),
           });
         }
 
