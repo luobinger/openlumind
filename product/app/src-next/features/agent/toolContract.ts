@@ -24,6 +24,7 @@ import { parseAskUserArgs } from "./askUserTool";
 import { parseListDirArgs } from "./listDirTool";
 import { validateKnowledgeSearchArgs } from "./knowledgeSearchTool";
 import { parseReadRange } from "./readFilePage";
+import { parseSearchArgs } from "./projectSearch";
 import { mcpSchema, selectMcpWindow, searchToolsSchema, type DynamicMcpToolSpec } from "./toolSearch";
 import {
   TEXT_READ_TOOL_TYPES,
@@ -34,6 +35,7 @@ import {
   GIT_SUPPORTED_ACTIONS,
   MCP_SERVER_SUPPORTED_ACTIONS,
   MCP_TOOL_NAMES,
+  PROJECT_SEARCH_TOOLS,
   TERMINAL_CATALOG_SUPPORTED_ACTIONS,
   TERMINAL_TASK_TOOL_NAMES,
   browserActionOf,
@@ -228,7 +230,7 @@ export const WIRED_TOOL_CONTRACTS: Readonly<Record<string, ToolContractEntry>> =
     name: "search",
     status: "partial",
     planReadOnly: true,
-    gaps: ["glob/output_mode/context/head_limit/offset 未映射；mode=semantic 不支持"],
+    gaps: ["glob/context 与 mode=semantic 不支持；分页和计数仅限 search_in_project 返回窗口，不能续扫被截断或跳过的文件"],
   },
   search_tools: {
     name: "search_tools",
@@ -590,7 +592,7 @@ const IMPLEMENTED_TOOL_NAMES: ReadonlySet<string> = new Set([
   "edit_file", "edit", "replace_file_content", "edit_text_file",
   "read_dir", "list_dir", "list_project_files", "list_files",
   "find_by_name", "find_files", "find_files_scan",
-  "grep_search", "search", "search_in_project",
+  ...PROJECT_SEARCH_TOOLS,
   "multiedit", "multi_edit", "replace_in_file", "replace_in_project",
   "read_document", "read_file_bytes", "read_log_tail",
   "extract_archive", "read_archive_entry", "read_table_file", "tabular",
@@ -988,6 +990,15 @@ export function checkToolCapability(
     return nonEmptyString(call.query) ? ALLOWED : deny("INVALID_TOOL_ARGUMENTS", "search_tools 需要非空字符串 query，未加载。");
   }
   if (isWorkspaceReadTool(type)) return checkWorkspaceRead(type, normalized, context);
+  if (PROJECT_SEARCH_TOOLS.has(type)) {
+    const mode = String(context.gatewayMode ?? "agent").trim().toLowerCase();
+    if (mode === "chat" || mode === "ask") return deny("ASK_MODE_NO_TOOLS", "Ask 模式不执行搜索。");
+    if (!["agent", "ui", "plan"].includes(mode) && !(mode === "subagent" && type === "search")) {
+      return deny("MODE_TOOL_DISABLED", "当前模式不可调用此搜索工具。未执行。");
+    }
+    const parsed = parseSearchArgs(normalized);
+    return parsed.allowed ? ALLOWED : parsed;
+  }
   if (type === "terminal") return checkTerminal(normalized);
   if (type === "fs") return checkFs(normalized);
   if (type === "mcp_server") return checkMcpServer(normalized);

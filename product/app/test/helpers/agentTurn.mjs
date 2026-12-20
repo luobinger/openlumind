@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 
 // 走真实任务存储适配器和技能执行器，只在存储、文件读取边界换成内存。记录每次写，防止越权写后又改回。
@@ -46,4 +48,43 @@ export function assertWireReceipts(prepared, batch, receipts) {
     assert.deepEqual(calls, batch, wire);
     assert.deepEqual(outputs, replies, wire);
   }
+}
+
+// 同时覆盖 Next 的 Chat 入口向两种上游协议转换，以及 Responses/Messages 的原生入口。
+// 不在测试里猜测工具形状或补 schema，转换也使用网关自己的 protocol_wire。
+export function prepareWireRequests(requests) {
+  const script = String.raw`
+import json, os, sys, tempfile
+with tempfile.TemporaryDirectory(prefix='turn-gw-') as tmp:
+    os.environ.update(HOME=tmp, OPENLUMIND_DATA_DIR=tmp, OPENLUMIND_APPDATA=tmp,
+                      OPENLUMIND_SKILLS_DIR=tmp+'/skills', OPENLUMIND_BUNDLED_SKILLS_DIR=tmp+'/bundled',
+                      OPENLUMIND_MODELS_JSON=tmp+'/models.json', AUTO_KNOWLEDGE='0')
+    sys.path[:0] = [os.getcwd(), os.path.abspath('../recon/protocol')]
+    import brain, protocol_wire as P
+    out = []
+    for request in json.load(sys.stdin):
+        body, headers = request['body'], request['headers']
+        chat = brain.prepare(P.translate_request(P.OPENAI, body), headers)
+        out.append(dict(chat=chat,
+            responses=brain.prepare_responses(P.translate_request(P.XAI, body), headers),
+            anthropic=brain.prepare_anthropic(P.translate_request(P.ANTHROPIC, body), headers),
+            translatedResponses=P.translate_request(P.XAI, chat),
+            translatedAnthropic=P.translate_request(P.ANTHROPIC, chat)))
+    print(json.dumps(out, ensure_ascii=False))
+`;
+  return JSON.parse(execFileSync(process.env.PYTHON ?? "python3", ["-I", "-B", "-c", script], {
+    cwd: fileURLToPath(new URL("../../../local_brain_gateway/", import.meta.url)),
+    env: { PATH: process.env.PATH, TMPDIR: process.env.TMPDIR },
+    input: JSON.stringify(requests), encoding: "utf8", maxBuffer: 16 * 1024 * 1024, timeout: 30000,
+  }));
+}
+
+export function wireTools(body) {
+  const tools = body.tools ?? [];
+  const result = new Map(tools.map(tool => {
+    const f = tool.function ?? tool;
+    return [f.name, { parameters: f.parameters ?? f.input_schema, description: f.description }];
+  }));
+  assert.equal(result.size, tools.length, "网关装配后不得有重复项");
+  return result;
 }

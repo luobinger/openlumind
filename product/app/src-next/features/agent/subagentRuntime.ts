@@ -27,7 +27,9 @@ import {
   type ReceiptLike,
 } from "./evidenceLedger";
 import type { ToolReceipt } from "./receipts";
+import { parseSearchArgs } from "./projectSearch";
 import { staticToolSchema } from "./toolSchemas";
+import { untilCancelled } from "./untilCancelled";
 import {
   formatToolLoopMessages,
   runToolLoop,
@@ -196,8 +198,8 @@ export function createGatewaySubagentModelProvider(
 ): SubagentModelProvider {
   return async ({ model, taskId, role, history, systemPrompt, signal, emitDelta, headers, tools }) => {
     if (!model) throw new Error("MISSING_MODEL: 当前没有激活的模型。");
-    // 子代理独立组包。只发名字会让网关补回 pages 或无上下限的 depth；不扩大宿主白名单。
-    const fileSchemas = ["read_file", "list_dir"].flatMap(name => {
+    // 只发名字会让网关补回 pages、无上限 depth 或 glob/context/semantic；不扩大宿主白名单。
+    const fileSchemas = ["read_file", "list_dir", "search"].flatMap(name => {
       const schema = allowedTools?.has(name) && staticToolSchema(name, undefined, "subagent");
       return schema ? [schema] : [];
     });
@@ -320,16 +322,6 @@ async function consumeGatewayStreamTurn(params: {
 
   if (!text.trim() && !calls.length) throw new Error("子代理未返回文本或工具调用。");
   return { text, calls };
-}
-
-// Tauri 已发出的只读 IPC 可能不支持底层中断。取消时立即结束等待，并丢弃迟到回执。
-function untilCancelled<T>(signal: AbortSignal, start: () => Promise<T>): Promise<T> {
-  signal.throwIfAborted();
-  return new Promise<T>((resolve, reject) => {
-    const abort = () => reject(signal.reason);
-    signal.addEventListener("abort", abort, { once: true });
-    start().then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
-  });
 }
 
 interface SemaphoreWaiter {
@@ -676,6 +668,7 @@ export function createSubagentRunner(options: SubagentRunnerOptions = {}): Subag
         ledger,
         model: modelTurnProvider,
         dispatch,
+        capabilityGate: call => call.type === "search" ? parseSearchArgs(call) : undefined,
         securityGate: approval.securityGate,
         requestApproval: options.requestApproval,
         mode: approval.mode,

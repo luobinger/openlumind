@@ -287,6 +287,7 @@ export const LSP_READ_ACTIONS = new Set([
 ]);
 
 export const TEXT_READ_TOOL_TYPES: ReadonlySet<string> = new Set(["read_file", "read_text_file", "read", "view_file"]);
+export const PROJECT_SEARCH_TOOLS: ReadonlySet<string> = new Set(["grep_search", "search", "search_in_project"]);
 
 export function isWorkspaceReadTool(type: string): boolean {
   return type === "list_dir" || TEXT_READ_TOOL_TYPES.has(type);
@@ -302,9 +303,7 @@ export const READ_ONLY_TOOL_TYPES = new Set([
   "find_by_name",
   "find_files",
   "find_files_scan",
-  "grep_search",
-  "search",
-  "search_in_project",
+  ...PROJECT_SEARCH_TOOLS,
   "semantic_search",
   "knowledge_search",
   "web_search",

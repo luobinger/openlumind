@@ -702,10 +702,14 @@ test("R gateway declarations: Next real requests yield the same wired tool contr
     assert.deepEqual(plan.list_dir.parameters, agent.list_dir.parameters, wire);
     assert.deepEqual(sorted(Object.keys(agentProps("read_file"))), ["about", "limit", "offset", "path"], wire);
     assert.deepEqual(plan.read_file.parameters, agent.read_file.parameters, wire);
-    for (const key of ["glob", "context", "output_mode", "head_limit", "offset"]) {
-      assert.ok(!(key in agentProps("search")), wire + "." + key);
+    for (const tools of [agent, plan]) {
+      const search = tools.search.parameters.properties;
+      assert.deepEqual(sorted(Object.keys(search)), ["about", "case_sensitive", "head_limit", "mode", "offset", "output_mode", "path", "query"], wire);
+      assert.deepEqual(search.mode.enum, ["literal", "regex"]);
+      assert.deepEqual(search.output_mode.enum, CATALOG_MAP.search.parameters.properties.output_mode.enum);
+      assert.equal(search.head_limit.minimum, 1);
+      assert.equal(search.offset.minimum, 0);
     }
-    assert.deepEqual(agentProps("search").mode.enum, ["literal", "regex"]);
     assert.ok(!("prompt" in agentProps("web_fetch")), wire);
     for (const key of ["scope", "plan_mode"]) assert.ok(!(key in agentProps("update_plan")), wire);
     assert.deepEqual(sorted(Object.keys(agentProps("update_plan").steps.items.properties)), ["content", "status"]);

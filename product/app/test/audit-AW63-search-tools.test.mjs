@@ -3,11 +3,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { register } from "tsx/esm/api";
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { assertToolContractBreakdown } from "./helpers/toolContract.mjs";
-import { assertWireReceipts, taskSkillFixture } from "./helpers/agentTurn.mjs";
+import { assertWireReceipts, prepareWireRequests as prepare, taskSkillFixture, wireTools } from "./helpers/agentTurn.mjs";
 
 register();
 const {
@@ -181,45 +179,6 @@ test("AW63 真实主循环：关键词命中只对下一轮生效，精确名重
   assert.deepEqual(h.approvals, [selected, selected]);
   assert.deepEqual(h.calls, [{ name: "large", root: "/ws/fixture", tool: "lookup_3", args: { id: 7 } }]);
 });
-
-// 同时覆盖 Next 的 Chat 入口向两种上游协议转换，以及 Responses/Messages 的原生入口。
-// 不在测试里猜测工具形状或补 schema，转换也使用网关自己的 protocol_wire。
-function prepare(requests) {
-  const script = String.raw`
-import json, os, sys, tempfile
-with tempfile.TemporaryDirectory(prefix='aw-gw-') as tmp:
-    os.environ.update(HOME=tmp, OPENLUMIND_DATA_DIR=tmp, OPENLUMIND_APPDATA=tmp,
-                      OPENLUMIND_SKILLS_DIR=tmp+'/skills', OPENLUMIND_BUNDLED_SKILLS_DIR=tmp+'/bundled',
-                      OPENLUMIND_MODELS_JSON=tmp+'/models.json', AUTO_KNOWLEDGE='0')
-    sys.path[:0] = [os.getcwd(), os.path.abspath('../recon/protocol')]
-    import brain, protocol_wire as P
-    out = []
-    for request in json.load(sys.stdin):
-        body, headers = request['body'], request['headers']
-        chat = brain.prepare(P.translate_request(P.OPENAI, body), headers)
-        out.append(dict(chat=chat,
-            responses=brain.prepare_responses(P.translate_request(P.XAI, body), headers),
-            anthropic=brain.prepare_anthropic(P.translate_request(P.ANTHROPIC, body), headers),
-            translatedResponses=P.translate_request(P.XAI, chat),
-            translatedAnthropic=P.translate_request(P.ANTHROPIC, chat)))
-    print(json.dumps(out, ensure_ascii=False))
-`;
-  return JSON.parse(execFileSync(process.env.PYTHON ?? "python3", ["-I", "-B", "-c", script], {
-    cwd: fileURLToPath(new URL("../../local_brain_gateway/", import.meta.url)),
-    env: { PATH: process.env.PATH, TMPDIR: process.env.TMPDIR },
-    input: JSON.stringify(requests), encoding: "utf8", maxBuffer: 16 * 1024 * 1024, timeout: 30000,
-  }));
-}
-
-function wireTools(body) {
-  const tools = body.tools ?? [];
-  const result = new Map(tools.map(tool => {
-    const f = tool.function ?? tool;
-    return [f.name, { parameters: f.parameters ?? f.input_schema, description: f.description }];
-  }));
-  assert.equal(result.size, tools.length, "网关装配后不得有重复项");
-  return result;
-}
 
 function checkWirePair(body, id) {
   if (body.input) {
@@ -610,8 +569,8 @@ test("AW63 子代理即使猜中已激活公开名也没有检索、MCP 或审�
     assert.equal(req.headers["x-safe"], "kept");
     assert.equal(req.headers["x-ide-loadable"], undefined);
     assert.doesNotMatch(req.headers["x-ide-tools"], /search_tools|mcp__/);
-    // 只按名发送会被网关补回 pages；仅允许白名单内两个受限文件声明，不继承主 Agent 的动态窗口。
-    assert.deepEqual(names(req).sort(), ["list_dir", "read_file"]);
+    // 只按名发送会被网关补回 pages、glob 等；只传白名单内的窄声明，不继承主 Agent 的动态窗口。
+    assert.deepEqual(names(req).sort(), ["list_dir", "read_file", "search"]);
     for (const name of names(req)) {
       assert.ok(req.headers["x-ide-tools"].split(",").includes(name));
       assert.deepEqual(schema(req, name), schema(h.requests[1], name));

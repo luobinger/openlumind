@@ -7,6 +7,7 @@ import { skillReadDenial } from "../../core/security/skillReadPolicy";
 import { LIST_DIR_MAX_DEPTH } from "./listDirTool";
 import { BROWSER_READ_ACTIONS, isGitReadCall } from "./toolClassification";
 import { DEFAULT_PAGE_LINES, MAX_READ_OFFSET, WHOLE_FILE_LINES } from "./readFilePage";
+import { SEARCH_DEFAULT_HEAD, SEARCH_MAX_HEAD, SEARCH_OUTPUT_MODES } from "./projectSearch";
 
 type Schema = Record<string, unknown>;
 type Fields = Record<string, Schema>;
@@ -169,8 +170,16 @@ export function staticToolSchema(name: string, actions: readonly string[] | unde
         ["path"],
       );
     case "search":
-      return schema("Search workspace text by literal or regex.", { ...strings("query", "path", "about"),
-        mode: choice(["literal", "regex"]), case_sensitive: { type: "boolean" } }, ["query"]);
+      return schema("Search one workspace file or tree (literal by default). Ranked by observed matches descending, then relative path ascending. " +
+        "content pages individual occurrences in line/column order; files_with_matches and count page files (count = occurrences per file). " +
+        "No output or paging options returns the original grouped hits. Repeat the same search with page.next_offset; each call rescans. " +
+        "Only scanned text is covered: truncated or size_skipped (>2 MiB) means incomplete results, not recoverable by paging.", {
+        ...strings("path", "about"), query: { type: "string", minLength: 1 },
+        mode: choice(["literal", "regex"]), case_sensitive: { type: "boolean" },
+        output_mode: { ...choice(SEARCH_OUTPUT_MODES), description: "Defaults to content." },
+        head_limit: { type: "integer", minimum: 1, maximum: SEARCH_MAX_HEAD, description: `Page size (default ${SEARCH_DEFAULT_HEAD}).` },
+        offset: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER, description: "Zero-based skip in the selected unit." },
+      }, ["query"]);
     case "run_subagent":
       return schema("Request independent read-only reports on the current model. Supply a single prompt or one to four tasks.",
         subagentFields(), [], { anyOf: [{ required: ["prompt"] }, { required: ["tasks"] }] });

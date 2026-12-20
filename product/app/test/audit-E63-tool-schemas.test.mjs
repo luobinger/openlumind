@@ -212,7 +212,7 @@ for (const wire of ["chat", "responses", "anthropic"]) {
       const props = name => tools[name].parameters.properties;
       for (const [name, keys] of Object.entries({
         read_file: ["pages"],
-        search: ["glob", "context", "output_mode", "head_limit", "offset"],
+        search: ["glob", "context"],
         update_plan: ["scope", "plan_mode"], web_fetch: ["prompt"],
         browser: ["op", "args", "steps", "paths", "fields", "rpcArgs", "code",
           ...(mode === "plan" ? ["script", "url", "requestHeaders", "key", "tabOp"] : [])],
@@ -284,6 +284,11 @@ for (const wire of ["chat", "responses", "anthropic"]) {
         }
       }
       assert.deepEqual(props("search").mode.enum, ["literal", "regex"]);
+      assert.deepEqual(props("search").output_mode.enum, ["files_with_matches", "content", "count"]);
+      assert.equal(props("search").head_limit.minimum, 1);
+      assert.equal(props("search").head_limit.maximum, 2000);
+      assert.equal(props("search").offset.minimum, 0);
+      assert.deepEqual(tools.search.parameters.required, ["query"]);
       assert.deepEqual(Object.keys(props("update_plan").steps.items.properties).sort(), ["content", "status"]);
       assert.deepEqual(props("update_plan").steps.items.required, ["content", "status"]);
       for (const key of ["steps", "advance", "done", "start"]) assert.ok(props("update_plan")[key]);
