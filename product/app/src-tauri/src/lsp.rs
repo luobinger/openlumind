@@ -583,7 +583,7 @@ pub struct PythonEnvInfo {
 /// the packages the user installed THERE — requests, debugpy, …), else the resolved system python3.
 /// Detecting only system python was why "import X could not be resolved" persisted across reopens
 /// even though the venv had X.
-fn pick_python(workspace: Option<&str>) -> String {
+fn pick_python_in_path(workspace: Option<&str>, path: &str) -> String {
     if let Some(ws) = workspace.filter(|w| !w.is_empty()) {
         // venv 的布局两个平台不一样：POSIX 是 <venv>/bin/python，Windows 是
         // <venv>\Scripts\python.exe。这里以前只列了 POSIX 那四条，于是 Windows 上
@@ -599,12 +599,12 @@ fn pick_python(workspace: Option<&str>) -> String {
     // 兜底也不能写死 python3：Windows 上 python.org 的安装包只产出 python.exe，
     // 而同名的 python3.exe 是微软商店的「应用执行别名」——跑它会弹出商店页面。
     for name in DEFAULT_PYTHON_NAMES {
-        let resolved = process_util::resolve_command(name, workspace);
+        let resolved = process_util::resolve_command_in_path(name, path);
         if resolved != *name {
             return resolved;
         }
     }
-    process_util::resolve_command(DEFAULT_PYTHON_NAMES[0], workspace)
+    process_util::resolve_command_in_path(DEFAULT_PYTHON_NAMES[0], path)
 }
 
 /// venv 里解释器的相对位置，按平台。
@@ -656,8 +656,9 @@ fn lsp_detect_python_blocking(
     let ws = workspace.as_deref();
     // 不信任就整个不看工作区：既不挑它的 venv 解释器，也不把它算进 PATH。
     let scope = if trusted { ws } else { None };
-    let python = pick_python(scope);
+    // 只计算一次 augmented_path：避免冷启动且登录 shell 尚未缓存或超时失败时重复探测。
     let aug_path = process_util::augmented_path(scope);
+    let python = pick_python_in_path(scope, &aug_path);
     let untrusted_fallback = !trusted && ws.is_some_and(|w| !w.is_empty());
     let output = crate::process_util::command(&python)
         .args(["-c", "import sys,site,json;p=list(site.getsitepackages());p.append(site.getusersitepackages());print(json.dumps({'exec':sys.executable,'paths':p}))"])
@@ -736,8 +737,9 @@ fn py_cache() -> &'static Mutex<Option<PythonModuleCache>> {
 /// `pkgutil.iter_modules()` 是在系统解释器下跑的。
 fn run_python_script(script: &str, extra_args: &[&str], scope: Option<&str>) -> Option<String> {
     // 走和 pick_python 同一套按平台的名字，别在这里再写死一个 python3。
-    let python = pick_python(scope);
+    // 只计算一次 augmented_path：冷启动时避免 resolve_command 与 env("PATH", ...) 各探一次登录 shell。
     let aug_path = process_util::augmented_path(scope);
+    let python = pick_python_in_path(scope, &aug_path);
     let mut cmd = crate::process_util::command(&python);
     cmd.args(["-c", script])
         .env("PATH", &aug_path)
