@@ -1625,3 +1625,205 @@ test("pure unreferenced historical archive partials do not block product phases,
   assert.equal(shipped.ok, false);
   assert.ok(shipped.partials.some((entry) => entry.path === "product/app/dist-next/old.zip" && entry.reason === "unsupported-compression"));
 });
+
+test("short path rules respect extension and percent-encoded boundaries without losing real blocks", () => {
+  const rules = baseRules({
+    patterns: [
+      { id: "p-short", category: "legacy-path", match: "path", values: [".zzp", "product/app/src", "product/app/dist", "product/ide", ".old"] },
+      { id: "t-short", category: "brand", match: "token", values: ["zzp"] },
+    ],
+    legacyDirectories: ["product/app/src", "product/app/dist", "product/ide", "website"],
+    legacyDirectoryFragments: ["product/app/src", "product/app/dist", "product/ide"],
+  });
+  const matcher = createMatcher(rules);
+
+  const nonMatches = [
+    "product/app/src-next/main.tsx",
+    "product/app/src-tauri/src/lib.rs",
+    "product/app/src.bak/main.tsx",
+    "product/app/src%2Dnext/main.tsx",
+    "product/app/dist-next/index.html",
+    "product/app/dist.bak/index.html",
+    "product/ide-next/index.html",
+    "product/ide.config.ts",
+    "docs/.old.bak",
+    "docs/app.zzpx",
+    "award-winning website design",
+    "visit our website today",
+  ];
+  for (const sample of nonMatches) {
+    assert.equal(matcher.hasMatch(sample), false, `false match on ${sample}`);
+    assert.equal(matcher.legacyFragmentMatches(sample).length, 0, `false legacy fragment on ${sample}`);
+  }
+
+  const realMatches = [
+    "product/app/src/main.js",
+    "product/app/src",
+    "product/app/dist/index.html",
+    "product/ide/main.js",
+    "product/app/src%2Findex.ts",
+    "a/.old/b",
+    ".old",
+    "~/.zzp/config.json",
+    "file.zzp",
+    "../website/index.html",
+    "website/app.js",
+    "website",
+  ];
+  for (const sample of realMatches) {
+    assert.equal(matcher.hasMatch(sample) || matcher.legacyFragmentMatches(sample).length > 0, true, `missed real match on ${sample}`);
+  }
+});
+
+test("config-file coverage typing, phase-aware resources and referenced frozen paths", (t) => {
+  const fixture = createFixture(t);
+  createSourceCoverage(fixture.repo);
+  writeRel(fixture.repo, "product/local_brain_gateway/next_resources/NOTICE.md", "MIT\n");
+  writeRel(fixture.repo, "product/local_brain_gateway/legacy_resources/old.txt", "zzbrandalpha\n");
+  writeRel(fixture.repo, "product/server/knowledge/cloud_manifest.json", '{"brand":"zzbrandalpha"}\n');
+  writeRel(fixture.repo, "product/app/scripts/config-input.json", '{"ok":true}\n');
+  writeRel(fixture.repo, "product/app/scripts/empty.json", "");
+
+  const rules = baseRules({
+    legacyDirectories: [
+      "product/app/zzlegacy-src",
+      "product/local_brain_gateway/legacy_resources",
+      "product/server/knowledge",
+      "website",
+    ],
+    requiredCoverage: [],
+  });
+
+  // next_resources is active in all phases; legacy_resources/knowledge stay blocking in repo
+  // and become frozen-legacy in source/bundle only when listed in legacyDirectories.
+  assert.equal(classifyPath("product/local_brain_gateway/next_resources/NOTICE.md", { root: fixture.repo, compiled: compileRules(rules), phase: "source" }).blocking, true);
+  assert.equal(classifyPath("product/local_brain_gateway/next_resources/NOTICE.md", { root: fixture.repo, compiled: compileRules(rules), phase: "repo" }).blocking, true);
+  assert.equal(classifyPath("product/server/knowledge/cloud_manifest.json", { root: fixture.repo, compiled: compileRules(rules), phase: "repo" }).blocking, true);
+  assert.equal(classifyPath("product/server/knowledge/cloud_manifest.json", { root: fixture.repo, compiled: compileRules(rules), phase: "source" }).blocking, false);
+  assert.equal(classifyPath("product/local_brain_gateway/legacy_resources/old.txt", { root: fixture.repo, compiled: compileRules(rules), phase: "source" }).blocking, false);
+
+  // Regular file annotated as config-file passes; mistyped as directory/empty/dir-as-config fails.
+  const okFileRules = { ...rules, requiredCoverage: [{ path: "product/app/scripts/config-input.json", kind: "config-file" }] };
+  assert.equal(verifyNextIndependence({ rules: okFileRules, root: fixture.repo, phase: "source" }).ok, true);
+
+  const wrongTypeRules = { ...rules, requiredCoverage: [{ path: "product/app/scripts/config-input.json", kind: "build-output" }] };
+  const wrongTypeReport = verifyNextIndependence({ rules: wrongTypeRules, root: fixture.repo, phase: "source" });
+  assert.equal(wrongTypeReport.ok, false);
+  assert.ok(wrongTypeReport.missingCoverage.some((e) => e.reason === "wrong-type"));
+
+  const emptyFileRules = { ...rules, requiredCoverage: [{ path: "product/app/scripts/empty.json", kind: "config-file" }] };
+  const emptyFileReport = verifyNextIndependence({ rules: emptyFileRules, root: fixture.repo, phase: "source" });
+  assert.equal(emptyFileReport.ok, false);
+  assert.ok(emptyFileReport.missingCoverage.some((e) => e.reason === "empty-file"));
+
+  const dirAsConfigRules = { ...rules, requiredCoverage: [{ path: "product/app/scripts", kind: "config-file" }] };
+  const dirAsConfigReport = verifyNextIndependence({ rules: dirAsConfigRules, root: fixture.repo, phase: "source" });
+  assert.equal(dirAsConfigReport.ok, false);
+  assert.ok(dirAsConfigReport.missingCoverage.some((e) => e.reason === "wrong-type"));
+
+  // Next source mentioning prose "website" stays clean; importing ../website/app.js blocks and records closure.
+  writeRel(fixture.repo, "product/app/src-next/prose.ts", 'export const label = "award-winning website design";\n');
+  assert.equal(verifyNextIndependence({ rules: okFileRules, root: fixture.repo, phase: "source" }).ok, true);
+
+  writeRel(fixture.repo, "website/app.js", "export const site = true;\n");
+  writeRel(fixture.repo, "product/app/src-next/bad-site.ts", 'import x from "../../../website/app.js";\nexport { x };\n');
+  const siteReport = verifyNextIndependence({ rules: okFileRules, root: fixture.repo, phase: "source" });
+  assert.equal(siteReport.ok, false);
+  assert.ok(siteReport.blockingFindings.some((f) => f.category === "build-input" && f.location.startsWith("product/app/src-next/bad-site.ts")));
+  assert.ok(siteReport.referencedFrozenPaths.includes("<redacted>/app.js"), JSON.stringify(siteReport.referencedFrozenPaths));
+
+  // Intentional injection inside next_resources must block even in phase=source.
+  rmSync(join(fixture.repo, "product/app/src-next/bad-site.ts"));
+  writeRel(fixture.repo, "product/local_brain_gateway/next_resources/injected.txt", "zzbrandalpha\n");
+  const injectedReport = verifyNextIndependence({ rules: okFileRules, root: fixture.repo, phase: "source" });
+  assert.equal(injectedReport.ok, false);
+  assert.ok(injectedReport.blockingFindings.some((f) => f.category === "brand" && f.location.includes("next_resources/injected.txt")));
+});
+
+test("tool dirs, self rules path, --dist-dir and --deps-dir avoid recursive self-scans without hiding required coverage", (t) => {
+  const fixture = createFixture(t);
+  createSourceCoverage(fixture.repo);
+  const rules = baseRules({ requiredCoverage: [] });
+
+  // Place rules + log inside repo under a custom tool dir.
+  const toolDirRel = "product/app/target/custom-audit-tool";
+  const toolRulesAbs = writeRel(fixture.repo, `${toolDirRel}/rules.json`, JSON.stringify(rules, null, 2));
+  writeRel(fixture.repo, `${toolDirRel}/scan.log`, "zzbrandalpha\n");
+  writeRel(fixture.repo, `${toolDirRel}.sha256`, "unused\n");
+
+  // Running with --rules inside repo and --tool-dir skips the tool scratch cleanly and reports skippedToolEntries.
+  const cleanRun = runCli(fixture, [
+    "--phase", "source",
+    "--rules", toolRulesAbs,
+    "--tool-dir", join(fixture.repo, toolDirRel),
+    "--root", fixture.repo,
+    "--json",
+  ]);
+  assert.equal(cleanRun.status, 0, cleanRun.stderr + cleanRun.stdout);
+  const cleanReport = JSON.parse(cleanRun.stdout);
+  assert.ok(cleanReport.summary.skippedToolEntries >= 1);
+  assert.ok(cleanReport.summary.scopeBreakdown.nextInputs >= 1);
+
+  // Passing --tool-dir for a requiredCoverage directory (src-next) MUST NOT hide it.
+  writeRel(fixture.repo, "product/app/src-next/hidden-attempt.ts", 'export const x = "zzbrandalpha";\n');
+  const blockedAttempt = runCli(fixture, [
+    "--phase", "source",
+    "--rules", toolRulesAbs,
+    "--tool-dir", join(fixture.repo, "product/app/src-next"),
+    "--root", fixture.repo,
+    "--json",
+  ]);
+  assert.equal(blockedAttempt.status, 1);
+  assert.ok(JSON.parse(blockedAttempt.stdout).blockingFindings.some((f) => f.location.includes("hidden-attempt.ts")));
+  rmSync(join(fixture.repo, "product/app/src-next/hidden-attempt.ts"));
+
+  // --dist-dir inside skipped next-clean-build/run-X scans ONLY dist-next, never sibling run-Y/dirty.log.
+  const runXDist = join(fixture.repo, "product/app/target/next-clean-build/run-x/workspace/product/app/dist-next");
+  writeRel(fixture.repo, "product/app/target/next-clean-build/run-x/workspace/product/app/dist-next/index.html", "<!doctype html><title>OpenLumind</title>\n");
+  writeRel(fixture.repo, "product/app/target/next-clean-build/run-x/workspace/product/app/dist-next/assets/main-clean.js", "export const ok = true;\n");
+  writeRel(fixture.repo, "product/app/target/next-clean-build/run-y/dirty.log", "zzbrandalpha\n");
+  rmSync(join(fixture.repo, "product/app/dist-next"), { recursive: true, force: true });
+
+  const distOverride = runCli(fixture, [
+    "--phase", "source",
+    "--rules", toolRulesAbs,
+    "--tool-dir", join(fixture.repo, toolDirRel),
+    "--dist-dir", runXDist,
+    "--root", fixture.repo,
+    "--json",
+  ]);
+  assert.equal(distOverride.status, 0, distOverride.stderr + distOverride.stdout);
+  const distOverrideReport = JSON.parse(distOverride.stdout);
+  const distCov = distOverrideReport.coverage.find((entry) => entry.kind === "next-build-output");
+  assert.equal(distCov?.filesScanned, 2, JSON.stringify(distCov));
+
+  // External --deps-dir validates against root/product/app/package.json and catches injected residue.
+  const extDeps = join(fixture.dir, "external-node-modules");
+  writeFileSync(join(fixture.repo, "product/app/package.json"), JSON.stringify({ dependencies: { "neutral-pkg": "1.0.0" } }));
+  mkdirSync(join(extDeps, "neutral-pkg"), { recursive: true });
+  writeFileSync(join(extDeps, "neutral-pkg/index.js"), "export const ok = true;\n");
+  rmSync(join(fixture.repo, "product/app/node_modules"), { recursive: true, force: true });
+  const extDepsClean = runCli(fixture, [
+    "--phase", "source",
+    "--rules", toolRulesAbs,
+    "--tool-dir", join(fixture.repo, toolDirRel),
+    "--dist-dir", runXDist,
+    "--deps-dir", extDeps,
+    "--root", fixture.repo,
+    "--json",
+  ]);
+  assert.equal(extDepsClean.status, 0, extDepsClean.stderr + extDepsClean.stdout);
+
+  writeFileSync(join(extDeps, "neutral-pkg/bad.js"), 'export const bad = "zzbrandalpha";\n');
+  const extDepsDirty = runCli(fixture, [
+    "--phase", "source",
+    "--rules", toolRulesAbs,
+    "--tool-dir", join(fixture.repo, toolDirRel),
+    "--dist-dir", runXDist,
+    "--deps-dir", extDeps,
+    "--root", fixture.repo,
+    "--json",
+  ]);
+  assert.equal(extDepsDirty.status, 1);
+  assert.ok(JSON.parse(extDepsDirty.stdout).blockingFindings.some((f) => f.category === "brand" && f.location.startsWith("@deps/node_modules/")));
+});

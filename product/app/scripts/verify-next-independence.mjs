@@ -152,20 +152,29 @@ const BINARY_EXTENSIONS = new Set([
 const SECRET_BASENAME_RE = /^(?:\.env(?:\..+)?|secrets?(?:\..+)?|credentials?(?:\..+)?|id_rsa(?:\..+)?|id_ed25519(?:\..+)?|\.npmrc|\.netrc)$/i;
 const SECRET_EXTENSIONS = new Set([".key", ".pem", ".p12", ".pfx", ".jks", ".keystore", ".der"]);
 
-const SHIPPED_RESOURCE_PREFIXES = [
-  "product/app/public/",
+const NEXT_SHIPPED_RESOURCE_PREFIXES = [
   "product/app/src-next/public/",
   "product/app/src-tauri/templates/",
   "product/app/src-tauri/extensions/",
   "product/local_brain_gateway/bundled_skills/",
-  "product/local_brain_gateway/legacy_resources/",
-  "product/server/knowledge/",
-  "product/server/prompts/",
+  "product/local_brain_gateway/next_resources/",
   "product/scripts/prompt_v3_oracle/",
   "product/tools/doc_agent/prompts/",
   "product/tools/doc_agent/templates/",
   "product/openlumind_browser/extension/",
   "product/openlumind_browser/extension-next/",
+];
+
+const LEGACY_SHARED_RESOURCE_PREFIXES = [
+  "product/app/public/",
+  "product/local_brain_gateway/legacy_resources/",
+  "product/server/knowledge/",
+  "product/server/prompts/",
+];
+
+const SHIPPED_RESOURCE_PREFIXES = [
+  ...NEXT_SHIPPED_RESOURCE_PREFIXES,
+  ...LEGACY_SHARED_RESOURCE_PREFIXES,
 ];
 
 const PATH_CONFIG_KEYS = new Set([
@@ -419,7 +428,13 @@ function compilePattern(pattern, index) {
   } else if (pattern.match === "email") {
     regex = new RegExp(`(?<![a-z0-9._%+-])(?:${alternation})(?![a-z0-9-])`, "giu");
   } else {
-    regex = new RegExp(`(?<![a-z0-9_-])(?:${alternation})(?![a-z0-9_-])`, "giu");
+    // Keep path patterns on full path-segment boundaries (matching
+    // compileLegacyFragmentRegex / PATH_SEGMENT_CONTINUATION_RE) so short
+    // paths and dot-prefixed paths never false-match extension suffixes
+    // (e.g. `.bak`, `.config.ts`) or percent-encoded hyphenated siblings
+    // (`%2Dnext`). Percent-encoded separators are still caught via decoded
+    // variants in buildMatchVariants.
+    regex = new RegExp(`(?<![a-z0-9_.%-])(?:${alternation})(?![a-z0-9_.%-])`, "giu");
   }
   return { id: pattern.id, category: pattern.category, match: pattern.match, tokens: [], maxTokenLength: 0, regex };
 }
@@ -775,13 +790,22 @@ const PATH_SEGMENT_CONTINUATION_RE = /[a-z0-9_.%-]/;
 
 function findDirectoryTextIndex(textLower, sequenceLower, fromIndex = 0) {
   if (!textLower || !sequenceLower) return -1;
+  // Single-segment directory names (e.g. "website") are common English words;
+  // in free text they only count when used in explicit path syntax (adjacent to
+  // a slash/backslash, or matching the whole trimmed string), never as prose.
+  const isSingleSegment = !sequenceLower.includes("/");
   let index = textLower.indexOf(sequenceLower, fromIndex);
   while (index >= 0) {
     const before = index === 0 ? "" : textLower[index - 1];
     const after = textLower[index + sequenceLower.length] ?? "";
     const beforeOk = before === "" || !PATH_SEGMENT_CONTINUATION_RE.test(before);
     const afterOk = after === "" || !PATH_SEGMENT_CONTINUATION_RE.test(after);
-    if (beforeOk && afterOk) return index;
+    if (beforeOk && afterOk) {
+      if (!isSingleSegment) return index;
+      const isPathAdjacent = before === "/" || before === "\\" || after === "/" || after === "\\";
+      const isWholeTrimmed = textLower.trim() === sequenceLower;
+      if (isPathAdjacent || isWholeTrimmed) return index;
+    }
     index = textLower.indexOf(sequenceLower, index + 1);
   }
   return -1;
@@ -1174,6 +1198,10 @@ const BUILD_ARTIFACT_PREFIXES = [
   "product/scripts/prompt_v3_oracle/target/",
 ];
 
+function isNextShippedResource(rel) {
+  return NEXT_SHIPPED_RESOURCE_PREFIXES.some((prefix) => rel === prefix.slice(0, -1) || rel.startsWith(prefix));
+}
+
 function isShippedResource(rel) {
   return SHIPPED_RESOURCE_PREFIXES.some((prefix) => rel === prefix.slice(0, -1) || rel.startsWith(prefix));
 }
@@ -1364,11 +1392,24 @@ export function classifyPath(relPath, rulesOrContext = {}) {
   if (isBuildArtifact(rel)) {
     return { classification: "build-artifact", area: "build-output", blocking: true };
   }
-  if (isShippedResource(rel)) {
-    return { classification: "active", area: "builtin-resources", blocking: true };
-  }
-  if (isUnderLegacyDirectory(rel, context.compiled)) {
-    return { classification: "frozen-legacy", area, blocking: false };
+  const phase = context?.phase ?? "repo";
+  if (phase === "source" || phase === "bundle") {
+    if (isNextShippedResource(rel)) {
+      return { classification: "active", area: "builtin-resources", blocking: true };
+    }
+    if (isUnderLegacyDirectory(rel, context.compiled)) {
+      return { classification: "frozen-legacy", area, blocking: false };
+    }
+    if (isShippedResource(rel)) {
+      return { classification: "active", area: "builtin-resources", blocking: true };
+    }
+  } else {
+    if (isShippedResource(rel)) {
+      return { classification: "active", area: "builtin-resources", blocking: true };
+    }
+    if (isUnderLegacyDirectory(rel, context.compiled)) {
+      return { classification: "frozen-legacy", area, blocking: false };
+    }
   }
   if (isTestTooling(rel)) {
     return { classification: "test-tooling", area, blocking: false };
@@ -2396,10 +2437,13 @@ function scanBuildInputs(strippedText, rel, classification, context, coveredFrag
       baseDirs: candidate.baseDirs,
       kind: candidate.kind,
     });
-    if (classification.blocking && classification.area !== "docs-history" && context.referencedHistoryPaths) {
+    if (classification.blocking && classification.area !== "docs-history") {
       for (const resolvedPath of resolved.resolvedPaths) {
-        if (isHistoryDoc(resolvedPath)) {
+        if (context.referencedHistoryPaths && isHistoryDoc(resolvedPath)) {
           context.referencedHistoryPaths.add(resolvedPath);
+        }
+        if (context.referencedFrozenPaths && isUnderLegacyDirectory(resolvedPath, context.compiled)) {
+          context.referencedFrozenPaths.add(resolvedPath);
         }
       }
     }
@@ -3199,21 +3243,37 @@ function scanSingleFileBuffer(buffer, rel, classification, ctx) {
 
 function recordCoverageFileHit(ctx, rel, extraKey = null) {
   if (!ctx.coverageHits) return;
-  if (extraKey) {
-    ctx.coverageHits.set(extraKey, (ctx.coverageHits.get(extraKey) ?? 0) + 1);
-  }
-  if (!rel) return;
-  for (const key of ctx.coverageRepoKeys ?? []) {
-    if (rel === key || rel.startsWith(`${key}/`)) {
-      ctx.coverageHits.set(key, (ctx.coverageHits.get(key) ?? 0) + 1);
+  const hitSet = new Set();
+  if (extraKey) hitSet.add(extraKey);
+  if (rel) {
+    for (const key of ctx.coverageRepoKeys ?? []) {
+      if (rel === key || rel.startsWith(`${key}/`)) hitSet.add(key);
     }
+  }
+  for (const key of hitSet) {
+    ctx.coverageHits.set(key, (ctx.coverageHits.get(key) ?? 0) + 1);
+  }
+}
+
+function recordScopeCount(ctx, classification) {
+  if (!ctx.scopeCounts) return;
+  const cls = classification?.classification ?? "active";
+  if (cls === "production-dependency" || cls === "dev-dependency") {
+    ctx.scopeCounts.actualDependencies += 1;
+  } else if (cls === "build-artifact") {
+    ctx.scopeCounts.packagedArtifacts += 1;
+  } else if (cls === "frozen-legacy" || cls === "history-docs" || cls === "test-tooling" || cls === "third-party-attribution") {
+    ctx.scopeCounts.historicalOrLegacy += 1;
+  } else {
+    ctx.scopeCounts.nextInputs += 1;
   }
 }
 
 function scanFile(abs, rel, size, ctx, options = {}) {
   const classification = options.classification
-    ?? classifyPath(rel, { compiled: ctx.compiled, dependencyCache: ctx.dependencyCache });
+    ?? classifyPath(rel, { compiled: ctx.compiled, dependencyCache: ctx.dependencyCache, phase: ctx.phase });
   ctx.counters.filesScanned += 1;
+  recordScopeCount(ctx, classification);
   recordCoverageFileHit(ctx, rel, options.coverageKey ?? null);
   scanPathName(rel, classification, ctx);
   if (isSecretFile(rel)) {
@@ -3277,7 +3337,7 @@ function isSidecarBinaryLink(rel, targetTriple) {
 function scanSymlink(abs, rel, ctx, options = {}) {
   ctx.counters.symlinksScanned += 1;
   const classification = options.classification
-    ?? classifyPath(rel, { compiled: ctx.compiled, dependencyCache: ctx.dependencyCache });
+    ?? classifyPath(rel, { compiled: ctx.compiled, dependencyCache: ctx.dependencyCache, phase: ctx.phase });
   scanPathName(rel, classification, ctx);
   let rawTarget = "";
   try {
@@ -3294,12 +3354,14 @@ function scanSymlink(abs, rel, ctx, options = {}) {
   const lexicalTarget = resolve(dirname(abs), rawTarget);
   if (!targetHasFinding && checkTargetPath(lexicalTarget, ctx)) targetHasFinding = true;
   const recordHistoryTarget = (targetAbs) => {
-    if (!classification.blocking || !ctx.referencedHistoryPaths) return;
+    if (!classification.blocking) return;
     const rootPosix = toPosix(ctx.root);
     const targetPosix = toPosix(targetAbs);
     if (targetPosix === rootPosix || targetPosix.startsWith(`${rootPosix}/`)) {
       const inner = normalizeRelPath(targetPosix.slice(rootPosix.length + 1));
-      if (inner && isHistoryDoc(inner)) ctx.referencedHistoryPaths.add(inner);
+      if (!inner) return;
+      if (ctx.referencedHistoryPaths && isHistoryDoc(inner)) ctx.referencedHistoryPaths.add(inner);
+      if (ctx.referencedFrozenPaths && isUnderLegacyDirectory(inner, ctx.compiled)) ctx.referencedFrozenPaths.add(inner);
     }
   };
   recordHistoryTarget(lexicalTarget);
@@ -3350,12 +3412,22 @@ function scanSymlink(abs, rel, ctx, options = {}) {
   }
 }
 
-function shouldSkipRel(rel, protectedPrefixes = []) {
-  const skipped = SKIP_REL_PREFIXES.some((prefix) => rel === prefix || rel.startsWith(`${prefix}/`));
+function isUnderSkipPrefix(rel, skipPrefixes) {
+  return skipPrefixes.some((prefix) => rel === prefix || rel.startsWith(`${prefix}/`));
+}
+
+function shouldSkipRel(rel, protectedPrefixes = [], skipPrefixes = SKIP_REL_PREFIXES, directScanPrefixes = []) {
+  const skipped = isUnderSkipPrefix(rel, skipPrefixes);
   if (!skipped) return false;
+  // Direct coverage scans (e.g. --dist-dir inside a clean-build run dir) are
+  // scanned separately so sibling scratch/log/run dirs stay skipped.
+  if (directScanPrefixes.some((prefix) => rel === prefix || rel.startsWith(`${prefix}/`))) {
+    return true;
+  }
   // Never let a test/scratch skip prefix hide a required coverage entry or
   // explicitly targeted build output (e.g. a dynamic CARGO_TARGET_DIR).
   for (const prefix of protectedPrefixes) {
+    if (directScanPrefixes.includes(prefix)) continue;
     if (rel === prefix || rel.startsWith(`${prefix}/`) || prefix.startsWith(`${rel}/`)) return false;
   }
   return true;
@@ -3382,7 +3454,10 @@ function walkDirectory(dirAbs, relDir, ctx, options = {}) {
   const insideNodeModules = /(?:^|\/)node_modules(?:\/|$)/.test(relDir);
   for (const name of names) {
     const rel = relDir ? `${relDir}/${name}` : name;
-    if (!options.disableSkip && shouldSkipRel(rel, ctx.protectedPrefixes)) continue;
+    if (!options.disableSkip && shouldSkipRel(rel, ctx.protectedPrefixes, ctx.skipPrefixes, ctx.directScanPrefixes)) {
+      ctx.counters.skippedToolEntries += 1;
+      continue;
+    }
     if (shouldSkipDirName(name, insideNodeModules)) continue;
     const abs = join(dirAbs, name);
     let stat;
@@ -3626,7 +3701,10 @@ function inspectCoverageEntry(entry, ctx) {
   }
 
   if (kind === "production-dependencies") {
-    const pkgPath = join(dirname(absPath), "package.json");
+    let pkgPath = join(dirname(absPath), "package.json");
+    if (entry.external && !existsSync(pkgPath)) {
+      pkgPath = join(ctx.root, "product/app/package.json");
+    }
     const pkg = readJsonSafe(pkgPath);
     if (pkg && pkg.dependencies && typeof pkg.dependencies === "object") {
       for (const depName of Object.keys(pkg.dependencies)) {
@@ -3779,10 +3857,24 @@ function buildEffectiveCoverage(resolvedRoot, compiled, options = {}) {
 
   if (phase === "source" || phase === "bundle") {
     for (const base of SOURCE_REQUIRED_COVERAGE) {
-      addEntry({
-        ...base,
-        enforceFreshness: base.kind === "next-build-output",
-      });
+      if (base.kind === "next-build-output" && options.distDir) {
+        addEntry({
+          absPath: resolve(String(options.distDir)),
+          kind: base.kind,
+          enforceFreshness: true,
+        });
+      } else if (base.kind === "production-dependencies" && options.depsDir) {
+        addEntry({
+          absPath: resolve(String(options.depsDir)),
+          kind: base.kind,
+          enforceFreshness: false,
+        });
+      } else {
+        addEntry({
+          ...base,
+          enforceFreshness: base.kind === "next-build-output",
+        });
+      }
     }
   }
   if (phase === "bundle") {
@@ -3817,8 +3909,8 @@ function buildEffectiveCoverage(resolvedRoot, compiled, options = {}) {
   return entries;
 }
 
-function isProtectedFromRepoWalkSkip(rel, protectedPrefixes) {
-  return SKIP_REL_PREFIXES.some((prefix) => rel === prefix || rel.startsWith(`${prefix}/`))
+function isProtectedFromRepoWalkSkip(rel, protectedPrefixes, skipPrefixes = SKIP_REL_PREFIXES) {
+  return isUnderSkipPrefix(rel, skipPrefixes)
     && protectedPrefixes.some((prefix) => rel === prefix || rel.startsWith(`${prefix}/`) || prefix.startsWith(`${rel}/`));
 }
 
@@ -3923,6 +4015,7 @@ function buildReport(ctx, coverageResults, missingCoverage) {
       cyclicSymlinks: ctx.counters.cyclicSymlinks,
       skippedSecrets: ctx.counters.skippedSecrets,
       skippedSpecialFiles: ctx.counters.skippedSpecialFiles,
+      skippedToolEntries: ctx.counters.skippedToolEntries ?? 0,
       unreadableFiles: ctx.counters.unreadableFiles,
       findingsTotal: findings.length,
       findingsOccurrences: totalOccurrences,
@@ -3933,6 +4026,13 @@ function buildReport(ctx, coverageResults, missingCoverage) {
       missingCoverage: missingCoverage.length,
       partialCoverage: effectivePartialCount,
       nonBlockingPartials: nonBlockingPartialCount,
+      scopeBreakdown: {
+        nextInputs: ctx.scopeCounts?.nextInputs ?? 0,
+        actualDependencies: ctx.scopeCounts?.actualDependencies ?? 0,
+        packagedArtifacts: ctx.scopeCounts?.packagedArtifacts ?? 0,
+        historicalOrLegacy: ctx.scopeCounts?.historicalOrLegacy ?? 0,
+        skippedToolEntries: ctx.counters.skippedToolEntries ?? 0,
+      },
     },
     categories: sortedObject(byCategory),
     classifications: sortedObject(byClassification),
@@ -3954,6 +4054,10 @@ function buildReport(ctx, coverageResults, missingCoverage) {
     })),
     partials: effectivePartials,
     nonBlockingPartials,
+    referencedFrozenPaths: [...(ctx.referencedFrozenPaths ?? [])]
+      .map((entry) => ctx.matcher.redactPath(entry))
+      .sort(compareText)
+      .slice(0, 500),
     blockingFindings,
   };
 }
@@ -3966,6 +4070,10 @@ export function verifyNextIndependence(options = {}, maybeOptions = {}) {
   let targetDir = null;
   let buildMode = "release";
   let extensionDir = null;
+  let distDir = null;
+  let depsDir = null;
+  let toolDirs = [];
+  let rulesPath = null;
   let targetTriple = DEFAULT_TARGET_TRIPLE;
   let minMtimeMs = null;
   let rulesMeta = null;
@@ -3979,6 +4087,10 @@ export function verifyNextIndependence(options = {}, maybeOptions = {}) {
     if (options.targetDir !== undefined) targetDir = options.targetDir;
     if (options.buildMode !== undefined) buildMode = options.buildMode;
     if (options.extensionDir !== undefined) extensionDir = options.extensionDir;
+    if (options.distDir !== undefined) distDir = options.distDir;
+    if (options.depsDir !== undefined) depsDir = options.depsDir;
+    if (Array.isArray(options.toolDirs)) toolDirs = options.toolDirs;
+    if (options.rulesPath !== undefined) rulesPath = options.rulesPath;
     if (options.targetTriple !== undefined) targetTriple = options.targetTriple;
     if (options.minMtimeMs !== undefined) minMtimeMs = options.minMtimeMs;
     if (options.rulesMeta !== undefined) rulesMeta = options.rulesMeta;
@@ -3993,6 +4105,10 @@ export function verifyNextIndependence(options = {}, maybeOptions = {}) {
       if (maybeOptions.targetDir !== undefined) targetDir = maybeOptions.targetDir;
       if (maybeOptions.buildMode !== undefined) buildMode = maybeOptions.buildMode;
       if (maybeOptions.extensionDir !== undefined) extensionDir = maybeOptions.extensionDir;
+      if (maybeOptions.distDir !== undefined) distDir = maybeOptions.distDir;
+      if (maybeOptions.depsDir !== undefined) depsDir = maybeOptions.depsDir;
+      if (Array.isArray(maybeOptions.toolDirs)) toolDirs = maybeOptions.toolDirs;
+      if (maybeOptions.rulesPath !== undefined) rulesPath = maybeOptions.rulesPath;
       if (maybeOptions.targetTriple !== undefined) targetTriple = maybeOptions.targetTriple;
       if (maybeOptions.minMtimeMs !== undefined) minMtimeMs = maybeOptions.minMtimeMs;
       if (maybeOptions.rulesMeta !== undefined) rulesMeta = maybeOptions.rulesMeta;
@@ -4030,8 +4146,38 @@ export function verifyNextIndependence(options = {}, maybeOptions = {}) {
     targetDir,
     buildMode,
     extensionDir,
+    distDir,
+    depsDir,
   });
+  const skipPrefixes = [...SKIP_REL_PREFIXES];
+  const addSkipCandidate = (rawPath) => {
+    if (!rawPath || typeof rawPath !== "string") return;
+    const abs = isAbsolute(rawPath) ? resolve(rawPath) : resolve(resolvedRoot, rawPath);
+    const rel = relative(resolvedRoot, abs);
+    if (!rel || rel.startsWith("..") || isAbsolute(rel)) return;
+    const normalized = normalizeRelPath(rel);
+    if (normalized && !skipPrefixes.includes(normalized)) skipPrefixes.push(normalized);
+  };
+  for (const dir of toolDirs) addSkipCandidate(dir);
+  if (rulesPath) {
+    addSkipCandidate(rulesPath);
+    addSkipCandidate(`${rulesPath}.sha256`);
+  }
   const protectedPrefixes = effectiveCoverage.filter((entry) => entry.repoRel).map((entry) => entry.repoRel);
+  // Coverage entries explicitly supplied via --dist-dir/--deps-dir/--bundle/--extension-dir
+  // that live under a skipped tool dir are scanned directly so sibling temp/log/run
+  // directories stay excluded.
+  const directScanEntries = effectiveCoverage.filter((entry) => {
+    if (entry.external) return true;
+    if (!entry.repoRel || !isUnderSkipPrefix(entry.repoRel, skipPrefixes)) return false;
+    return entry.kind === "next-build-output"
+      || entry.kind === "production-dependencies"
+      || entry.kind === "browser-extension-output"
+      || entry.kind === "next-bundle-output";
+  });
+  const directScanPrefixes = directScanEntries
+    .filter((entry) => !entry.external && entry.repoRel)
+    .map((entry) => entry.repoRel);
   const extensionEntry = effectiveCoverage.find((entry) => entry.kind === "browser-extension-output");
   const dependencyCache = new Map();
   dependencyCache.root = resolvedRoot;
@@ -4042,6 +4188,8 @@ export function verifyNextIndependence(options = {}, maybeOptions = {}) {
     minMtimeMs,
     extensionDirAbs: extensionEntry ? extensionEntry.absPath : null,
     protectedPrefixes,
+    skipPrefixes,
+    directScanPrefixes,
     coverageRepoKeys: [...new Set(effectiveCoverage.filter((entry) => entry.repoRel).map((entry) => entry.repoRel))],
     coverageHits: new Map(),
     compiled,
@@ -4050,7 +4198,14 @@ export function verifyNextIndependence(options = {}, maybeOptions = {}) {
     dependencyCache,
     aliasBaseCache: new Map(),
     referencedHistoryPaths: new Set(),
+    referencedFrozenPaths: new Set(),
     partialRecords: [],
+    scopeCounts: {
+      nextInputs: 0,
+      actualDependencies: 0,
+      packagedArtifacts: 0,
+      historicalOrLegacy: 0,
+    },
     counters: {
       filesScanned: 0,
       bytesScanned: 0,
@@ -4061,6 +4216,7 @@ export function verifyNextIndependence(options = {}, maybeOptions = {}) {
       cyclicSymlinks: 0,
       skippedSecrets: 0,
       skippedSpecialFiles: 0,
+      skippedToolEntries: 0,
       unreadableFiles: 0,
       archivePartials: 0,
       partials: 0,
@@ -4071,26 +4227,53 @@ export function verifyNextIndependence(options = {}, maybeOptions = {}) {
 
   walkDirectory(resolvedRoot, "", ctx);
 
-  // Explicitly scan external required directories (e.g. a dynamic CARGO_TARGET_DIR
-  // or staged extension outside --root) so they are never omitted from the audit.
-  for (const entry of effectiveCoverage) {
-    if (!entry.external) continue;
+  // Explicitly scan external required directories and direct coverage overrides
+  // (e.g. a dynamic CARGO_TARGET_DIR, --deps-dir, --dist-dir inside clean-build
+  // scratch, or staged extension) so they are never omitted or drag in siblings.
+  for (const entry of directScanEntries) {
     let st;
     try { st = lstatSync(entry.absPath); } catch { continue; }
     if (st.isSymbolicLink()) continue;
-    const prefix = entry.kind === "next-bundle-output" ? "@bundle" : `@ext/${basename(entry.absPath)}`;
-    const classification = { classification: "build-artifact", area: "build-output", blocking: true };
-    if (st.isDirectory()) {
-      walkDirectory(entry.absPath, prefix, ctx, {
-        disableSkip: true,
-        classification,
-        coverageKey: entry.absPath,
-      });
-    } else if (st.isFile()) {
-      scanFile(entry.absPath, prefix, st.size, ctx, {
-        classification,
-        coverageKey: entry.absPath,
-      });
+    const isDeps = entry.kind === "production-dependencies";
+    const prefix = entry.external
+      ? (entry.kind === "next-bundle-output"
+        ? "@bundle"
+        : isDeps
+          ? "@deps/node_modules"
+          : entry.kind === "next-build-output"
+            ? "@dist"
+            : `@ext/${basename(entry.absPath)}`)
+      : entry.repoRel;
+    const depCacheForEntry = isDeps && entry.external
+      ? (() => {
+        const cache = new Map();
+        cache.root = existsSync(join(dirname(entry.absPath), "package.json"))
+          ? dirname(entry.absPath)
+          : join(resolvedRoot, "product/app");
+        return cache;
+      })()
+      : null;
+    const prevDepCache = ctx.dependencyCache;
+    if (depCacheForEntry) ctx.dependencyCache = depCacheForEntry;
+    const classification = isDeps
+      ? null
+      : { classification: "build-artifact", area: "build-output", blocking: true };
+    const hitKey = entry.external ? entry.absPath : entry.repoRel;
+    try {
+      if (st.isDirectory()) {
+        walkDirectory(entry.absPath, prefix, ctx, {
+          disableSkip: true,
+          classification,
+          coverageKey: hitKey,
+        });
+      } else if (st.isFile()) {
+        scanFile(entry.absPath, prefix, st.size, ctx, {
+          classification,
+          coverageKey: hitKey,
+        });
+      }
+    } finally {
+      ctx.dependencyCache = prevDepCache;
     }
   }
 
@@ -4108,7 +4291,7 @@ export function verifyNextIndependence(options = {}, maybeOptions = {}) {
         ...finalCheck,
         ok: false,
         reason: "not-scanned",
-        detail: isProtectedFromRepoWalkSkip(entry.repoRel ?? "", protectedPrefixes)
+        detail: isProtectedFromRepoWalkSkip(entry.repoRel ?? "", protectedPrefixes, skipPrefixes)
           ? "skipped by walk rule"
           : "zero files scanned under required coverage target",
       };
@@ -4205,6 +4388,10 @@ Options:
                            - repo: requires explicit non-empty requiredCoverage
                              in the rules file.
   --root <dir>             Repository root to scan (defaults to this worktree root).
+  --dist-dir <dir>         Explicit path to clean-built dist-next for phase=source|bundle.
+  --deps-dir <dir>         Explicit path to offline node_modules for phase=source|bundle.
+  --tool-dir <dir>         Tool-generated temp/log/cache dir to skip (repeatable;
+                           never overrides requiredCoverage).
   --target-dir <dir>       Dynamic Cargo/Tauri target dir for phase=bundle.
   --build-mode <mode>      release | debug (default: release).
   --bundle <path>          Explicit path to OpenLumind Next.app for phase=bundle.
@@ -4226,6 +4413,9 @@ function parseCliArgs(argv, env = process.env) {
     requireIntegrity: false,
     phase: "repo",
     root: DEFAULT_REPO_ROOT,
+    distDir: null,
+    depsDir: null,
+    toolDirs: [],
     targetDir: null,
     buildMode: "release",
     bundle: null,
@@ -4240,6 +4430,8 @@ function parseCliArgs(argv, env = process.env) {
     ["--rules-sha256", "rulesSha256"],
     ["--phase", "phase"],
     ["--root", "root"],
+    ["--dist-dir", "distDir"],
+    ["--deps-dir", "depsDir"],
     ["--target-dir", "targetDir"],
     ["--build-mode", "buildMode"],
     ["--bundle", "bundle"],
@@ -4259,6 +4451,21 @@ function parseCliArgs(argv, env = process.env) {
     }
     if (arg === "--require-integrity") {
       options.requireIntegrity = true;
+      continue;
+    }
+    if (arg === "--tool-dir") {
+      const value = argv[index + 1];
+      if (value === undefined || value === "" || value.startsWith("--")) {
+        throw new UsageError("--tool-dir requires a value");
+      }
+      index += 1;
+      options.toolDirs.push(value);
+      continue;
+    }
+    if (arg.startsWith("--tool-dir=")) {
+      const value = arg.slice("--tool-dir=".length);
+      if (!value) throw new UsageError("--tool-dir requires a value");
+      options.toolDirs.push(value);
       continue;
     }
     if (valueFlags.has(arg)) {
@@ -4337,8 +4544,12 @@ function runCli(argv) {
     report = verifyNextIndependence({
       rules: loaded.rules,
       rulesMeta: loaded.meta,
+      rulesPath: resolveRulesPath(options.rulesPath),
       root: options.root,
       phase: options.phase,
+      distDir: options.distDir,
+      depsDir: options.depsDir,
+      toolDirs: options.toolDirs,
       targetDir: options.targetDir,
       buildMode: options.buildMode,
       bundle: options.bundle,
