@@ -1514,8 +1514,9 @@ test("path resolution scopes dependency, lockfile, template, sample and artifact
     "ls dist/assets/main.js",
   ].join("\n") + "\n");
 
-  const report = verifyNextIndependence({ rules, root: fixture.repo, phase: "source" });
-  const locations = report.blockingFindings.map((f) => f.location);
+  // Verify full repo path-resolution scoping rules (including standalone scripts and unreferenced deps).
+  const repoReport = verifyNextIndependence({ rules, root: fixture.repo, phase: "repo" });
+  const locations = repoReport.blockingFindings.map((f) => f.location);
 
   // False positives that MUST be absent:
   assert.equal(locations.some((loc) => loc.startsWith("product/app/node_modules/neutral-pkg/")), false, JSON.stringify(locations.filter((l) => l.includes("neutral-pkg"))));
@@ -1537,27 +1538,39 @@ test("path resolution scopes dependency, lockfile, template, sample and artifact
   const escLockLine = lockLines.findIndex((l) => l.includes("../../src/escape-cli.js")) + 1;
   const linkLockLine = lockLines.findIndex((l) => l.includes('"resolved": "src"')) + 1;
   const fileLockLine = lockLines.findIndex((l) => l.includes("file:./dist/pkg.tgz")) + 1;
-  assert.equal(blockingAt(report, "product/app/package-lock.json", neutralLockLine).length, 0, "dependency bin inside package-lock must not block");
+  assert.equal(blockingAt(repoReport, "product/app/package-lock.json", neutralLockLine).length, 0, "dependency bin inside package-lock must not block");
 
-  // Real violations that MUST stay blocked:
-  assert.ok(blockingAt(report, "product/app/dist-next/assets/ts.worker-sample.js", 5).some((f) => f.category === "build-input"));
-  assert.ok(blockingAt(report, "product/app/dist-next/assets/mixed.js", 2).length >= 1);
-  assert.ok(blockingAt(report, "product/app/package-lock.json", rootLockLine).some((f) => f.category === "build-input"));
-  assert.ok(blockingAt(report, "product/app/package-lock.json", escLockLine).some((f) => f.category === "build-input"));
-  assert.ok(blockingAt(report, "product/app/package-lock.json", linkLockLine).some((f) => f.category === "build-input"));
-  assert.ok(blockingAt(report, "product/app/package-lock.json", fileLockLine).some((f) => f.category === "build-input"));
-  assert.ok(blockingAt(report, "product/app/node_modules/zz-esc/lib/escape.js", 2).some((f) => f.category === "build-input"));
-  assert.ok(blockingAt(report, "product/app/node_modules/zz-esc/lib/escape.js", 3).some((f) => f.category === "brand"));
-  assert.ok(report.blockingFindings.some((f) => f.category === "symlink" && f.location === "product/app/node_modules/zz-esc/link-legacy"));
-  assert.ok(blockingAt(report, "product/app/src-next/sub/local.ts", 4).some((f) => f.category === "build-input"));
-  assert.ok(blockingAt(report, "product/app/src-next/sub/local.ts", 5).some((f) => f.category === "build-input"));
-  assert.ok(blockingAt(report, "product/app/src-next/sub/local.ts", 6).some((f) => f.category === "build-input"));
-  assert.ok(blockingAt(report, "product/app/src-next/sub/local.ts", 7).some((f) => f.category === "build-input"));
-  assert.ok(blockingAt(report, "product/app/src-next/sub/local.ts", 8).length >= 1);
-  assert.ok(blockingAt(report, "product/app/src-tauri/src/bad_path.rs", 1).some((f) => f.category === "build-input"));
-  assert.ok(blockingAt(report, "product/app/vite.next.config.ts", 1).some((f) => f.category === "build-input"));
-  assert.ok(blockingAt(report, "product/scripts/copy-legacy.sh", 2).some((f) => f.category === "build-input"));
-  assert.ok(blockingAt(report, "product/app/scripts/deploy-legacy.sh", 2).some((f) => f.category === "build-input"));
+  // Real violations that MUST stay blocked in repo mode:
+  assert.ok(blockingAt(repoReport, "product/app/dist-next/assets/ts.worker-sample.js", 5).some((f) => f.category === "build-input"));
+  assert.ok(blockingAt(repoReport, "product/app/dist-next/assets/mixed.js", 2).length >= 1);
+  assert.ok(blockingAt(repoReport, "product/app/package-lock.json", rootLockLine).some((f) => f.category === "build-input"));
+  assert.ok(blockingAt(repoReport, "product/app/package-lock.json", escLockLine).some((f) => f.category === "build-input"));
+  assert.ok(blockingAt(repoReport, "product/app/package-lock.json", linkLockLine).some((f) => f.category === "build-input"));
+  assert.ok(blockingAt(repoReport, "product/app/package-lock.json", fileLockLine).some((f) => f.category === "build-input"));
+  assert.ok(blockingAt(repoReport, "product/app/node_modules/zz-esc/lib/escape.js", 2).some((f) => f.category === "build-input"));
+  assert.ok(blockingAt(repoReport, "product/app/node_modules/zz-esc/lib/escape.js", 3).some((f) => f.category === "brand"));
+  assert.ok(repoReport.blockingFindings.some((f) => f.category === "symlink" && f.location === "product/app/node_modules/zz-esc/link-legacy"));
+  assert.ok(blockingAt(repoReport, "product/app/src-next/sub/local.ts", 4).some((f) => f.category === "build-input"));
+  assert.ok(blockingAt(repoReport, "product/app/src-next/sub/local.ts", 5).some((f) => f.category === "build-input"));
+  assert.ok(blockingAt(repoReport, "product/app/src-next/sub/local.ts", 6).some((f) => f.category === "build-input"));
+  assert.ok(blockingAt(repoReport, "product/app/src-next/sub/local.ts", 7).some((f) => f.category === "build-input"));
+  assert.ok(blockingAt(repoReport, "product/app/src-next/sub/local.ts", 8).length >= 1);
+  assert.ok(blockingAt(repoReport, "product/app/src-tauri/src/bad_path.rs", 1).some((f) => f.category === "build-input"));
+  assert.ok(blockingAt(repoReport, "product/app/vite.next.config.ts", 1).some((f) => f.category === "build-input"));
+  assert.ok(blockingAt(repoReport, "product/scripts/copy-legacy.sh", 2).some((f) => f.category === "build-input"));
+  assert.ok(blockingAt(repoReport, "product/app/scripts/deploy-legacy.sh", 2).some((f) => f.category === "build-input"));
+
+  // In source (reachable-inputs) mode, symlink escape inside node_modules and active src-next/vite/lockfile violations still block.
+  const sourceReport = verifyNextIndependence({ rules, root: fixture.repo, phase: "source" });
+  assert.equal(sourceReport.scopeMode, "reachable-inputs");
+  assert.ok(sourceReport.blockingFindings.some((f) => f.category === "symlink" && f.location === "product/app/node_modules/zz-esc/link-legacy"));
+  assert.ok(blockingAt(sourceReport, "product/app/src-next/sub/local.ts", 4).some((f) => f.category === "build-input"));
+  assert.ok(blockingAt(sourceReport, "product/app/vite.next.config.ts", 1).some((f) => f.category === "build-input"));
+  // Importing zz-esc/lib/escape.js from src-next pulls it into the source closure and blocks its brand & escape import.
+  writeRel(fixture.repo, "product/app/src-next/sub/dep-pull.ts", 'import "zz-esc/lib/escape.js";\n');
+  const pulledSource = verifyNextIndependence({ rules, root: fixture.repo, phase: "source" });
+  assert.ok(blockingAt(pulledSource, "product/app/node_modules/zz-esc/lib/escape.js", 2).some((f) => f.category === "build-input"));
+  assert.ok(blockingAt(pulledSource, "product/app/node_modules/zz-esc/lib/escape.js", 3).some((f) => f.category === "brand"));
 });
 
 test("pure unreferenced historical archive partials do not block product phases, while repo diagnostics and referenced or shipped archives still block", (t) => {
@@ -1580,21 +1593,20 @@ test("pure unreferenced historical archive partials do not block product phases,
   assert.ok(repoReport.summary.partialCoverage >= 1);
   assert.ok(repoReport.partials.some((entry) => entry.reason === "unsupported-compression"));
 
-  // Product phase (source) must pass when the historical archive is unreferenced and non-shipped,
-  // while keeping the diagnostic visible under nonBlockingPartials.
+  // Product phase (source) must pass when the historical archive is unreferenced and non-shipped;
+  // it is not presumed to be a Next product dependency under reachable-inputs mode.
   const sourceClean = verifyNextIndependence({ rules, root: fixture.repo, phase: "source" });
   assert.equal(sourceClean.ok, true, JSON.stringify(sourceClean.partials));
+  assert.equal(sourceClean.scopeMode, "reachable-inputs");
   assert.equal(sourceClean.summary.partialCoverage, 0);
-  assert.ok(sourceClean.summary.nonBlockingPartials >= 1);
-  assert.ok(sourceClean.nonBlockingPartials.some((entry) => entry.path === archiveRel && entry.reason === "unsupported-compression"));
 
-  // Referenced by an active script: must become blocking in product phase.
-  writeRel(fixture.repo, "product/app/scripts/copy-old.sh", "cp ../../../design/archive/legacy-patch/old.zip ./out/\n");
+  // Referenced by an active Next build script: must become blocking in product phase.
+  writeRel(fixture.repo, "product/scripts/build_next_app.sh", "#!/bin/sh\ncp design/archive/legacy-patch/old.zip ./out/\n");
   const refByScript = verifyNextIndependence({ rules, root: fixture.repo, phase: "source" });
   assert.equal(refByScript.ok, false);
   assert.ok(refByScript.summary.partialCoverage >= 1);
   assert.ok(refByScript.partials.some((entry) => entry.path === archiveRel && entry.reason === "unsupported-compression"));
-  rmSync(join(fixture.repo, "product/app/scripts/copy-old.sh"));
+  rmSync(join(fixture.repo, "product/scripts/build_next_app.sh"));
 
   // Referenced by an active symlink: must become blocking in product phase.
   symlinkSync("../../../design/archive/legacy-patch/old.zip", join(fixture.repo, "product/app/src-next/linked.zip"));
@@ -1604,12 +1616,12 @@ test("pure unreferenced historical archive partials do not block product phases,
   assert.ok(refBySymlink.partials.some((entry) => entry.path === archiveRel && entry.reason === "unsupported-compression"));
   rmSync(join(fixture.repo, "product/app/src-next/linked.zip"));
 
-  // Referenced via enclosing historical directory: must become blocking in product phase.
-  writeRel(fixture.repo, "product/app/scripts/copy-dir.sh", "cp -r ../../../design/archive/legacy-patch ./out/\n");
+  // Referenced via enclosing historical directory from Next build script: must become blocking in product phase.
+  writeRel(fixture.repo, "product/scripts/build_next_app.sh", "#!/bin/sh\ncp -r design/archive/legacy-patch ./out/\n");
   const refByDir = verifyNextIndependence({ rules, root: fixture.repo, phase: "source" });
   assert.equal(refByDir.ok, false);
   assert.ok(refByDir.summary.partialCoverage >= 1);
-  rmSync(join(fixture.repo, "product/app/scripts/copy-dir.sh"));
+  rmSync(join(fixture.repo, "product/scripts/build_next_app.sh"));
 
   // Same archive explicitly declared in requiredCoverage: must block product phase.
   const requiredArchiveRules = baseRules({ requiredCoverage: [{ path: archiveRel, kind: "build-output" }] });
@@ -1751,7 +1763,22 @@ test("tool dirs, self rules path, --dist-dir and --deps-dir avoid recursive self
   writeRel(fixture.repo, `${toolDirRel}/scan.log`, "zzbrandalpha\n");
   writeRel(fixture.repo, `${toolDirRel}.sha256`, "unused\n");
 
-  // Running with --rules inside repo and --tool-dir skips the tool scratch cleanly and reports skippedToolEntries.
+  // Running in repo mode with --rules inside repo and --tool-dir skips the tool scratch cleanly and reports skippedToolEntries.
+  const repoToolRules = { ...rules, requiredCoverage: [{ path: "product/app/src-next", kind: "next-source" }] };
+  const repoToolRulesAbs = writeRel(fixture.repo, `${toolDirRel}/rules-repo.json`, JSON.stringify(repoToolRules, null, 2));
+  const cleanRepoRun = runCli(fixture, [
+    "--phase", "repo",
+    "--rules", repoToolRulesAbs,
+    "--tool-dir", join(fixture.repo, toolDirRel),
+    "--root", fixture.repo,
+    "--json",
+  ]);
+  assert.equal(cleanRepoRun.status, 0, cleanRepoRun.stderr + cleanRepoRun.stdout);
+  const cleanRepoReport = JSON.parse(cleanRepoRun.stdout);
+  assert.ok(cleanRepoReport.summary.skippedToolEntries >= 1);
+  assert.ok(cleanRepoReport.summary.scopeBreakdown.nextInputs >= 1);
+
+  // Running in source mode passes and does not presume tool scratch is a product input.
   const cleanRun = runCli(fixture, [
     "--phase", "source",
     "--rules", toolRulesAbs,
@@ -1761,7 +1788,7 @@ test("tool dirs, self rules path, --dist-dir and --deps-dir avoid recursive self
   ]);
   assert.equal(cleanRun.status, 0, cleanRun.stderr + cleanRun.stdout);
   const cleanReport = JSON.parse(cleanRun.stdout);
-  assert.ok(cleanReport.summary.skippedToolEntries >= 1);
+  assert.equal(cleanReport.scopeMode, "reachable-inputs");
   assert.ok(cleanReport.summary.scopeBreakdown.nextInputs >= 1);
 
   // Passing --tool-dir for a requiredCoverage directory (src-next) MUST NOT hide it.
@@ -1797,7 +1824,9 @@ test("tool dirs, self rules path, --dist-dir and --deps-dir avoid recursive self
   const distCov = distOverrideReport.coverage.find((entry) => entry.kind === "next-build-output");
   assert.equal(distCov?.filesScanned, 2, JSON.stringify(distCov));
 
-  // External --deps-dir validates against root/product/app/package.json and catches injected residue.
+  // External --deps-dir validates against root/product/app/package.json:
+  // unreferenced bad.js is counted in unreachedDependencyFiles in source mode,
+  // while importing it from src-next or scanning in repo mode blocks immediately.
   const extDeps = join(fixture.dir, "external-node-modules");
   writeFileSync(join(fixture.repo, "product/app/package.json"), JSON.stringify({ dependencies: { "neutral-pkg": "1.0.0" } }));
   mkdirSync(join(extDeps, "neutral-pkg"), { recursive: true });
@@ -1815,6 +1844,19 @@ test("tool dirs, self rules path, --dist-dir and --deps-dir avoid recursive self
   assert.equal(extDepsClean.status, 0, extDepsClean.stderr + extDepsClean.stdout);
 
   writeFileSync(join(extDeps, "neutral-pkg/bad.js"), 'export const bad = "zzbrandalpha";\n');
+  const extDepsUnreached = runCli(fixture, [
+    "--phase", "source",
+    "--rules", toolRulesAbs,
+    "--tool-dir", join(fixture.repo, toolDirRel),
+    "--dist-dir", runXDist,
+    "--deps-dir", extDeps,
+    "--root", fixture.repo,
+    "--json",
+  ]);
+  assert.equal(extDepsUnreached.status, 0, extDepsUnreached.stderr + extDepsUnreached.stdout);
+  assert.ok(JSON.parse(extDepsUnreached.stdout).reachability.unreachedDependencyFiles >= 1);
+
+  writeRel(fixture.repo, "product/app/src-next/use-bad-dep.ts", 'import "neutral-pkg/bad.js";\n');
   const extDepsDirty = runCli(fixture, [
     "--phase", "source",
     "--rules", toolRulesAbs,
@@ -1826,4 +1868,181 @@ test("tool dirs, self rules path, --dist-dir and --deps-dir avoid recursive self
   ]);
   assert.equal(extDepsDirty.status, 1);
   assert.ok(JSON.parse(extDepsDirty.stdout).blockingFindings.some((f) => f.category === "brand" && f.location.startsWith("@deps/node_modules/")));
+
+  const extDepsRepo = runCli(fixture, [
+    "--phase", "repo",
+    "--rules", repoToolRulesAbs,
+    "--tool-dir", join(fixture.repo, toolDirRel),
+    "--deps-dir", extDeps,
+    "--root", fixture.repo,
+    "--json",
+  ]);
+  assert.equal(extDepsRepo.status, 1);
+  assert.ok(JSON.parse(extDepsRepo.stdout).blockingFindings.some((f) => f.category === "brand" && f.location.startsWith("@deps/node_modules/")));
+});
+
+test("guard denylist declarations are distinguished from real loads of the exact same path", (t) => {
+  const fixture = createFixture(t);
+  createSourceCoverage(fixture.repo);
+  const rules = baseRules({
+    legacyDirectories: ["product/app/zzlegacy-src", "product/local_brain_gateway/legacy_resources"],
+    legacyDirectoryFragments: ["legacy_resources", "zzlegacy-frag"],
+    requiredCoverage: [],
+  });
+
+  // Positive: denylist constant inside frozen_entry_next.py is separated as guard-denylist (non-blocking).
+  writeRel(fixture.repo, "product/local_brain_gateway/frozen_entry_next.py", [
+    "FORBIDDEN_PREFIXES = (",
+    '    "legacy_resources/",',
+    ")",
+  ].join("\n") + "\n");
+  const cleanReport = verifyNextIndependence({ rules, root: fixture.repo, phase: "source" });
+  assert.equal(cleanReport.ok, true, JSON.stringify(cleanReport.blockingFindings));
+  assert.ok(cleanReport.reachability.guardDenylistCount >= 1);
+  assert.equal(cleanReport.classifications["guard-denylist"] >= 1, true);
+
+  // Negative: actually loading that exact same path in the exact same file MUST block.
+  writeRel(fixture.repo, "product/local_brain_gateway/frozen_entry_next.py", [
+    "FORBIDDEN_PREFIXES = (",
+    '    "legacy_resources/",',
+    ")",
+    'def leak(root): return open(root / "legacy_resources/secret.txt").read()',
+  ].join("\n") + "\n");
+  const leakReport = verifyNextIndependence({ rules, root: fixture.repo, phase: "source" });
+  assert.equal(leakReport.ok, false);
+  assert.ok(leakReport.blockingFindings.some((f) => f.location.startsWith("product/local_brain_gateway/frozen_entry_next.py:4")));
+  // Full repo mode keeps even the denylist line visible as blocking diagnostic.
+  const repoReport = verifyNextIndependence({
+    rules: { ...rules, requiredCoverage: [{ path: "product/app/src-next", kind: "next-source" }] },
+    root: fixture.repo,
+    phase: "repo",
+  });
+  assert.equal(repoReport.ok, false);
+  assert.ok(repoReport.blockingFindings.some((f) => f.location.startsWith("product/local_brain_gateway/frozen_entry_next.py:2")));
+});
+
+test("unshipped historical resources block when introduced by dynamic import, build script, Rust include_str!, symlink, or archive", (t) => {
+  const fixture = createFixture(t);
+  createSourceCoverage(fixture.repo);
+  const rules = baseRules({ requiredCoverage: [] });
+  writeRel(fixture.repo, "design/archive/legacy-asset.js", 'export const leaked = "zzbrandalpha";\n');
+
+  // Unreferenced historical file does not fail source phase.
+  assert.equal(verifyNextIndependence({ rules, root: fixture.repo, phase: "source" }).ok, true);
+
+  // 1. Dynamic import into historical file blocks and pulls target's brand finding.
+  writeRel(fixture.repo, "product/app/src-next/dyn.ts", 'export const load = () => import("../../../design/archive/legacy-asset.js");\n');
+  const dynReport = verifyNextIndependence({ rules, root: fixture.repo, phase: "source" });
+  assert.equal(dynReport.ok, false);
+  assert.ok(dynReport.blockingFindings.some((f) => f.location.includes("design/archive/legacy-asset.js")));
+  rmSync(join(fixture.repo, "product/app/src-next/dyn.ts"));
+
+  // 2. Build script copying historical file blocks.
+  writeRel(fixture.repo, "product/scripts/build_next_app.sh", "#!/bin/sh\ncp design/archive/legacy-asset.js product/app/dist-next/\n");
+  const scriptReport = verifyNextIndependence({ rules, root: fixture.repo, phase: "source" });
+  assert.equal(scriptReport.ok, false);
+  assert.ok(scriptReport.blockingFindings.some((f) => f.location.includes("design/archive/legacy-asset.js")));
+  rmSync(join(fixture.repo, "product/scripts/build_next_app.sh"));
+
+  // 3. Rust include_str! pulling a frozen file blocks as build-input/rust-include AND scans the embedded file.
+  writeRel(fixture.repo, "product/app/zzlegacy-src/embedded.js", 'const marker = "zzbrandbeta";\n');
+  writeRel(fixture.repo, "product/app/src-tauri/src/embed.rs", 'const DATA: &str = include_str!("../../zzlegacy-src/embedded.js");\n');
+  const rustReport = verifyNextIndependence({ rules, root: fixture.repo, phase: "source" });
+  assert.equal(rustReport.ok, false);
+  assert.ok(rustReport.blockingFindings.some((f) => f.kind === "rust-include" && f.location === "product/app/src-tauri/src/embed.rs:1"));
+  assert.ok(rustReport.blockingFindings.some((f) => f.category === "brand" && f.location.endsWith("embedded.js:1")));
+  rmSync(join(fixture.repo, "product/app/src-tauri/src/embed.rs"));
+
+  // 4. Symlink into historical file blocks.
+  symlinkSync("../../../design/archive/legacy-asset.js", join(fixture.repo, "product/app/src-next/asset-link.js"));
+  const symReport = verifyNextIndependence({ rules, root: fixture.repo, phase: "source" });
+  assert.equal(symReport.ok, false);
+  assert.ok(symReport.blockingFindings.some((f) => f.location.includes("design/archive/legacy-asset.js")));
+  rmSync(join(fixture.repo, "product/app/src-next/asset-link.js"));
+
+  // 5. Archive containing prohibited marker inside dist-next blocks.
+  writeBuffer(fixture.repo, "product/app/dist-next/packed.zip", createZip([
+    { name: "hidden/legacy-asset.js", data: "zzbrandalpha", method: 8 },
+  ]));
+  const zipReport = verifyNextIndependence({ rules, root: fixture.repo, phase: "source" });
+  assert.equal(zipReport.ok, false);
+  assert.ok(zipReport.blockingFindings.some((f) => f.location.includes("packed.zip!hidden/legacy-asset.js")));
+});
+
+test("non-Next npm scripts and disabled optional Cargo path deps are separated until activated", (t) => {
+  const fixture = createFixture(t);
+  createSourceCoverage(fixture.repo);
+  const rules = baseRules({ legacyDirectories: ["product/app/zzlegacy-src", "website"], requiredCoverage: [] });
+
+  // Non-Next npm script & disabled optional Cargo dep stay excluded in source mode.
+  writeRel(fixture.repo, "product/app/package.json", JSON.stringify({
+    dependencies: { "neutral-pkg": "1.0.0" },
+    scripts: {
+      "build:next": "vite build --config vite.next.config.ts",
+      "build:web": "vite build --outDir website/public/app",
+    },
+  }, null, 2));
+  writeRel(fixture.repo, "product/app/src-tauri/Cargo.toml", [
+    "[dependencies]",
+    'legacy-opt = { path = "../zzlegacy-src/compat", optional = true }',
+    "[features]",
+    'default = ["gui"]',
+    'gui = []',
+    'legacy-opt-feat = ["dep:legacy-opt"]',
+  ].join("\n") + "\n");
+  writeRel(fixture.repo, "product/app/zzlegacy-src/compat/lib.rs", 'pub const X: &str = "zzbrandalpha";\n');
+
+  const excludedReport = verifyNextIndependence({ rules, root: fixture.repo, phase: "source" });
+  assert.equal(excludedReport.ok, true, JSON.stringify(excludedReport.blockingFindings));
+  assert.ok(excludedReport.reachability.excludedNonNextScripts.some((s) => s.name === "build:web"));
+  assert.ok(excludedReport.reachability.optionalDisabledDeps.some((d) => d.name === "legacy-opt"));
+
+  // Invoking the non-Next script from build:next MUST pull it back in and block.
+  writeRel(fixture.repo, "product/app/package.json", JSON.stringify({
+    dependencies: { "neutral-pkg": "1.0.0" },
+    scripts: {
+      "build:next": "npm run build:web",
+      "build:web": "vite build --outDir website/public/app",
+    },
+  }, null, 2));
+  const invokedReport = verifyNextIndependence({ rules, root: fixture.repo, phase: "source" });
+  assert.equal(invokedReport.ok, false);
+  assert.ok(invokedReport.blockingFindings.some((f) => f.location.startsWith("product/app/package.json:")));
+
+  // Restore package.json, then enable the optional Cargo feature via build_next_app.sh -> MUST block.
+  writeRel(fixture.repo, "product/app/package.json", JSON.stringify({
+    dependencies: { "neutral-pkg": "1.0.0" },
+    scripts: { "build:next": "vite build --config vite.next.config.ts" },
+  }, null, 2));
+  writeRel(fixture.repo, "product/scripts/build_next_app.sh", "#!/bin/sh\ncargo build --features legacy-opt-feat\n");
+  const enabledReport = verifyNextIndependence({ rules, root: fixture.repo, phase: "source" });
+  assert.equal(enabledReport.ok, false);
+  assert.ok(enabledReport.blockingFindings.some((f) => f.location.includes("compat/lib.rs")));
+});
+
+test("Python import closure follows indented imports while module docstrings do not pull unrelated scripts", (t) => {
+  const fixture = createFixture(t);
+  createSourceCoverage(fixture.repo);
+  const rules = baseRules({ requiredCoverage: [] });
+
+  writeRel(fixture.repo, "product/scripts/install_app.sh", "#!/bin/sh\necho zzbrandalpha\n");
+  writeRel(fixture.repo, "product/local_brain_gateway/frozen_entry_next.py", [
+    '"""Docstring mentions install_app.sh only as a boundary note."""',
+    "def main():",
+    "    import gateway",
+    "",
+    "    gateway.serve()",
+  ].join("\n") + "\n");
+  writeRel(fixture.repo, "product/local_brain_gateway/gateway.py", [
+    "import brain",
+    "def serve(): return brain.TAG",
+  ].join("\n") + "\n");
+  writeRel(fixture.repo, "product/local_brain_gateway/brain.py", 'TAG = "zzbrandalpha"\n');
+
+  const report = verifyNextIndependence({ rules, root: fixture.repo, phase: "source" });
+  assert.equal(report.ok, false);
+  // Real transitive Python import chain MUST be reached and blocked.
+  assert.ok(report.blockingFindings.some((f) => f.location === "product/local_brain_gateway/brain.py:1" && f.category === "brand"));
+  // Docstring reference MUST NOT pull unrelated release script into source closure.
+  assert.equal(report.blockingFindings.some((f) => f.location.startsWith("product/scripts/install_app.sh")), false);
 });
