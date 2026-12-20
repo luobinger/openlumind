@@ -55,12 +55,12 @@ for q, dom, topic in cases:
 print("== 5. 自动注入排除新域（手册/模板不污染通用编码提示）==")
 ok({"openlumind", "openlumind-design", "office-ppt", "penetration-testing", "reverse-engineering"}.issubset(knowledge.GENERAL_EXCLUDE),
    "GENERAL_EXCLUDE 含 openlumind/openlumind-design/office-*/攻击视角域")
-gen = idx.search("agent modes plan approve", top_k=5, exclude=knowledge.GENERAL_EXCLUDE)
-ok(all(h["domain"] not in knowledge.GENERAL_EXCLUDE for h in gen),
+gen = idx.search("agent modes plan approve", top_k=5, exclude=idx.auto_exclude)
+ok(all(h["domain"] not in idx.auto_exclude for h in gen),
    f"通用检索不含被排除域 (top={[h['domain'] for h in gen][:3]})")
 # 防守型问题不误召回攻击视角域
-sec_gen = idx.search("怎么防 SQL 注入", top_k=5, exclude=knowledge.GENERAL_EXCLUDE)
-ok(all(h["domain"] not in knowledge.GENERAL_EXCLUDE for h in sec_gen),
+sec_gen = idx.search("怎么防 SQL 注入", top_k=5, exclude=idx.auto_exclude)
+ok(all(h["domain"] not in idx.auto_exclude for h in sec_gen),
    "防守型查询不误召回 penetration-testing/reverse-engineering")
 # 显式指定域仍可取到
 mrd_hit = idx.search("agent modes plan approve", domain="mrdayone", top_k=1)
