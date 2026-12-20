@@ -159,6 +159,7 @@ function createInvokeHarness(options = {}) {
 async function createGatewayFixture(t, { tool, args, onContextEvent } = {}) {
   const state = {
     modelRequests: 0,
+    modelBodies: [],
     advisorRequests: [],
     skillRequests: [],
     contextEvents: [],
@@ -167,6 +168,7 @@ async function createGatewayFixture(t, { tool, args, onContextEvent } = {}) {
   const server = await startMockGateway(async (req, res, body) => {
     if (req.url === "/v1/chat/completions") {
       state.modelRequests += 1;
+      state.modelBodies.push(body);
       round += 1;
       if (round === 1) sendToolCallRound(res, "call_1", tool, args ?? {});
       else sendTextRound(res, "完成");
@@ -722,6 +724,94 @@ test("plan mode blocks context writes and advisor before approval; REA still gat
     } finally {
       orchestrator.dispose();
     }
+  }
+});
+
+// 只看执行器看不到流的规范化丢参，也无法证明下一轮回执与原模型调用配对。
+async function readSkillRound(t, mode, args, tool = "read_skill") {
+  const gw = await createGatewayFixture(t, { tool, args });
+  const ipc = createInvokeHarness({ skills: { docx: "甲[$ARGUMENTS]乙[$ARGUMENTS]" } });
+  const storage = new MemoryStorage();
+  setSecurity(storage, "strict");
+  const approval = createApproval(async () => false);
+  const { orchestrator } = createOrchestrator({
+    baseUrl: gw.baseUrl, invoke: ipc.invoke, storage, executionMode: mode,
+    requestApproval: approval,
+    toolDispatch: async () => assert.fail("技能读取只能走上下文执行器"),
+  });
+  t.after(() => orchestrator.dispose());
+  const result = await orchestrator.sendMessage("读取技能");
+  assert.equal(gw.state.modelRequests, 2);
+  const messages = gw.state.modelBodies[1].messages;
+  const declarations = messages.find(m => m.tool_calls).tool_calls;
+  assert.deepEqual(declarations.map(c => c.id), ["call_1"]);
+  const replay = JSON.parse(declarations[0].function.arguments);
+  const replies = messages.filter(m => m.role === "tool");
+  assert.deepEqual(replies.map(m => m.tool_call_id), ["call_1"]);
+  assert.deepEqual(result.receipts.map(r => r.operationId), ["call_1"]);
+  assert.equal(replies[0].content, result.receipts[0].content);
+  assert.deepEqual(approval.calls, []);
+  assert.ok(!ipc.calls.some(c => c.command === "skills_write_file"));
+  const reads = ipc.calls.filter(c => ["skills_dir", "read_dir", "read_text_file"].includes(c.command));
+  return { receipt: result.receipts[0], reply: replies[0].content, reads, remote: gw.state.skillRequests, replay };
+}
+
+test("AR63 Agent read_skill 将字面参数传到两处占位及下一轮回执", async t => {
+  const args = "  中文\n$& $$ $' $`  ";
+  const f = await readSkillRound(t, "agent", { name: "docx", args });
+  assert.ok(f.reply.includes(`甲[${args}]乙[${args}]`), f.reply);
+  assert.equal(f.receipt.status, "executed");
+  assert.deepEqual(f.replay, { name: "docx", args });
+  assert.deepEqual(f.remote, []);
+});
+
+test("AR63 Plan read_skill 显式空参数必须在技能读取前拒绝", async t => {
+  const f = await readSkillRound(t, "plan", { name: "docx", args: "" });
+  assert.deepEqual([f.reads, f.remote], [[], []]);
+  assert.equal(f.receipt.failure?.code, "PLAN_MODE_READ_ONLY");
+});
+
+// 旧客户端把技能名写作 id，外层调用号必须保持独立；无参读取不应替换占位符。
+test("AR63 skill 别名、无冲突的名称和原因、显式空串与无参行为彼此独立", async t => {
+  for (const [mode, payload] of [
+    ["plan", { id: "docx", purpose: "排版" }],
+    ["agent", { skill: "docx", reason: "排版" }],
+    ["agent", { name: "docx", skill: " docx ", id: "docx", why: "排版", reason: "排版", purpose: "排版", args: "" }],
+    ["agent", { id: "docx", why: "排版", args: "  \n\t" }],
+  ]) {
+    const f = await readSkillRound(t, mode, payload, "skill");
+    const value = payload.args ?? "$ARGUMENTS";
+    assert.equal(f.receipt.status, "executed");
+    assert.ok(f.reply.includes(`甲[${value}]乙[${value}]`));
+    assert.deepEqual(f.replay, { name: "docx", why: "排版", ...("args" in payload ? { args: value } : {}) });
+  }
+});
+
+// type/MCP 字段会在展开时被覆盖或删除，必须在首次规范化时就识别，不能默认为按名读取。
+test("AR63 非法实参、歧义别名、伪造宿主字段均零读取，原调用号收到真实失败", async t => {
+  for (const extra of [
+    ...[null, {}, [], 0, true, "x".repeat(24_001)].map(args => ({ args })),
+    { name: 1 }, { name: "  " }, { id: "other" }, { skill: "other" }, { id: null },
+    { why: "A", purpose: "B" }, { reason: false }, { why: null }, { purpose: [] },
+    { type: "skill" }, { paths: [] }, { tool_call_id: "other" }, { argumentError: "" },
+    { mcpReadOnly: true }, { mcpAutoApprove: false }, { extra: "x" },
+  ]) {
+    const f = await readSkillRound(t, "agent", { name: "docx", ...extra });
+    assert.deepEqual([f.reads, f.remote], [[], []]);
+    assert.equal(f.receipt.status, "invalid_arguments");
+    assert.equal(f.receipt.attempted, false);
+    assert.match(f.reply, /TOOL_CALL_ARGUMENTS_INVALID/);
+    assert.ok(JSON.stringify(f.replay).length < 100);
+  }
+});
+
+test("AR63 Plan 已生效时也必须拒绝非法类型和别名夹带的参数", async t => {
+  for (const args of [null, {}, [], false, 0, "内容"]) {
+    const f = await readSkillRound(t, "plan", { skill: "docx", args }, "skill");
+    assert.deepEqual([f.reads, f.remote], [[], []]);
+    assert.equal(f.receipt.failure?.code, "PLAN_MODE_READ_ONLY");
+    assert.equal(f.receipt.attempted, false);
+    assert.match(f.reply, /PLAN_MODE_READ_ONLY/);
   }
 });
 

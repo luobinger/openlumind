@@ -20,7 +20,7 @@ const selection = [["原地迁移"]];
 const offer = chat => resolveActivePlanOffer(chat.store.getSnapshot().messages);
 
 // 仅替换传输、存储和审批端口。用真实请求头、SSE 解析、权限判定和桌面问答队列。
-function fixture(t, rounds, { load, save, beforeResponse, afterQuestion } = {}) {
+function fixture(t, rounds, { load, save, beforeResponse, afterQuestion, invoke } = {}) {
   const queue = createAskUserQueue();
   const requests = [], events = [], dispatched = [], approvals = [];
   const gatewayClient = new GatewayClient({
@@ -69,7 +69,7 @@ function fixture(t, rounds, { load, save, beforeResponse, afterQuestion } = {}) 
     },
     readSecuritySettings: () => ({ defaultApprovalMode: "strict", blockDangerousCommands: true }),
     requestApproval: async call => { approvals.push(call.type); return false; },
-    wave3Deps: { storage: new MemoryStorage(), invoke: async () => ({ enabled: false }) },
+    wave3Deps: { storage: new MemoryStorage(), invoke: invoke ?? (async () => ({ enabled: false })) },
     transcriptLoader: load,
     sessionsPersist: {
       async appendTranscriptEvent(id, event, sequence) {
@@ -127,6 +127,35 @@ test("AO63 enter blocks same-batch questions and writes, then restores from the 
   fresh.requests.forEach(assertPlanRequest);
   assert.deepEqual([fresh.dispatched, fresh.approvals], [[], []]);
   assert.deepEqual(fresh.events.map(item => item.sequence), [2, 3]);
+});
+
+// 请求发出时为 Agent，但 enter 之后不能用旧权限读取带参数的技能，哪怕 args 为空或类型错误。
+test("AR63 同批进入 Plan 后逐个拦截显式 args，不读技能，下一轮按原调用号配对", async t => {
+  const reads = [];
+  const skills = ["内容", "", "  ", null, {}, [], false, 0].map((args, index) =>
+    [index % 2 ? "skill" : "read_skill", { id: "docx", args }]);
+  const f = fixture(t, [[enter, ...skills], []], {
+    invoke: async command => {
+      if (["skills_dir", "read_dir", "read_text_file"].includes(command)) reads.push(command);
+      return { enabled: false };
+    },
+  });
+  const result = await f.chat.sendMessage("进入规划");
+  assert.equal(f.requests[0].mode, "agent");
+  assertPlanRequest(f.requests[1]);
+  assert.equal(result.receipts[0].ok, true);
+  const messages = f.requests[1].body.messages;
+  const ids = [enter, ...skills].map((_, i) => `call-1-${i}`);
+  assert.deepEqual(messages.find(m => m.tool_calls).tool_calls.map(c => c.id), ids);
+  const replies = messages.filter(m => m.role === "tool");
+  assert.deepEqual(replies.map(m => m.tool_call_id), ids);
+  assert.deepEqual(result.receipts.map(r => r.operationId), ids);
+  for (const r of result.receipts.slice(1)) {
+    assert.equal(r.failure?.code, "PLAN_MODE_READ_ONLY");
+    assert.equal(r.attempted, false);
+    assert.match(replies.find(m => m.tool_call_id === r.operationId).content, /PLAN_MODE_READ_ONLY/);
+  }
+  assert.deepEqual([reads, f.dispatched, f.approvals], [[], [], []]);
 });
 
 // 问答先成功，接下来同批 enter 必须仍能生效，不能把答案当成待执行方案的授权。

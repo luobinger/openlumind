@@ -120,6 +120,7 @@ export interface ContextToolResult {
   readonly content: string;
   readonly path?: string;
   readonly mutated?: boolean;
+  readonly truncated?: boolean;
   readonly attempted?: boolean;
   readonly cancelled?: boolean;
   readonly failure?: {

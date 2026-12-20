@@ -36,7 +36,8 @@ const LSP_READS = new Set(["diagnostics", "definition", "references", "hover", "
 export function isPlanReadOnlyToolCall(call: AgentToolCall | null | undefined): boolean {
   if (!call || typeof call.type !== "string") return false;
   // ToolLoop 已将参数展开到顶层。拒绝二次嵌套、冲突的别名及脚本，避免检查与分发解读不同。
-  if (call.args != null || call.script != null || call.command != null || call.cmd != null ||
+  if ((call.type === "read_skill" && Object.hasOwn(call, "args")) ||
+      call.args != null || call.script != null || call.command != null || call.cmd != null ||
       call.method != null || (call.action != null && call.op != null && call.action !== call.op)) {
     return false;
   }

@@ -39,7 +39,7 @@ export interface StreamTurnAccumulator {
     canonicalize: (
       name: string,
       args: Record<string, unknown>,
-    ) => { readonly name: string; readonly args: Record<string, unknown> },
+    ) => { readonly name: string; readonly args: Record<string, unknown>; readonly argumentError?: string },
     parseArgs: (raw: string) => Record<string, unknown>,
   ): ParsedSseTurnResult;
 }
@@ -137,7 +137,7 @@ export function createStreamTurnAccumulator(): StreamTurnAccumulator {
             }
           }
           const canonical = canonicalize(tc.name, parseArgs(tc.argsText));
-          return { id: tc.id, name: canonical.name, args: canonical.args };
+          return { id: tc.id, ...canonical };
         });
       return { text: acc.text, thinking: acc.thinking, calls };
     },

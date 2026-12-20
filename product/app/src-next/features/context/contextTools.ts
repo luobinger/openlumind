@@ -19,7 +19,7 @@ import { executeMemoryTool } from "./memoryTools";
 import { executeSkillReadTool, executeSkillSaveTool } from "./skillTools";
 import {
   CONTEXT_TOOL_TYPES,
-  canonicalizeModelToolCall,
+  normalizeContextCall,
   isContextToolType,
 } from "./toolProtocol";
 
@@ -56,9 +56,8 @@ export function createContextToolExecutor(
       let normalized = call;
       let type = String(call.type || "").trim();
       if (type && !CONTEXT_TOOL_TYPES.has(type) && isContextToolType(type)) {
-        const canonical = canonicalizeModelToolCall(type, call);
-        normalized = { ...call, ...canonical.args, type: canonical.name };
-        type = canonical.name;
+        normalized = normalizeContextCall(call);
+        type = normalized.type;
       }
       const handlerContext: ContextToolHandlerContext = {
         ...context,

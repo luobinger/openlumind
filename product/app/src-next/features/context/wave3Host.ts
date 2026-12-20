@@ -17,7 +17,7 @@ import {
 import { checkAdvisorPrecheck } from "./advisorTool";
 import { scanCredentialBeforePersist } from "./credentialScanner";
 import type { ContextToolAuthorizationRefusal, ContextToolExecutor } from "./contextToolTypes";
-import { canonicalizeModelToolCall, isContextToolType } from "./toolProtocol";
+import { normalizeContextCall, isContextToolType } from "./toolProtocol";
 
 export type ContextLifecycleEvent =
   | "SessionStart"
@@ -762,8 +762,7 @@ export class Wave3ContextHost implements Disposable {
 
   private normalizeContextCall(call: Wave3ToolCall): Wave3ToolCall {
     if (!isContextToolType(call?.type)) return call;
-    const canonical = canonicalizeModelToolCall(call.type, call);
-    return { ...call, ...canonical.args, type: canonical.name };
+    return normalizeContextCall(call);
   }
 
   private manualAuthorized(run: Wave3RunLike | undefined, call: Wave3ToolCall, prompt: string): boolean {

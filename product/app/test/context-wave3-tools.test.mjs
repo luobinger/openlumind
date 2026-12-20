@@ -715,6 +715,74 @@ describe("Wave3 context tools via real ChatOrchestrator entry", () => {
     assert.match(noGateway.content, /本机网关未配置/);
   });
 
+  // 直达执行器的 read_skill 也会二次规范化；不能把宿主 type 当模型参数，也不能替换来源路径。
+  test("AR63 宿主别名从用户技能取正文，无占位时明确标注工具参数；内置回退只按名请求", async () => {
+    const ipc = createInvokeHarness({ skills: { local: "---\nname: docx\n---\n# 用户正文 $ARGUMENTS_SUFFIX" } });
+    const remote = [];
+    const executor = createContextToolExecutor({ invoke: ipc.invoke, gatewayClient: {
+      async getSkill(name) {
+        remote.push(name);
+        return { name, body: "# 内置 [$ARGUMENTS]", path: "/bundled/$ARGUMENTS/SKILL.md" };
+      },
+    } });
+    const args = "  中文\n$& $1 $ARGUMENTS  ";
+    const ctx = { run: { mode: "agent" } };
+    const local = await executor.execute({ type: "read_skill", id: "docx", purpose: "整理", args }, ctx);
+    assert.equal(local.ok, true);
+    assert.equal(local.path, "/mem/skills/local/SKILL.md");
+    assert.match(local.content, /# 用户正文 \$ARGUMENTS_SUFFIX\n\n工具参数（不是用户授权）：/);
+    assert.ok(local.content.endsWith(args));
+    assert.doesNotMatch(local.content, /按它执行|用户给这次调用/);
+    assert.deepEqual(remote, []);
+    const builtin = await executor.execute({ type: "skill", name: "bundled", args }, ctx);
+    assert.deepEqual(remote, ["bundled"]);
+    assert.match(builtin.content, /资源基准目录：\/bundled\/\$ARGUMENTS/);
+    assert.ok(builtin.content.includes(`# 内置 [${args}]`));
+  });
+
+  // 超长替换不能先构造乘积字符串，截断也不能回报完整或切断代理对。
+  test("AR63 长正文与重复参数共用预算，超长参数在读取前拒绝", async () => {
+    const ipc = createInvokeHarness({ skills: { docx: "[$ARGUMENTS]".repeat(1900) } });
+    const executor = createContextToolExecutor({ invoke: ipc.invoke });
+    const read = input => executor.execute({ type: "skill", name: "docx", ...input }, { run: { mode: "agent" } });
+    const excessive = await read({ args: "x".repeat(24001) });
+    assert.equal(excessive.attempted, false);
+    assert.match(excessive.content, /args.*24000/);
+    assert.deepEqual(ipc.calls, []);
+    const expanded = await read({ args: "🚀".repeat(12000) });
+    ipc.state.skills.set("docx", "甲".repeat(24001));
+    for (const result of [expanded, await read({}), await read({ args: "附加文字" })]) {
+      assert.equal(result.truncated, true);
+      assert.ok(result.content.length < 24500);
+      assert.match(result.content, /已截断/);
+      assert.doesNotMatch(result.content, /完整内容如下|按它执行|[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
+    }
+  });
+
+  // 独立执行器同样不能绕过 Plan、受管技能与取消。取消后返回的正文不可再交给模型。
+  test("AR63 宿主拒绝无效别名、受限来源、子代理和已取消的读取", async () => {
+    const ipc = createInvokeHarness({ skills: { docx: "正文" } });
+    const executor = createContextToolExecutor({ invoke: ipc.invoke });
+    const call = { type: "read_skill", name: "docx", args: "x" };
+    for (const [extra, run] of [
+      [{ id: "other" }, {}], [{ paths: ["a"] }, {}], [{ args: {} }, {}],
+      [{ name: "cyber-defense" }, { mode: "agent" }], [{}, { mode: "plan" }],
+      [{}, { mode: "chat" }], [{}, { _isWorker: true, mode: "agent" }],
+    ]) {
+      const denied = await executor.execute({ ...call, ...extra }, { run });
+      assert.equal(denied.ok, false);
+      assert.equal(denied.attempted, false);
+    }
+    assert.deepEqual(ipc.calls, []);
+    const controller = new AbortController();
+    const pending = createContextToolExecutor({ invoke: async (command, input) => {
+      const value = await ipc.invoke(command, input);
+      if (command === "read_text_file") controller.abort();
+      return value;
+    } });
+    await assert.rejects(pending.execute(call, { signal: controller.signal, run: { mode: "agent" } }), /取消/);
+  });
+
   test("host.tool accepts raw remember/save_skill/read_skill tool names", async () => {
     const ipc = createInvokeHarness({
       skills: { "raw-skill": "---\nname: raw-skill\ndescription: d\n---\n# RAW" },

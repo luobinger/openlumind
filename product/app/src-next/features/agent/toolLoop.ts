@@ -59,6 +59,8 @@ export interface ToolLoopCall {
   readonly id: string;
   readonly name: string;
   readonly args: Record<string, unknown>;
+  /** 参数展开前的校验失败。独立于模型能写入的 args。 */
+  readonly argumentError?: string;
 }
 
 export interface ModelTurnOutput {
@@ -822,6 +824,13 @@ export async function runToolLoop(
           continue;
         }
 
+        // 先应用实时模式收紧（包括同批 enter_plan_mode），再按原调用号回传输入错误。
+        if (rawCall.argumentError) {
+          const invalid = makeInvalidArgumentsReceipt(rawCall.id, rawCall.name, rawCall.args, rawCall.argumentError);
+          receipts.push(invalid);
+          history.push({ role: "tool", toolCallId: rawCall.id, toolName: rawCall.name, receipt: invalid });
+          continue;
+        }
         let capability = deps.capabilityGate?.(call);
         // toAgentToolCall 会覆盖 type、剥离 MCP 声明。不能让这些额外参数因此变成合法请求。
         if ((call.type === "enter_plan_mode" || call.type === "exit_plan_mode") &&
