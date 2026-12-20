@@ -651,11 +651,13 @@ describe("P1-7 Next settings Appearance and Editor localization", () => {
 
   test("外观与编辑器标记为已翻译，其他页仍显示诚实提示，覆盖范围说明同步", () => {
     assert.deepEqual([...TRANSLATED_SETTINGS_TABS].sort(), [
+      "about",
       "agent",
       "appearance",
       "editor",
       "general",
       "security",
+      "shortcuts",
     ]);
     assert.equal(
       localizeSettingsSectionTitle("appearance", "正文阅读", "en-US"),

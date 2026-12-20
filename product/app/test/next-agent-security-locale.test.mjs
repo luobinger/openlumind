@@ -413,10 +413,10 @@ describe("P1-7 Next settings Agent and Security localization", () => {
     });
   });
 
-  test("通用/智能体/隐私安全/外观/编辑器标记为已翻译，英文界面不再对已翻译页显示未翻译提示", () => {
+  test("通用/智能体/隐私安全/外观/编辑器/快捷键/关于标记为已翻译，英文界面不再对已翻译页显示未翻译提示", () => {
     assert.deepEqual(
       [...TRANSLATED_SETTINGS_TABS].sort(),
-      ["agent", "appearance", "editor", "general", "security"],
+      ["about", "agent", "appearance", "editor", "general", "security", "shortcuts"],
     );
     assert.equal(localizeSettingsSectionTitle("agent", "工作流", "en-US"), "Workflow");
     assert.equal(localizeSettingsSectionTitle("security", "工作与数据", "en-US"), "Work & Data");
@@ -434,7 +434,7 @@ describe("P1-7 Next settings Agent and Security localization", () => {
     const registries = createContributionRegistries();
     const disposable = registerDefaultSettingsTabs(registries.settingsTabs);
     try {
-      for (const id of ["agent", "security", "appearance", "editor"]) {
+      for (const id of ["agent", "security", "appearance", "editor", "shortcuts", "about"]) {
         const html = renderToStaticMarkup(
           h(SettingsPage, {
             registry: registries.settingsTabs,

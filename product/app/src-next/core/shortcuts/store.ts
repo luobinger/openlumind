@@ -43,6 +43,9 @@ export interface ShortcutMutationResult {
   readonly overrides: Readonly<Record<string, string>>;
 }
 
+export const SHORTCUT_STORE_LOAD_ERROR =
+  "读取快捷键设置失败，请检查存储后重试或恢复默认。";
+
 function errorMessage(error: unknown): string {
   if (error instanceof Error && error.message) {
     return error.message;
@@ -249,7 +252,7 @@ export class ShortcutBindingStore {
 
   private applyLoadFailure(_error: unknown): void {
     // JSON 解析错误可能包含配置原文，避免在界面上回显。
-    this.publish({ hydrated: true, error: "读取快捷键设置失败，请检查存储后重试或恢复默认。" });
+    this.publish({ hydrated: true, error: SHORTCUT_STORE_LOAD_ERROR });
   }
 
   private publish(patch: Partial<ShortcutStoreSnapshot>): void {

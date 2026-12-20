@@ -402,8 +402,8 @@ describe("ShortcutsTab real model, persistence and dispatch", () => {
     assert.match(source, /shortcutStore\.rebindAction\(/);
     assert.match(source, /shortcutStore\.resetAll\(/);
     assert.match(source, /addEventListener\("keydown", handleKeyDown, true\)/);
-    assert.match(source, /请按下按键…/);
-    assert.match(source, /全部恢复默认/);
+    assert.match(source, /shortcuts\.recording/);
+    assert.match(source, /shortcuts\.resetAll/);
   });
 });
 

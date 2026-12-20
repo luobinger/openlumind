@@ -273,6 +273,8 @@ describe("P2-5 unregistered pages and PlaceholderTab cleanup", () => {
       assert.equal(TRANSLATED_SETTINGS_TABS.has("general"), true);
       assert.equal(TRANSLATED_SETTINGS_TABS.has("appearance"), true);
       assert.equal(TRANSLATED_SETTINGS_TABS.has("editor"), true);
+      assert.equal(TRANSLATED_SETTINGS_TABS.has("shortcuts"), true);
+      assert.equal(TRANSLATED_SETTINGS_TABS.has("about"), true);
       assert.equal(
         localizeSettingsTabTitle(DEFAULT_SETTINGS_TAB_SPECS[0], "en-US"),
         "General",

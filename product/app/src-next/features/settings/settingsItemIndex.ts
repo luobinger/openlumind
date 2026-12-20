@@ -10,6 +10,8 @@
  * - tab 表示命中后组件需要先切换的子页签/展开的面板，由 shared/settingsSearch 的 reveal hook 执行。
  */
 import { SHORTCUT_DEFINITIONS } from "../../core/shortcuts/keybindings";
+import type { MessageKey } from "../../shared/i18n";
+import { shortcutActionLabelKey } from "./settingsLocale";
 
 export interface SettingsItemSearchEntry {
   readonly anchor: string;
@@ -17,6 +19,10 @@ export interface SettingsItemSearchEntry {
   readonly section?: string;
   readonly hint: string;
   readonly tab?: string;
+  readonly labelKey?: MessageKey;
+  readonly hintKey?: MessageKey;
+  readonly sectionKey?: MessageKey;
+  readonly hintParams?: Readonly<Record<string, string | number>>;
 }
 
 const SHORTCUT_ENTRIES: readonly SettingsItemSearchEntry[] = Object.freeze([
@@ -30,9 +36,19 @@ const SHORTCUT_ENTRIES: readonly SettingsItemSearchEntry[] = Object.freeze([
         definition.defaultCombos.length > 0
           ? `默认 ${definition.defaultCombos.join(" / ")}`
           : "当前无默认键位";
+      const hasDefaults = definition.defaultCombos.length > 0;
+      const hintKey: MessageKey = hasDefaults
+        ? "shortcuts.search.actionWithDefaults"
+        : "shortcuts.search.actionNoDefault";
+      const hintParams: Readonly<Record<string, string | number>> = hasDefaults
+        ? { combos: definition.defaultCombos.join(" / "), englishWords }
+        : { englishWords };
       return {
         anchor: `shortcuts:action:${definition.actionId}`,
         label: definition.label,
+        labelKey: shortcutActionLabelKey(definition.actionId),
+        hintKey,
+        hintParams,
         hint: `${definition.label}：键盘快捷键动作，${defaultText}；点击该行「修改」重新录制。shortcut keybinding ${englishWords}`,
       };
     },
@@ -40,6 +56,8 @@ const SHORTCUT_ENTRIES: readonly SettingsItemSearchEntry[] = Object.freeze([
   {
     anchor: "shortcuts:reset",
     label: "全部恢复默认",
+    labelKey: "shortcuts.resetAll",
+    hintKey: "shortcuts.search.reset",
     hint: "清空所有自定义改键并恢复默认快捷键绑定。shortcut reset restore defaults",
   },
 ]);

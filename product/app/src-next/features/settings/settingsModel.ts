@@ -320,10 +320,11 @@ export interface SettingsSearchEntry {
   readonly label: string;
   readonly section?: string;
   readonly hint: string;
-  /** 英文显示词条（仅已翻译的通用设置页有；只提供英文页正文的诚实映射）。 */
+  /** 英文显示词条（仅已翻译的设置页有；只提供英文页正文的诚实映射）。 */
   readonly labelKey?: MessageKey;
   readonly hintKey?: MessageKey;
   readonly sectionKey?: MessageKey;
+  readonly hintParams?: Readonly<Record<string, string | number>>;
 }
 
 export const SETTINGS_SEARCH_INDEX: Readonly<
@@ -462,14 +463,14 @@ export const SETTINGS_SEARCH_INDEX: Readonly<
     { label: "Workflow / test_flow", section: "当前运行态", hint: "声明式工作流面板与测试流程运行器已装配。Workflow test_flow 工作流 运行态" },
   ],
   about: [
-    { label: "应用版本", section: "版本与更新", hint: "从构建元数据动态读取，禁止在设置页硬编码版本号。版本 应用版本" },
-    { label: "检查更新", section: "版本与更新", hint: "点击检查更新查看真实更新服务状态。有新版本时提示你安装。检查更新 更新 升级 版本" },
-    { label: "文档", section: "版本与更新", hint: "使用说明和常见问题。原版在线文档入口需引入外链打开端口。文档 帮助 使用说明" },
-    { label: "前端运行轨道", section: "运行架构", hint: "源码构建与架构边界门禁。前端运行轨道 轨道 track next" },
-    { label: "开发与维护", section: "运行架构", hint: "当前构建元数据。开发与维护 developer luobinger" },
-    { label: "运行宿主", section: "运行架构", hint: "宿主平台与 UI 技术栈。运行宿主 平台 platform" },
-    { label: "在线文档入口", section: "尚未接入", hint: "缺少经安全校验的本地文档/网站打开端口。在线文档 文档入口" },
-    { label: "清理旧版残留", section: "尚未接入", hint: "清理操作涉及删除用户本机文件，须由独立维护流程与明确授权处理。清理 旧版 残留" },
+    { label: "应用版本", section: "版本与更新", labelKey: "about.version.label", sectionKey: "about.section.version", hintKey: "search.about.version.hint", hint: "从构建元数据动态读取，禁止在设置页硬编码版本号。版本 应用版本" },
+    { label: "检查更新", section: "版本与更新", labelKey: "about.updates.label", sectionKey: "about.section.version", hintKey: "search.about.updates.hint", hint: "点击检查更新查看真实更新服务状态。有新版本时提示你安装。检查更新 更新 升级 版本" },
+    { label: "文档", section: "版本与更新", labelKey: "about.docs.label", sectionKey: "about.section.version", hintKey: "search.about.docs.hint", hint: "使用说明和常见问题。原版在线文档入口需引入外链打开端口。文档 帮助 使用说明" },
+    { label: "前端运行轨道", section: "运行架构", labelKey: "about.track.label", sectionKey: "about.section.architecture", hintKey: "search.about.track.hint", hint: "源码构建与架构边界门禁。前端运行轨道 轨道 track next" },
+    { label: "开发与维护", section: "运行架构", labelKey: "about.developer.label", sectionKey: "about.section.architecture", hintKey: "search.about.developer.hint", hint: "当前构建元数据。开发与维护 developer luobinger" },
+    { label: "运行宿主", section: "运行架构", labelKey: "about.platform.label", sectionKey: "about.section.architecture", hintKey: "search.about.platform.hint", hint: "宿主平台与 UI 技术栈。运行宿主 平台 platform" },
+    { label: "在线文档入口", section: "尚未接入", labelKey: "about.gaps.onlineDocs.title", sectionKey: "about.section.gaps", hintKey: "search.about.onlineDocs.hint", hint: "缺少经安全校验的本地文档/网站打开端口。在线文档 文档入口" },
+    { label: "清理旧版残留", section: "尚未接入", labelKey: "about.gaps.legacyCleanup.title", sectionKey: "about.section.gaps", hintKey: "search.about.legacyCleanup.hint", hint: "清理操作涉及删除用户本机文件，须由独立维护流程与明确授权处理。清理 旧版 残留" },
   ],
 });
 

@@ -18,7 +18,10 @@ import {
   detectShortcutPlatform,
   getDefaultShortcutBindingStore,
   keyboardEventToShortcutCombo,
+  SHORTCUT_STORE_LOAD_ERROR,
 } from "../../core/shortcuts";
+import { useI18n, type MessageKey, type TranslateParams } from "../../shared/i18n";
+import { localizeShortcutActionLabel } from "./settingsLocale";
 import type { SettingsTabComponentProps } from "./types";
 import { useSettingsAnchorReveal } from "../../shared/settingsSearch";
 import "./ShortcutsTab.css";
@@ -27,10 +30,12 @@ const shortcutStore = getDefaultShortcutBindingStore();
 
 interface ToastState {
   readonly id: number;
-  readonly text: string;
+  readonly key: MessageKey;
+  readonly params?: TranslateParams;
 }
 
 export function ShortcutsTab(_props: SettingsTabComponentProps) {
+  const { locale, t } = useI18n();
   const snapshot = useSyncExternalStore(
     shortcutStore.subscribe,
     shortcutStore.getSnapshot,
@@ -62,8 +67,8 @@ export function ShortcutsTab(_props: SettingsTabComponentProps) {
     [],
   );
 
-  const showToast = useCallback((text: string) => {
-    setToast({ id: Date.now(), text });
+  const showToast = useCallback((key: MessageKey, params?: TranslateParams) => {
+    setToast({ id: Date.now(), key, params });
     if (toastTimerRef.current !== null) {
       window.clearTimeout(toastTimerRef.current);
     }
@@ -79,10 +84,12 @@ export function ShortcutsTab(_props: SettingsTabComponentProps) {
       const result = await shortcutStore.rebindAction(actionId, combo);
       setBusyActionId(null);
       if (!result.ok) {
-        showToast(`保存快捷键失败：${result.error ?? "未知错误"}`);
+        showToast("shortcuts.toast.saveFailed", {
+          message: result.error ?? t("shortcuts.unknownError"),
+        });
       }
     },
-    [showToast],
+    [showToast, t],
   );
 
   useEffect(() => {
@@ -121,9 +128,9 @@ export function ShortcutsTab(_props: SettingsTabComponentProps) {
     const result = await shortcutStore.resetAll();
     setResetting(false);
     if (result.ok) {
-      showToast("已恢复默认快捷键");
+      showToast("shortcuts.toast.reset");
     } else {
-      showToast("恢复默认快捷键失败");
+      showToast("shortcuts.toast.resetFailed");
     }
   };
 
@@ -133,19 +140,22 @@ export function ShortcutsTab(_props: SettingsTabComponentProps) {
   return (
     <div className="ol-shortcuts-page">
       <header className="tool-head">
-        <h2>键盘快捷键</h2>
-        <p>查看并自定义快捷键。点击「修改」后按下新的组合键（按 Esc 取消）。</p>
+        <h2>{t("shortcuts.title")}</h2>
+        <p>{t("shortcuts.description")}</p>
       </header>
 
       {snapshot.error ? (
         <div role="alert" className="ol-shortcuts-error">
-          {snapshot.error}
+          {snapshot.error === SHORTCUT_STORE_LOAD_ERROR
+            ? t("shortcuts.loadError")
+            : snapshot.error}
         </div>
       ) : null}
 
       <div className="shortcuts-list">
         {rows.map((row) => {
           const isRecording = recordingActionId === row.actionId;
+          const label = localizeShortcutActionLabel(row.actionId, row.label, locale);
           return (
             <div
               className="shortcut-row"
@@ -153,14 +163,14 @@ export function ShortcutsTab(_props: SettingsTabComponentProps) {
               data-ol-settings-anchor={`shortcuts:action:${row.actionId}`}
             >
               <div className="shortcut-row__label">
-                {row.label}
+                {label}
                 {row.custom ? (
-                  <span className="shortcut-row__badge">自定义</span>
+                  <span className="shortcut-row__badge">{t("shortcuts.custom")}</span>
                 ) : null}
               </div>
               <div className="shortcut-row__keys">
                 {row.unbound ? (
-                  <span className="shortcut-row__unbound">未绑定</span>
+                  <span className="shortcut-row__unbound">{t("shortcuts.unbound")}</span>
                 ) : (
                   row.keycaps.map((key, index) => (
                     <kbd key={`${row.actionId}-${index}-${key}`}>{key}</kbd>
@@ -172,6 +182,11 @@ export function ShortcutsTab(_props: SettingsTabComponentProps) {
                 data-shortcut-recording={isRecording ? "true" : undefined}
                 type="button"
                 disabled={!canEdit || (interactionBusy && !isRecording)}
+                aria-label={
+                  isRecording
+                    ? t("shortcuts.recordingAria", { label })
+                    : t("shortcuts.changeAria", { label })
+                }
                 onClick={() => {
                   if (isRecording) {
                     return;
@@ -179,7 +194,7 @@ export function ShortcutsTab(_props: SettingsTabComponentProps) {
                   setRecordingActionId(row.actionId);
                 }}
               >
-                {isRecording ? "请按下按键…" : "修改"}
+                {isRecording ? t("shortcuts.recording") : t("shortcuts.change")}
               </button>
             </div>
           );
@@ -194,13 +209,13 @@ export function ShortcutsTab(_props: SettingsTabComponentProps) {
           disabled={!canEdit || interactionBusy}
           onClick={() => void handleReset()}
         >
-          全部恢复默认
+          {t("shortcuts.resetAll")}
         </button>
       </div>
 
       {toast ? (
         <div className="toast is-visible" role="status" aria-live="polite">
-          {toast.text}
+          {t(toast.key, toast.params)}
         </div>
       ) : null}
     </div>
