@@ -559,7 +559,9 @@ test("E2 contract: full 92-entry catalog report is recomputable with complete/pa
   // 训练/目录里明确未接通的高频工具不得出现在下发计划（ask_user 无交互宿主时也不下发）。
   const agentPlan = buildToolRequestPlan({ gatewayMode: "agent" });
   const agentSet = new Set(agentPlan.staticTools);
-  for (const missing of ["gh", "search_tools", "http_request", "workflow"]) {
+  assert.equal(agentSet.has("search_tools"), false, "无按需候选时不下发检索入口");
+  assert.ok(report.partial.includes("search_tools"), "仅接通主 Agent 超窗动态 MCP 的按需检索");
+  for (const missing of ["gh", "http_request", "workflow"]) {
     assert.equal(agentSet.has(missing), false, `缺失工具 ${missing} 不应下发`);
     assert.ok(report.missing.includes(missing), `${missing} 应归入缺失`);
   }
