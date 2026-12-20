@@ -184,7 +184,12 @@ test('diagnostic and real write IPC stay registered; missing registration mutati
   const stripComments = text => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
   const guard = text => {
     const code = stripComments(text);
-    const handler = code.slice(code.indexOf('.invoke_handler('));
+    const start = code.indexOf('tauri::generate_handler![');
+    assert.ok(start >= 0, 'tauri::generate_handler![ must exist in lib.rs');
+    const end = code.indexOf('];', start);
+    assert.ok(end > start, 'tauri::generate_handler![ must close in lib.rs');
+    const handler = code.slice(start, end + 2);
+    assert.match(code, /\.invoke_handler\(\s*invoke_handler\s*\)/);
     assert.match(handler, /codebase_health::codebase_write_diagnostics\s*,/);
     assert.match(handler, /files::write_text_file_diagnosed\s*,/);
   };

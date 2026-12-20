@@ -208,8 +208,18 @@ def knowledge_stats(inputs):
             'tail_once': sum(m.get('content') == expected for m in request['messages']) == 1,
             'excluded_from_general': domain in knowledge.GENERAL_EXCLUDE,
             'in_general': any('｜' + domain + '/' in m['content'] for m in neutral['messages'])}
+    def _mapped_key(rel_key):
+        parts = rel_key.split('/')
+        if parts:
+            domain_dir = KNOWLEDGE / parts[0]
+            if (domain_dir / 'enterprise-standard.md').is_file():
+                parts[0] = 'openlumind-design'
+            elif (domain_dir / 'agent-modes.zh.md').is_file():
+                parts[0] = 'openlumind'
+        return 'knowledge/' + '/'.join(parts)
+
     return {'snapshot_paths': len(snapshot), 'paths_matched': len(snapshot & files.keys()),
-            'local': len(files), 'in_build': sum(inputs.get('knowledge/' + k) == p.read_bytes() for k, p in files.items()),
+            'local': len(files), 'in_build': sum(inputs.get(_mapped_key(k)) == p.read_bytes() for k, p in files.items()),
             'chunks': len(index.docs), 'unindexed': sum(not chunks[k.split('/')[0], p.stem] for k, p in files.items()),
             'duplicates': len(files) - len(set(hashes.values())), 'domains': domains,
             'snapshot_digest': sha256(json.dumps(hashes, sort_keys=True).encode()).hexdigest(),

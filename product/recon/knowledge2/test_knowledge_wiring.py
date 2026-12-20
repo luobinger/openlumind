@@ -53,8 +53,8 @@ for q, dom, topic in cases:
     ok(cond, f"'{q}' -> {hits[0]['domain']}/{hits[0]['topic']} score={hits[0]['score']}" if hits else f"'{q}' -> 无命中")
 
 print("== 5. 自动注入排除新域（手册/模板不污染通用编码提示）==")
-ok({"mrdayone", "office-ppt", "penetration-testing", "reverse-engineering"}.issubset(knowledge.GENERAL_EXCLUDE),
-   "GENERAL_EXCLUDE 含 mrdayone/office-*/攻击视角域")
+ok({"openlumind", "openlumind-design", "office-ppt", "penetration-testing", "reverse-engineering"}.issubset(knowledge.GENERAL_EXCLUDE),
+   "GENERAL_EXCLUDE 含 openlumind/openlumind-design/office-*/攻击视角域")
 gen = idx.search("agent modes plan approve", top_k=5, exclude=knowledge.GENERAL_EXCLUDE)
 ok(all(h["domain"] not in knowledge.GENERAL_EXCLUDE for h in gen),
    f"通用检索不含被排除域 (top={[h['domain'] for h in gen][:3]})")

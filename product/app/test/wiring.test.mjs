@@ -1298,7 +1298,7 @@ test("打包进 app 的 automation sidecar 必须带鉴权，且这道闸在构�
   const _buildAt = build.indexOf("tauri_build::build()");
   assert.ok(_gateAt >= 0 && _buildAt > _gateAt,
     "闸必须在 tauri_build::build() 之前跑");
-  assert.match(build, /MICHAEL_AUTOMATION_TOKEN/);
+  assert.match(build, /OPENLUMIND_AUTOMATION_TOKEN/);
   assert.match(build, /unauthorized/);
   assert.match(build, /panic!/, "缺鉴权要让构建失败，不能只打个警告");
 

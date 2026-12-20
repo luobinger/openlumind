@@ -120,7 +120,7 @@ def test_bundled_ui_design_is_complete_and_matches_current_rules():
         ("不是绝对禁用，除非这次的需求本身要它", "缺黑名单的「非绝对禁用」措辞"),
         ("禁忌（绝对禁止）", "缺绝对禁止档"),
         ("抄当前 token", "缺改已有界面先取证"),
-        ('knowledge_search(domain="michael-design")', "缺知识库参考入口"),
+        ('knowledge_search(domain="openlumind-design")', "缺知识库参考入口"),
     ]:
         assert needle in text, f"ui-design 技能缺 `{needle}`：{why}"
     # 旧版 ui-design 的通用字体配法和旧规则不能再出现

@@ -71,7 +71,7 @@
     },
     "app-protection/scripts/armor_templates.mjs": {
       "source_sha256": "c439054bcc90b89faa8eb7ab843bc2ec411fa9994bc8a8e5fa2cff7b2a1281d6",
-      "adapted_sha256": "efe2417fffbff9ddfc7701bf50f277109c88d64ad81ca78a447e2959c7e084a9"
+      "adapted_sha256": "da7ffbca0ea3a575389bdc6265f8f809e269e1dca9710b1d5387fda2c2f8e24b"
     },
     "app-protection/scripts/artifact_guard.mjs": {
       "source_sha256": "e65ee35fc9ea5eba0341ae9d3d0d603c3aab79940f6ee17a8e3f6393d691609b",
@@ -79,7 +79,7 @@
     },
     "app-protection/scripts/auto_armor_kit.mjs": {
       "source_sha256": "bc80b17dfd4ccfe7798fdcb7b29f6e590357d7f6866c36ca23e41f45f72b243f",
-      "adapted_sha256": "5fa5d2859ba164337b8cc0a6623120d421baa3d5e424cfc6723d3deb139409fc"
+      "adapted_sha256": "d567a51c2d0f9f72125494a5f2238b3a73f2ae533d439c15bf479ea09aba75f4"
     },
     "app-protection/scripts/license_kit.mjs": {
       "source_sha256": "8cb8541400d669095a0cecd9d262a5e5d391136690779e983373424305d0e28e",

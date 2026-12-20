@@ -16226,19 +16226,19 @@ test("Michael Design 默认栈行为矩阵：无栈才默认，现有栈和用�
     "设计子智能体必须调用真实 Michael Design 知识库，不得只读硬编码栈规则");
 });
 
-test("web_scaffold 铺的就是真实 Michael Design 基座", () => {
+test("web_scaffold 铺的就是真实 OpenLumind Design 基座", () => {
   const RS = readFileSync(join(HERE, "../src-tauri/src/web_scaffold.rs"), "utf8");
   // 空/未知框架必须落到 React——此前落到 Vue 分支，模型照着 React 提示却拿到 Vue 项目
   assert.match(RS, /!matches!\(\s*fw\.as_str\(\),\s*"vue"/,
     "只有明确点名 Vue 系才走 Vue；空值/未知一律 React");
   assert.match(RS, /const MD_TEMPLATES: &\[\(&str, &str\)\] = &\[/, "模板表必须存在");
-  assert.match(RS, /include_str!\("\.\.\/templates\/michael-design\//, "模板用 include_str! 编进二进制");
+  assert.match(RS, /include_str!\("\.\.\/templates\/openlumind-design\//, "模板用 include_str! 编进二进制");
   // 旧的 JS 模板必须真的删掉，否则会和真实基座并存漂移
   for (const dead of ["const MAIN_JSX:", "const APP_JSX:", "const VITE_CONFIG_REACT:"]) {
     assert.ok(!RS.includes(dead), `被取代的旧 React 模板必须删除：${dead}`);
   }
   // 真实模板必须齐全且能编译（已在浏览器里验证过渲染）
-  const T = join(HERE, "../src-tauri/templates/michael-design");
+  const T = join(HERE, "../src-tauri/templates/openlumind-design");
   for (const f of ["package.json", "tsconfig.json", "vite.config.ts", "src/index.css",
                    "src/lib/utils.ts", "src/components/ui/button.tsx", "src/components/motion/section-reveal.tsx"]) {
     assert.ok(existsSync(join(T, f)), `缺模板文件：${f}`);
@@ -19683,14 +19683,14 @@ test("model-authored markup and third-party text stay untrusted", () => {
   assert.match(SRC, /_droppedBody \? "抓到的请求体/);
 });
 
-test("michael-compression 的档位与前缀在客户端两端都真的接上了", () => {
+test("openlumind-compression 的档位与前缀在客户端两端都真的接上了", () => {
   // 桌面版此前**发不出**档位头：AiConfig 没有对应字段，serde 默认忽略未知字段，
-  // 于是 JS 设的 michaelCompression 被静默丢弃。而客户端因为从 /api/me 看到了档位，
+  // 于是前端设的压缩档位会被静默丢弃。而客户端因为从 /api/me 看到了档位，
   // 已经关掉了本地压缩和棘轮裁剪 —— 三处压缩全不生效，长会话必然撞穿模型窗口。
   const ai = readFileSync(new URL("../src-tauri/src/ai.rs", import.meta.url), "utf8");
-  assert.match(ai, /pub michael_compression: Option<String>/,
-    "AiConfig 必须有 michael_compression 字段，否则桌面版发不出档位头");
-  assert.match(ai, /rb\.header\("x-michael-compression", tier\)/,
+  assert.match(ai, /pub openlumind_compression: Option<String>/,
+    "AiConfig 必须有 openlumind_compression 字段，否则桌面版发不出档位头");
+  assert.match(ai, /rb\.header\("x-openlumind-compression", tier\)/,
     "with_ide_headers 必须真的发出这个头");
   assert.match(ai, /matches!\(\*s, "1m" \| "2m" \| "5m"\)/,
     "只放行已知档位，不把任意字符串当档位发出去");
@@ -19702,7 +19702,7 @@ test("michael-compression 的档位与前缀在客户端两端都真的接上了
   assert.match(ai, /payload\["mc_prefix"\]/, "必须把前缀发给网关");
   assert.match(ai, /payload\["mc_prefix_covered"\]/, "桌面端必须把覆盖条数写进请求体");
   assert.match(SRC, /payload\.mc_prefix = String\(config\.mcPrefix\)/, "浏览器端也必须回发前缀");
-  assert.match(ai, /x-michael-compression-prefix/, "必须读取网关回传的前缀头");
+  assert.match(ai, /x-openlumind-compression-prefix/, "必须读取网关回传的前缀头");
   assert.match(ai, /CompressionPrefix \{/, "必须把前缀交给前端");
 
   // JS 侧：收得下、发得出、并且在本地改写历史后作废。

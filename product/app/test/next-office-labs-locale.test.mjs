@@ -10,7 +10,7 @@ import { launchBrowser, startAppServer } from "./helpers/browser.mjs";
 
 register();
 globalThis.React = React;
-const { MemoryStorage, LEGACY_STORAGE_KEYS } = await import("../src-next/core/storage/index.ts");
+const { MemoryStorage, SETTINGS_GROUPS_KEY } = await import("../src-next/core/storage/index.ts");
 const { setLocale } = await import("../src-next/shared/i18n/index.ts");
 const { enUS } = await import("../src-next/shared/i18n/messages.en-US.ts");
 const { zhCN } = await import("../src-next/shared/i18n/messages.zh-CN.ts");
@@ -26,7 +26,7 @@ const { TRANSLATED_SETTINGS_TABS, canonicalSettingsSectionTitle, localizeSetting
 
 const locales = { "zh-CN": zhCN, "en-US": enUS };
 const pages = { office: OfficeTab, labs: LabsTab };
-const groupsKey = LEGACY_STORAGE_KEYS.settingsGroups;
+const groupsKey = SETTINGS_GROUPS_KEY;
 const render = (id, locale, storage = new MemoryStorage()) => {
   setLocale(locale, { persist: false });
   return parse(renderToStaticMarkup(h(pages[id], { storage, tab: tabs.find(tab => tab.id === id) })));
