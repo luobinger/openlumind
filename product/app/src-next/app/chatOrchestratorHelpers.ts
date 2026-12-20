@@ -5,6 +5,7 @@
 
 import { ipc, type JsonObject, type JsonValue } from "../core/ipc";
 import type { ToolReceipt } from "../features/agent";
+import { readFileSummary } from "../features/agent/readFilePage";
 import type {
   ChatMessageAttachment,
   ChatMessageRecord,
@@ -176,6 +177,7 @@ export function serializeReceiptForCard(receipt: ToolReceipt, gateReason?: strin
     exitCode: receipt.exitCode ?? null,
     firstError: receipt.firstError,
     argsSummary: receipt.argsSummary,
+    readSummary: receipt.readPage && readFileSummary(receipt.readPage),
     content: receipt.content,
   });
 }

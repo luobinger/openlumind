@@ -22,7 +22,9 @@ import { staticToolSchema } from "./toolSchemas";
 import { validateAgentTaskArgs } from "./agentTaskStore";
 import { parseAskUserArgs } from "./askUserTool";
 import { validateKnowledgeSearchArgs } from "./knowledgeSearchTool";
+import { parseReadRange } from "./readFilePage";
 import {
+  TEXT_READ_TOOL_TYPES,
   AGENT_TASK_TOOL_NAMES,
   LSP_READ_ACTIONS,
   BROWSER_TOOL_NAMES,
@@ -197,7 +199,7 @@ export const WIRED_TOOL_CONTRACTS: Readonly<Record<string, ToolContractEntry>> =
     name: "read_file",
     status: "partial",
     planReadOnly: true,
-    gaps: ["offset/limit/pages 分页参数未映射：一次返回整文件"],
+    gaps: ["仅支持文本：read_text_file 仍整读（上限 5 MiB），前端按行分页；未接文档文本层与 pages 精确选页"],
   },
   // 完整按 Agent 目录参数计；Plan 只读子集仍需显式声明，不能由网关补回 args。
   read_skill: {
@@ -574,7 +576,7 @@ function deny(code: string, message: string): ToolCapabilityDecision {
 
 const IMPLEMENTED_TOOL_NAMES: ReadonlySet<string> = new Set([
   // 文件读写 / 编辑 / 搜索
-  "read_file", "read", "view_file", "read_text_file",
+  ...TEXT_READ_TOOL_TYPES,
   "write_file", "write", "write_to_file", "write_text_file",
   "edit_file", "edit", "replace_file_content", "edit_text_file",
   "read_dir", "list_dir", "list_project_files", "list_files",
@@ -939,6 +941,10 @@ export function checkToolCapability(
       "UNSUPPORTED_TOOL",
       `工具 "${type}" 尚未在 Next 桌面端接通，未执行；不要声称已执行或成功。`,
     );
+  }
+  if (TEXT_READ_TOOL_TYPES.has(type)) {
+    const parsed = parseReadRange(normalized);
+    return parsed.ok ? ALLOWED : deny(parsed.code, parsed.message);
   }
   if (type === "terminal") return checkTerminal(normalized);
   if (type === "fs") return checkFs(normalized);

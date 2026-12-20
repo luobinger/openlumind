@@ -48,6 +48,7 @@ export interface ReceiptLike {
   readonly stderr?: string;
   readonly combined?: string;
   readonly truncated?: boolean;
+  readonly readPage?: import("./readFilePage").ReadPage;
   readonly running?: boolean;
   readonly completed?: boolean;
   readonly cancelled?: boolean;

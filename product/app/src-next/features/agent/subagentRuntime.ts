@@ -27,6 +27,7 @@ import {
   type ReceiptLike,
 } from "./evidenceLedger";
 import type { ToolReceipt } from "./receipts";
+import { staticToolSchema } from "./toolSchemas";
 import {
   formatToolLoopMessages,
   runToolLoop,
@@ -190,11 +191,16 @@ export function createGatewaySubagentModelProvider(
 ): SubagentModelProvider {
   return async ({ model, taskId, role, history, systemPrompt, signal, emitDelta, headers, tools }) => {
     if (!model) throw new Error("MISSING_MODEL: 当前没有激活的模型。");
+    // 仅覆盖白名单内已有的 read_file；只发名字会让网关回填未接通的文档 pages。
+    const read = allowedTools?.has("read_file") && staticToolSchema("read_file", undefined, "subagent");
+    const bodyTools = read
+      ? [...(tools ?? []).filter(t => ((t.function ?? t) as { name?: string }).name !== "read_file"), read]
+      : tools;
     const stream = gateway.streamChatCompletions({
       body: {
         model,
         messages: formatToolLoopMessages(history, systemPrompt),
-        ...(tools?.length ? { tools } : {}),
+        ...(bodyTools?.length ? { tools: bodyTools } : {}),
       },
       signal,
       headers: {

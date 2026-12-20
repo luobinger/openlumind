@@ -44,6 +44,7 @@ import {
 } from "./knowledgeSearchTool";
 import { createDefaultAgentTaskStoragePort, type AgentTaskStoragePort } from "./agentTaskStore";
 import { handleAgentTaskTool } from "./taskToolHandlers";
+import { handleReadFile } from "./readFilePage";
 import { resolveDynamicMcpCall } from "./toolContract";
 import {
   buildAskUserAnswers,
@@ -658,8 +659,11 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
               attempted: false,
             });
           }
-          const text = await options.ipcPorts.files.readTextFile({ path: resolved });
-          return makeSuccessReceipt(operationId, toolName, call, text);
+          return await handleReadFile(options.ipcPorts.files, resolved, signal, {
+            operationId, toolName, call, raw,
+            ok: (content, opts) => makeSuccessReceipt(operationId, toolName, call, content, opts),
+            fail: (code, message, opts) => makeFailedReceipt(operationId, toolName, call, code, message, opts),
+          });
         }
 
         case "write_file":

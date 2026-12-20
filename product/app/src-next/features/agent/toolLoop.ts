@@ -39,9 +39,11 @@ import {
   type ToolReceipt,
 } from "./receipts";
 import { isExecutionUnknown, isTermtaskStarting } from "./termtaskState";
+import { readFileWireContent } from "./readFilePage";
 import {
   BROWSER_TOOL_NAMES,
   TERMINAL_TASK_TOOL_NAMES,
+  TEXT_READ_TOOL_TYPES,
   browserActionOf,
   commandForCall,
   dynamicMcpArgs,
@@ -143,7 +145,8 @@ export function formatToolLoopMessages(
         role: "tool",
         tool_call_id: item.toolCallId,
         name: wireToolName(item.toolName),
-        content: item.receipt.content || JSON.stringify({ ok: item.receipt.ok, status: item.receipt.status }),
+        content: readFileWireContent(item.receipt.readPage, item.receipt.content) ??
+          (item.receipt.content || JSON.stringify({ ok: item.receipt.ok, status: item.receipt.status })),
       });
     } else if (item.role === "assistant" && item.calls?.length) {
       const accepted = acceptedGuideCalls(history, index, item.calls);
@@ -1133,6 +1136,7 @@ export async function runToolLoop(
           running: rawReply?.running,
           completed: rawReply?.completed,
           truncated: rawReply?.truncated,
+          ...(ok && TEXT_READ_TOOL_TYPES.has(call.type) && rawReply?.readPage ? { readPage: rawReply.readPage } : {}),
           recheckRequired,
           ...(dispatchFailure ? { failure: dispatchFailure } : {}),
           raw: rawReply,
