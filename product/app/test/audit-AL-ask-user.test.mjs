@@ -562,10 +562,14 @@ test("AL strict approval: asking a question is not a privileged write and never 
 });
 
 // 桌面子代理有独立的网关工具白名单，不继承主 Agent 的技能或交互权限。
-test("AS63 子代理既不声明也不分发 read_skill 或其别名", async t => {
+test("AS63 子代理既不声明也不分发 read_skill、其别名或跟踪任务", async t => {
   const calls = [
     { id: "sub-name", name: "read_skill", args: { name: "docx" } },
     { id: "sub-args", name: "skill", args: { name: "docx", args: "x" } },
+    { id: "sub-create", name: "task_create", args: { subject: "X", description: "", metadata: {} } },
+    { id: "sub-update", name: "task_update", args: { taskId: "A", owner: "甲", activeForm: "处理中" } },
+    { id: "sub-get", name: "task_get", args: { taskId: "A" } },
+    { id: "sub-list", name: "task_list", args: {} },
   ];
   const { gatewayClient, requests } = makeGateway([{ calls }, { text: "完成" }]);
   const { subagentRunner } = createDesktopAgent({
@@ -581,6 +585,7 @@ test("AS63 子代理既不声明也不分发 read_skill 或其别名", async t =
     const names = request.headers.tools.split(",");
     assert.ok(names.includes("read_file"));
     assert.ok(!names.includes("read_skill") && !names.includes("skill"));
+    assert.ok(!names.some(name => name.startsWith("task_")));
   }
   assert.deepEqual(result.toolReceipts.map(r => [r.operationId, r.status, r.attempted, r.failure?.code]),
     calls.map(c => [c.id, "denied", false, "TOOL_NOT_IN_ALLOWED_SCOPE"]));

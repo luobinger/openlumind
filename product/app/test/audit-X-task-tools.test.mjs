@@ -19,6 +19,7 @@ import { register } from "tsx/esm/api";
 register();
 
 const {
+  AGENT_TASK_LIMITS,
   AGENT_TASK_STATUSES,
   AGENT_TASK_STORAGE_PREFIX,
   agentTaskScopeKey,
@@ -440,11 +441,11 @@ test("X task validation: invalid/unsupported args denied before approval with ze
         ["bad_missing_subject", "task_create", { description: "x" }],
         ["bad_empty_subject", "task_create", { subject: "   ", description: "x" }],
         ["bad_desc_type", "task_create", { subject: "x", description: 42 }],
-        ["bad_metadata", "task_create", { subject: "x", description: "y", metadata: { a: 1 } }],
+        ["bad_metadata", "task_create", { subject: "x", description: "y", metadata: [] }],
         ["bad_scope", "task_create", { subject: "x", description: "y", scope: "new_task" }],
-        ["bad_active_form", "task_create", { subject: "x", description: "y", activeForm: "做" }],
+        ["bad_active_form", "task_create", { subject: "x", description: "y", activeForm: "   " }],
         ["bad_blocks", "task_update", { taskId: "t1", addBlocks: ["t2", 3] }],
-        ["bad_owner", "task_update", { taskId: "t1", owner: "someone" }],
+        ["bad_owner", "task_update", { taskId: "t1", owner: "" }],
         ["bad_update_status", "task_update", { taskId: "t1", status: "done" }],
         ["bad_update_empty_id", "task_update", { taskId: "  ", status: "completed" }],
         ["bad_get_missing_id", "task_get", {}],
@@ -458,11 +459,11 @@ test("X task validation: invalid/unsupported args denied before approval with ze
     bad_missing_subject: "INVALID_TOOL_ARGUMENTS",
     bad_empty_subject: "INVALID_TOOL_ARGUMENTS",
     bad_desc_type: "INVALID_TOOL_ARGUMENTS",
-    bad_metadata: "UNSUPPORTED_TOOL_ARGUMENT",
+    bad_metadata: "INVALID_TOOL_ARGUMENTS",
     bad_scope: "UNSUPPORTED_TOOL_ARGUMENT",
-    bad_active_form: "UNSUPPORTED_TOOL_ARGUMENT",
+    bad_active_form: "INVALID_TOOL_ARGUMENTS",
     bad_blocks: "INVALID_TOOL_ARGUMENTS",
-    bad_owner: "UNSUPPORTED_TOOL_ARGUMENT",
+    bad_owner: "INVALID_TOOL_ARGUMENTS",
     bad_update_status: "INVALID_TOOL_ARGUMENTS",
     bad_update_empty_id: "INVALID_TOOL_ARGUMENTS",
     bad_get_missing_id: "INVALID_TOOL_ARGUMENTS",
@@ -480,6 +481,15 @@ test("X task validation: invalid/unsupported args denied before approval with ze
 
   // 能力门禁直接校验，错误码与执行层一致。
   assert.equal(validateAgentTaskArgs("task_create", { subject: "x", description: "y" }).ok, true);
+  assert.equal(
+    validateAgentTaskArgs("task_create", {
+      subject: "x",
+      description: "y",
+      activeForm: "  做验证  ",
+      metadata: { ticket: "HYD-1", list: [1, true, null] },
+    }).ok,
+    true,
+  );
   const unsupported = checkToolCapability({
     type: "task_create",
     subject: "x",
@@ -488,9 +498,21 @@ test("X task validation: invalid/unsupported args denied before approval with ze
   });
   assert.equal(unsupported.allowed, false);
   assert.equal(unsupported.code, "UNSUPPORTED_TOOL_ARGUMENT");
+  assert.match(unsupported.message, /没有既有业务语义/);
+  assert.match(unsupported.message, /产品决策/);
   const invalidStatus = checkToolCapability({ type: "task_update", taskId: "t1", status: "done" });
   assert.equal(invalidStatus.allowed, false);
   assert.equal(invalidStatus.code, "INVALID_TOOL_ARGUMENTS");
+  assert.equal(
+    checkToolCapability({
+      type: "task_update",
+      taskId: "t1",
+      activeForm: "做验证",
+      owner: "lumind",
+      metadata: { ticket: "HYD-1" },
+    }).allowed,
+    true,
+  );
   assert.equal(checkToolCapability({ type: "task_list" }).allowed, true);
   assert.equal(checkToolCapability({ type: "task_get", taskId: "t1" }).allowed, true);
   assert.equal(
@@ -555,6 +577,417 @@ test("X task missing ID and manual partial updates keep old semantics", async ()
   assert.match(list.content, /\[deleted\]/);
   assert.notEqual(JSON.stringify(storage.snapshot()), snapshotAfterMissing);
   assert.equal(missingGet.status, "failed");
+});
+
+test("AT task fields: create/update/readback persist activeForm, owner and metadata across rebuilt dispatch", async () => {
+  const storage = new MemoryStorage();
+  const sessionId = "at-fields-session";
+  const key = KEY(sessionId);
+  const dispatch = makeDispatch({ sessionId, port: createTaskPort(storage) });
+
+  const inputMetadata = { ticket: "HYD-104", tags: ["pump", "leak"], nested: { rev: 2 } };
+  const created = await dispatch(
+    {
+      type: "task_create",
+      subject: "检查泵体泄漏",
+      description: "复现压力掉零",
+      activeForm: "  检查泵体泄漏  ",
+      metadata: inputMetadata,
+    },
+    SIGNAL,
+  );
+  assert.equal(created.ok, true, created.content);
+  const task = receiptTask(created);
+  assert.equal(task.activeForm, "检查泵体泄漏", "activeForm 去首尾空白后持久化");
+  assert.deepEqual(task.metadata, inputMetadata);
+  assert.equal("owner" in task, false, "task_create 目录原件没有 owner，不得凭空写入");
+  assert.match(created.content, /activeForm：检查泵体泄漏/);
+  assert.match(created.content, /metadata：.*HYD-104/);
+  assert.notEqual(task.metadata, inputMetadata, "回执 metadata 必须是深拷贝");
+
+  // 修改输入对象或回执对象，都不得改变已落盘的嵌套值。
+  inputMetadata.ticket = "TAMPERED";
+  inputMetadata.tags.push("mutated");
+  task.metadata.tags.push("receipt-mutated");
+  const afterCreate = receiptTask(await dispatch({ type: "task_get", taskId: task.id }, SIGNAL));
+  assert.deepEqual(afterCreate.metadata, { ticket: "HYD-104", tags: ["pump", "leak"], nested: { rev: 2 } });
+
+  const stored = JSON.parse(storage.getItem(key));
+  assert.equal(stored.version, 3);
+  assert.equal(stored.format, "agent-tasks/fields");
+  assert.equal(stored.tasks[0].activeForm, "检查泵体泄漏");
+
+  const updated = await dispatch(
+    {
+      type: "task_update",
+      taskId: task.id,
+      activeForm: "复现泄漏",
+      owner: "  lumind  ",
+      metadata: { ticket: "HYD-104", stage: "verify" },
+      status: "in_progress",
+    },
+    SIGNAL,
+  );
+  assert.equal(updated.ok, true, updated.content);
+  const updatedTask = receiptTask(updated);
+  assert.equal(updatedTask.activeForm, "复现泄漏");
+  assert.equal(updatedTask.owner, "lumind");
+  assert.deepEqual(updatedTask.metadata, { ticket: "HYD-104", stage: "verify" }, "metadata 按全量替换语义更新");
+  assert.equal("tags" in updatedTask.metadata, false, "旧 metadata 键不能残留");
+  assert.equal(updated.raw.previousStatus, "pending");
+  assert.match(updated.content, /activeForm：复现泄漏/);
+  assert.match(updated.content, /owner：lumind/);
+  assert.match(updated.content, /metadata：.*verify/);
+
+  // 未提供 metadata 时保留原值；显式 {} 全量替换为空对象。
+  const kept = receiptTask(await dispatch({ type: "task_update", taskId: task.id, description: "补充描述" }, SIGNAL));
+  assert.equal(kept.activeForm, "复现泄漏");
+  assert.equal(kept.owner, "lumind");
+  assert.deepEqual(kept.metadata, { ticket: "HYD-104", stage: "verify" });
+  const emptied = receiptTask(await dispatch({ type: "task_update", taskId: task.id, metadata: {} }, SIGNAL));
+  assert.deepEqual(emptied.metadata, {}, "{} 是合法全量替换，不是清除指令");
+  assert.equal(emptied.owner, "lumind");
+  assert.equal(emptied.activeForm, "复现泄漏");
+
+  // 重建分发器，从持久化存储回读任务详情与列表回执。
+  const rebuilt = makeDispatch({ sessionId, port: createTaskPort(storage) });
+  const got = await rebuilt({ type: "task_get", taskId: task.id }, SIGNAL);
+  assert.equal(got.ok, true);
+  assert.match(got.content, /activeForm：复现泄漏/);
+  assert.match(got.content, /owner：lumind/);
+  assert.match(got.content, /metadata：\{\}/);
+  assert.deepEqual(receiptTask(got).metadata, {});
+  const list = await rebuilt({ type: "task_list" }, SIGNAL);
+  assert.equal(list.ok, true);
+  assert.match(list.content, /activeForm=复现泄漏/);
+  assert.match(list.content, /owner=lumind/);
+  assert.match(list.content, /metadata=\{\}/);
+  assert.deepEqual(list.raw.tasks[0].metadata, {});
+  list.raw.tasks[0].metadata.leaked = true;
+  const again = receiptTask(await rebuilt({ type: "task_get", taskId: task.id }, SIGNAL));
+  assert.deepEqual(again.metadata, {}, "修改列表回执不得污染存储");
+});
+
+test("AT task fields: label/metadata validation accepts exact bounds and rejects illegal structures", () => {
+  const checkCreate = (patch) => validateAgentTaskArgs("task_create", { subject: "x", description: "y", ...patch });
+  const checkUpdate = (patch) => validateAgentTaskArgs("task_update", { taskId: "t1", ...patch });
+
+  for (const value of ["a".repeat(200), "阀".repeat(200), "  正常标签  "]) {
+    assert.equal(checkCreate({ activeForm: value }).ok, true, JSON.stringify(value));
+    assert.equal(checkUpdate({ activeForm: value }).ok, true, JSON.stringify(value));
+    assert.equal(checkUpdate({ owner: value }).ok, true, JSON.stringify(value));
+  }
+  assert.equal(checkCreate({ activeForm: "  正常标签  " }).activeForm, "正常标签");
+  assert.equal(checkUpdate({ owner: "  负责人  " }).patch.owner, "负责人");
+  for (const value of ["", "   ", "a".repeat(201), "做\n验证", "做\u0000验证", "做\t验证", 42, null]) {
+    for (const [name, call] of [
+      ["task_create.activeForm", { type: "task_create", subject: "x", description: "y", activeForm: value }],
+      ["task_update.activeForm", { type: "task_update", taskId: "t1", activeForm: value }],
+      ["task_update.owner", { type: "task_update", taskId: "t1", owner: value }],
+    ]) {
+      const decision = checkToolCapability(call);
+      assert.equal(decision.allowed, false, `${name} ${JSON.stringify(value)}`);
+      assert.equal(decision.code, "INVALID_TOOL_ARGUMENTS", `${name} ${JSON.stringify(value)}`);
+    }
+  }
+
+  const circular = {};
+  circular.self = circular;
+  const accessor = {};
+  Object.defineProperty(accessor, "a", { enumerable: true, get: () => 1 });
+  const arrayAccessor = [1];
+  Object.defineProperty(arrayAccessor, 0, { enumerable: true, configurable: true, get: () => 1 });
+  const sparse = [1, 2];
+  delete sparse[0];
+  class SubArray extends Array {}
+  const nest = (depth) => {
+    let value = { leaf: true };
+    for (let index = 1; index < depth; index += 1) value = { child: value };
+    return value;
+  };
+  const nodes = (count) =>
+    Object.fromEntries(Array.from({ length: count }, (_, index) => [`k${index}`, index]));
+  const fillBytes = (extra) => {
+    const value = { a: "", b: "", c: "", d: "" };
+    const overhead = Buffer.byteLength(JSON.stringify(value));
+    let left = AGENT_TASK_LIMITS.metadataMaxBytes - overhead + extra;
+    for (const field of ["a", "b", "c", "d"]) {
+      const size = Math.min(AGENT_TASK_LIMITS.metadataMaxStringLength, left);
+      value[field] = "x".repeat(size);
+      left -= size;
+    }
+    return value;
+  };
+  const exactBytes = fillBytes(0);
+  assert.equal(Buffer.byteLength(JSON.stringify(exactBytes)), AGENT_TASK_LIMITS.metadataMaxBytes);
+  for (const [name, value] of [
+    ["empty", {}],
+    ["json_scalars", { a: null, b: [null, true, false, 0, -1.5, "x"] }],
+    ["exact_depth", nest(AGENT_TASK_LIMITS.metadataMaxDepth)],
+    ["exact_nodes", nodes(AGENT_TASK_LIMITS.metadataMaxNodes - 1)],
+    ["exact_key", { ["k".repeat(AGENT_TASK_LIMITS.metadataMaxKeyLength)]: 1 }],
+    ["exact_string", { s: "x".repeat(AGENT_TASK_LIMITS.metadataMaxStringLength) }],
+    ["exact_bytes", exactBytes],
+  ]) {
+    assert.equal(checkCreate({ metadata: value }).ok, true, name);
+    assert.equal(checkUpdate({ metadata: value }).ok, true, name);
+  }
+
+  const forbiddenProto = JSON.parse('{"__proto__":{"polluted":true}}');
+  const forbiddenConstructor = JSON.parse('{"constructor":{"prototype":{"polluted":true}}}');
+  const forbiddenPrototype = JSON.parse('{"prototype":1}');
+  const nestedForbidden = { inner: JSON.parse('{"__proto__":1}') };
+  for (const [name, value] of [
+    ["array", []],
+    ["null", null],
+    ["string", "x"],
+    ["number", 1],
+    ["boolean", true],
+    ["date", new Date()],
+    ["map", new Map()],
+    ["custom_proto", Object.create({ inherited: true })],
+    ["undefined_value", { a: undefined }],
+    ["nan", { a: Number.NaN }],
+    ["infinity", { a: Number.POSITIVE_INFINITY }],
+    ["negative_infinity", { a: Number.NEGATIVE_INFINITY }],
+    ["bigint", { a: 1n }],
+    ["function", { a: () => 1 }],
+    ["symbol_value", { a: Symbol("s") }],
+    ["symbol_key", { [Symbol("k")]: 1 }],
+    ["date_value", { a: new Date() }],
+    ["circular", circular],
+    ["accessor", accessor],
+    ["array_accessor", arrayAccessor],
+    ["sparse_array", sparse],
+    ["subclass_array", new SubArray(1, 2)],
+    ["empty_key", { "": 1 }],
+    ["blank_key", { "   ": 1 }],
+    ["control_key", { "a\u0001b": 1 }],
+    ["long_key", { ["k".repeat(AGENT_TASK_LIMITS.metadataMaxKeyLength + 1)]: 1 }],
+    ["long_string", { s: "x".repeat(AGENT_TASK_LIMITS.metadataMaxStringLength + 1) }],
+    ["too_deep", nest(AGENT_TASK_LIMITS.metadataMaxDepth + 1)],
+    ["too_many_nodes", nodes(AGENT_TASK_LIMITS.metadataMaxNodes)],
+    ["too_many_bytes", fillBytes(1)],
+    ["forbidden_proto", forbiddenProto],
+    ["forbidden_constructor", forbiddenConstructor],
+    ["forbidden_prototype", forbiddenPrototype],
+    ["nested_forbidden", nestedForbidden],
+  ]) {
+    const createDecision = checkToolCapability({ type: "task_create", subject: "x", description: "y", metadata: value });
+    assert.equal(createDecision.allowed, false, `task_create.${name}`);
+    assert.equal(createDecision.code, "INVALID_TOOL_ARGUMENTS", `task_create.${name}`);
+    const updateDecision = checkToolCapability({ type: "task_update", taskId: "t1", metadata: value });
+    assert.equal(updateDecision.allowed, false, `task_update.${name}`);
+    assert.equal(updateDecision.code, "INVALID_TOOL_ARGUMENTS", `task_update.${name}`);
+  }
+  assert.equal({}.polluted, undefined, "metadata 校验不得污染 Object.prototype");
+});
+
+test("AT task fields: invalid labels/metadata reject the whole patch atomically with zero storage access", async () => {
+  const storage = new MemoryStorage();
+  const sessionId = "at-atomic-session";
+  const calls = [];
+  const dispatch = makeDispatch({ sessionId, port: createTaskPort(storage, calls) });
+  const created = await dispatch(
+    { type: "task_create", subject: "原任务", description: "原描述", activeForm: "原形式", metadata: { k: "v" } },
+    SIGNAL,
+  );
+  assert.equal(created.ok, true);
+  const taskId = receiptTask(created).id;
+  const before = storage.snapshot();
+  calls.length = 0;
+  const forbidden = JSON.parse('{"__proto__":1}');
+  for (const call of [
+    { type: "task_update", taskId, subject: "篡改", status: "completed", activeForm: "   " },
+    { type: "task_update", taskId, subject: "篡改", owner: "" },
+    { type: "task_update", taskId, status: "completed", metadata: [] },
+    { type: "task_update", taskId, addBlocks: [taskId], metadata: forbidden },
+    { type: "task_create", subject: "不应创建", description: "x", activeForm: "a".repeat(201) },
+    { type: "task_create", subject: "不应创建", description: "x", metadata: forbidden },
+  ]) {
+    const receipt = await dispatch(call, SIGNAL);
+    assert.equal(receipt.ok, false, JSON.stringify(call));
+    assert.equal(receipt.failure.code, "INVALID_TOOL_ARGUMENTS", JSON.stringify(call));
+    assert.equal(receipt.attempted, false, JSON.stringify(call));
+    assert.equal(checkToolCapability(call).allowed, false, JSON.stringify(call));
+  }
+  assert.deepEqual(storage.snapshot(), before, "非法参数不得产生任何部分写入");
+  assert.equal(calls.length, 0, "非法参数在访问存储前被拒绝");
+  const after = receiptTask(await dispatch({ type: "task_get", taskId }, SIGNAL));
+  assert.equal(after.subject, "原任务");
+  assert.equal(after.status, "pending");
+  assert.equal(after.activeForm, "原形式");
+  assert.deepEqual(after.metadata, { k: "v" });
+});
+
+test("AT task fields: scope remains explicitly unsupported pending product decision", async () => {
+  const storage = new MemoryStorage();
+  const sessionId = "at-scope-session";
+  const dispatch = makeDispatch({ sessionId, port: createTaskPort(storage) });
+  for (const scope of ["first_task", "continuation", "new_task", "", "bogus"]) {
+    const call = { type: "task_create", subject: "x", description: "y", scope };
+    const decision = checkToolCapability(call);
+    assert.equal(decision.allowed, false, scope);
+    assert.equal(decision.code, "UNSUPPORTED_TOOL_ARGUMENT", scope);
+    assert.match(decision.message, /没有既有业务语义/);
+    assert.match(decision.message, /产品决策/);
+  }
+  const receipt = await dispatch(
+    { type: "task_create", subject: "x", description: "y", scope: "first_task" },
+    SIGNAL,
+  );
+  assert.equal(receipt.ok, false);
+  assert.equal(receipt.failure.code, "UNSUPPORTED_TOOL_ARGUMENT");
+  assert.equal(receipt.attempted, false);
+  assert.equal(storage.getItem(KEY(sessionId)), null, "scope 被拒绝且零写");
+});
+
+test("AT task fields: old v1/v2 envelopes stay readable and only new fields opt into v3", async () => {
+  const base = { id: "t1", subject: "旧一", description: "d", status: "pending", createdAt: 1, updatedAt: 1 };
+  const sessionId = "at-legacy-v1";
+  const key = KEY(sessionId);
+  const v1Raw = JSON.stringify({ version: 1, tasks: [base] });
+  const storage = new MemoryStorage({ [key]: v1Raw });
+  const dispatch = makeDispatch({ sessionId, port: createTaskPort(storage) });
+  const listed = await dispatch({ type: "task_list" }, SIGNAL);
+  assert.equal(listed.ok, true);
+  assert.equal("activeForm" in listed.raw.tasks[0], false);
+  assert.equal("owner" in listed.raw.tasks[0], false);
+  assert.equal("metadata" in listed.raw.tasks[0], false);
+  assert.equal(storage.getItem(key), v1Raw, "读取旧数据不触发迁移或改字节");
+  assert.equal((await dispatch({ type: "task_update", taskId: "t1", subject: "旧一改" }, SIGNAL)).ok, true);
+  assert.equal(JSON.parse(storage.getItem(key)).version, 1, "无新字段更新继续写旧格式");
+  const promoted = await dispatch(
+    { type: "task_update", taskId: "t1", owner: "lumind", metadata: { ticket: "OLD-1" } },
+    SIGNAL,
+  );
+  assert.equal(promoted.ok, true);
+  const storedV3 = JSON.parse(storage.getItem(key));
+  assert.equal(storedV3.version, 3);
+  assert.equal(storedV3.format, "agent-tasks/fields");
+  assert.equal(storedV3.tasks[0].owner, "lumind");
+  assert.deepEqual(storedV3.tasks[0].metadata, { ticket: "OLD-1" });
+  assert.equal("blocks" in storedV3.tasks[0], false);
+  assert.equal((await dispatch({ type: "task_update", taskId: "t1", description: "后续" }, SIGNAL)).ok, true);
+  assert.equal(JSON.parse(storage.getItem(key)).version, 3, "已有新字段后不降级信封");
+
+  const sessionV2 = "at-legacy-v2";
+  const keyV2 = KEY(sessionV2);
+  const v2Raw = JSON.stringify({
+    version: 2,
+    format: "agent-tasks/blocks",
+    tasks: [{ ...base, blocks: ["t2"] }, { ...base, id: "t2", subject: "旧二" }],
+  });
+  const storageV2 = new MemoryStorage({ [keyV2]: v2Raw });
+  const dispatchV2 = makeDispatch({ sessionId: sessionV2, port: createTaskPort(storageV2) });
+  const listV2 = await dispatchV2({ type: "task_list" }, SIGNAL);
+  assert.equal(listV2.ok, true);
+  assert.deepEqual(listV2.raw.tasks[1].blockedBy, ["t1"]);
+  assert.equal(storageV2.getItem(keyV2), v2Raw);
+  assert.equal((await dispatchV2({ type: "task_update", taskId: "t2", description: "new" }, SIGNAL)).ok, true);
+  assert.equal(JSON.parse(storageV2.getItem(keyV2)).version, 2, "无新字段更新保持 v2 依赖信封");
+  const promotedV2 = await dispatchV2(
+    { type: "task_update", taskId: "t2", activeForm: "处理中" },
+    SIGNAL,
+  );
+  assert.equal(promotedV2.ok, true, promotedV2.content);
+  const storedV2 = JSON.parse(storageV2.getItem(keyV2));
+  assert.equal(storedV2.version, 3);
+  assert.equal(storedV2.format, "agent-tasks/fields");
+  assert.deepEqual(storedV2.tasks[0].blocks, ["t2"], "升级 v3 时保留既有依赖边");
+  assert.equal(storedV2.tasks[1].activeForm, "处理中");
+  assert.ok(storedV2.tasks.every(task => !("blockedBy" in task)));
+  const rebuiltList = await dispatchV2({ type: "task_list" }, SIGNAL);
+  assert.deepEqual(rebuiltList.raw.tasks.map(task => [task.activeForm, task.blocks, task.blockedBy]), [
+    [undefined, ["t2"], []],
+    ["处理中", [], ["t1"]],
+  ]);
+
+  const sessionTransition = "at-legacy-transition";
+  const keyTransition = KEY(sessionTransition);
+  const transitionRaw = JSON.stringify({
+    version: 1,
+    tasks: [{ ...base, blocks: ["t2"] }, { ...base, id: "t2" }],
+  });
+  const storageTransition = new MemoryStorage({ [keyTransition]: transitionRaw });
+  const dispatchTransition = makeDispatch({ sessionId: sessionTransition, port: createTaskPort(storageTransition) });
+  assert.deepEqual((await dispatchTransition({ type: "task_get", taskId: "t1" }, SIGNAL)).raw.task.blocks, ["t2"]);
+  assert.equal(storageTransition.getItem(keyTransition), transitionRaw);
+  assert.equal(
+    (await dispatchTransition({ type: "task_update", taskId: "t1", metadata: { kept: true } }, SIGNAL)).ok,
+    true,
+  );
+  const storedTransition = JSON.parse(storageTransition.getItem(keyTransition));
+  assert.equal(storedTransition.version, 3);
+  assert.deepEqual(storedTransition.tasks[0].blocks, ["t2"]);
+  assert.deepEqual(storedTransition.tasks[0].metadata, { kept: true });
+});
+
+test("AT task fields: corrupted stored fields reject reads and writes without overwriting", async () => {
+  const sessionId = "at-corrupt-v3";
+  const key = KEY(sessionId);
+  const base = { id: "t1", subject: "s", description: "d", status: "pending", createdAt: 1, updatedAt: 1 };
+  const rawV3 = (patch) => JSON.stringify({ version: 3, format: "agent-tasks/fields", tasks: [{ ...base, ...patch }] });
+  const rawMetadata = (json) => `${JSON.stringify(base).slice(0, -1)},"metadata":${json}}`;
+  const envelopeWithMetadata = (json) =>
+    `{"version":3,"format":"agent-tasks/fields","tasks":[${rawMetadata(json)}]}`;
+  const rawCases = [
+    rawV3({ activeForm: "  padded" }),
+    rawV3({ activeForm: "" }),
+    rawV3({ activeForm: "a".repeat(AGENT_TASK_LIMITS.taskLabelMaxLength + 1) }),
+    rawV3({ activeForm: "bad\nline" }),
+    rawV3({ activeForm: 42 }),
+    rawV3({ owner: "" }),
+    rawV3({ owner: "bad\u0007" }),
+    rawV3({ owner: null }),
+    rawV3({ metadata: null }),
+    rawV3({ metadata: [] }),
+    rawV3({ metadata: "x" }),
+    rawV3({ metadata: { a: "x".repeat(AGENT_TASK_LIMITS.metadataMaxStringLength + 1) } }),
+    envelopeWithMetadata('{"__proto__":{"polluted":true}}'),
+    envelopeWithMetadata('{"constructor":{"prototype":{"polluted":true}}}'),
+    envelopeWithMetadata(`${'{"a":'.repeat(AGENT_TASK_LIMITS.metadataMaxDepth + 1)}1${"}".repeat(AGENT_TASK_LIMITS.metadataMaxDepth + 1)}`),
+  ];
+  for (const raw of rawCases) {
+    const storage = new MemoryStorage({ [key]: raw });
+    const calls = [];
+    const dispatch = makeDispatch({ sessionId, port: createTaskPort(storage, calls) });
+    for (const call of [
+      { type: "task_list" },
+      { type: "task_get", taskId: "t1" },
+      { type: "task_update", taskId: "t1", description: "overwrite" },
+      { type: "task_create", subject: "new", description: "x" },
+    ]) {
+      const receipt = await dispatch(call, SIGNAL);
+      assert.equal(receipt.ok, false, `${call.type}: ${raw}`);
+      assert.equal(receipt.failure.code, "AGENT_TASK_STORE_CORRUPT", `${call.type}: ${raw}`);
+    }
+    assert.equal(storage.getItem(key), raw, "损坏数据不得被覆盖");
+    assert.equal(calls.some(([cmd]) => cmd === "agent_task_write"), false);
+  }
+
+  const validRaw = JSON.stringify({
+    version: 3,
+    format: "agent-tasks/fields",
+    tasks: [
+      { ...base, activeForm: "进行中", owner: "lumind", metadata: { ticket: "A1", tags: ["x"] } },
+      { ...base, id: "t2", subject: "第二" },
+    ],
+  });
+  const storage = new MemoryStorage({ [key]: validRaw });
+  const dispatch = makeDispatch({ sessionId, port: createTaskPort(storage) });
+  const got = await dispatch({ type: "task_get", taskId: "t1" }, SIGNAL);
+  assert.equal(got.ok, true, got.content);
+  assert.equal(got.raw.task.activeForm, "进行中");
+  assert.equal(got.raw.task.owner, "lumind");
+  assert.deepEqual(got.raw.task.metadata, { ticket: "A1", tags: ["x"] });
+  assert.equal(storage.getItem(key), validRaw, "读取合法 v3 不改字节");
+  assert.equal((await dispatch({ type: "task_update", taskId: "t2", description: "changed" }, SIGNAL)).ok, true);
+  const updatedEnvelope = JSON.parse(storage.getItem(key));
+  assert.equal(updatedEnvelope.version, 3);
+  assert.equal(updatedEnvelope.format, "agent-tasks/fields");
+  assert.equal(updatedEnvelope.tasks[0].owner, "lumind");
+  assert.deepEqual(updatedEnvelope.tasks[0].metadata, { ticket: "A1", tags: ["x"] });
 });
 
 // ---------------------------------------------------------------------------
@@ -955,31 +1388,43 @@ test("X task contract: narrowed schemas, Plan read-only, old catalog untouched, 
   assert.equal(WIRED_TOOL_CONTRACTS.task_get.planReadOnly, true);
   assert.equal(WIRED_TOOL_CONTRACTS.task_list.planReadOnly, true);
   assert.equal(WIRED_TOOL_CONTRACTS.task_create.status, "partial");
-  assert.equal(WIRED_TOOL_CONTRACTS.task_update.status, "partial");
+  assert.equal(WIRED_TOOL_CONTRACTS.task_update.status, "complete");
   assert.equal(WIRED_TOOL_CONTRACTS.task_create.planReadOnly, undefined);
   assert.equal(WIRED_TOOL_CONTRACTS.task_update.planReadOnly, undefined);
-  assert.ok(WIRED_TOOL_CONTRACTS.task_create.gaps.some((gap) => /activeForm|metadata|scope/.test(gap)));
-  assert.ok(
-    WIRED_TOOL_CONTRACTS.task_update.gaps.some((gap) => /owner|metadata|activeForm/.test(gap)),
-  );
+  assert.ok(WIRED_TOOL_CONTRACTS.task_create.gaps.some((gap) => /scope/.test(gap)));
+  assert.match(WIRED_TOOL_CONTRACTS.task_create.gaps.join(" "), /产品决策/);
+  assert.deepEqual(WIRED_TOOL_CONTRACTS.task_update.gaps, []);
 
   const schemas = Object.fromEntries(
     agentPlan.bodyTools.map((tool) => [tool.function.name, tool.function.parameters]),
   );
-  assert.deepEqual(Object.keys(schemas.task_create.properties).sort(), ["description", "subject"]);
+  assert.deepEqual(Object.keys(schemas.task_create.properties).sort(), [
+    "activeForm",
+    "description",
+    "metadata",
+    "subject",
+  ]);
+  assert.deepEqual(schemas.task_create.properties.activeForm, { type: "string" });
+  assert.deepEqual(schemas.task_create.properties.metadata, { type: "object" });
   assert.deepEqual(schemas.task_create.required, ["subject", "description"]);
   assert.deepEqual(Object.keys(schemas.task_get.properties), ["taskId"]);
   assert.deepEqual(schemas.task_get.required, ["taskId"]);
   assert.deepEqual(schemas.task_list.properties, {});
   assert.deepEqual(schemas.task_list.required, []);
   assert.deepEqual(Object.keys(schemas.task_update.properties).sort(), [
+    "activeForm",
     "addBlockedBy",
     "addBlocks",
     "description",
+    "metadata",
+    "owner",
     "status",
     "subject",
     "taskId",
   ]);
+  assert.deepEqual(schemas.task_update.properties.activeForm, { type: "string" });
+  assert.deepEqual(schemas.task_update.properties.owner, { type: "string" });
+  assert.deepEqual(schemas.task_update.properties.metadata, { type: "object" });
   assert.deepEqual(schemas.task_update.properties.status.enum, [
     "pending",
     "in_progress",
@@ -987,12 +1432,8 @@ test("X task contract: narrowed schemas, Plan read-only, old catalog untouched, 
     "deleted",
   ]);
   assert.deepEqual(schemas.task_update.required, ["taskId"]);
-  for (const unsupported of ["activeForm", "metadata", "scope"]) {
-    assert.equal(unsupported in schemas.task_create.properties, false, `task_create.${unsupported}`);
-  }
-  for (const unsupported of ["activeForm", "metadata", "owner"]) {
-    assert.equal(unsupported in schemas.task_update.properties, false, `task_update.${unsupported}`);
-  }
+  assert.equal("scope" in schemas.task_create.properties, false, "task_create.scope 无既有业务语义，不下发");
+  assert.equal("owner" in schemas.task_create.properties, false, "task_create 目录原件没有 owner");
   const planPlan = buildToolRequestPlan({ gatewayMode: "plan" });
   assert.equal(planPlan.staticTools.includes("task_create"), false);
   assert.equal(planPlan.staticTools.includes("task_update"), false);
@@ -1055,6 +1496,18 @@ test("X task concurrency and duplicates: parallel creates keep every task with u
   const finalTask = receiptTask(await dispatch({ type: "task_get", taskId: ids[0] }, SIGNAL));
   assert.ok(["in_progress", "completed"].includes(finalTask.status), "最终状态合法");
   assert.equal(JSON.parse(storage.getItem(KEY("x-concurrent"))).tasks.length, 13);
+
+  const fieldUpdates = await Promise.all([
+    dispatch({ type: "task_update", taskId: ids[0], activeForm: "形式甲" }, SIGNAL),
+    dispatch({ type: "task_update", taskId: ids[0], owner: "负责人乙" }, SIGNAL),
+    dispatch({ type: "task_update", taskId: ids[0], metadata: { ticket: "M-1", flags: ["a"] } }, SIGNAL),
+  ]);
+  assert.ok(fieldUpdates.every((receipt) => receipt.ok), "并发更新不同新字段全部成功");
+  const merged = receiptTask(await dispatch({ type: "task_get", taskId: ids[0] }, SIGNAL));
+  assert.equal(merged.activeForm, "形式甲");
+  assert.equal(merged.owner, "负责人乙");
+  assert.deepEqual(merged.metadata, { ticket: "M-1", flags: ["a"] });
+  assert.ok(["in_progress", "completed"].includes(merged.status), "其余字段不丢失");
 });
 
 test("X task host identity: missing host session fails NO_SESSION without using model sessionId or memory fallback", async () => {
@@ -1239,9 +1692,12 @@ test("AE63: reject whole patch on bad arguments, foreign IDs, self, direct and c
       assert.equal((await update("B", { [field]: value })).failure.code, "INVALID_TOOL_ARGUMENTS");
     }
   }
-  for (const field of ["owner", "activeForm", "metadata"]) {
-    assert.equal((await update("B", { addBlocks: ["D"], [field]: "x" })).failure.code, "UNSUPPORTED_TOOL_ARGUMENT");
+  for (const [field, value] of [["owner", ""], ["activeForm", "   "], ["metadata", "x"]]) {
+    const call = aeUpdate("B", { addBlocks: ["D"], [field]: value });
+    assert.equal(checkToolCapability(call).allowed, false, field);
+    assert.equal((await update("B", { addBlocks: ["D"], [field]: value })).failure.code, "INVALID_TOOL_ARGUMENTS", field);
   }
+  assert.deepEqual(storage.snapshot(), snapshot, "非法新字段整单拒绝，不写入依赖或其它字段");
   assert.equal(calls.length, 0);
   for (const [id, patch] of [
     ["B", { addBlocks: ["D", "unknown"] }], ["B", { addBlocks: ["D"], addBlockedBy: ["foreign"], sessionId: "other" }],
@@ -1352,6 +1808,29 @@ test("AE63: unavailable readback leaves one complete unacknowledged envelope", a
   const { tasks } = JSON.parse(inner.getItem(aeKey));
   assert.equal(tasks[1].subject, "changed");
   assert.deepEqual(tasks.map(task => task.blocks ?? []), [["B"], ["C"], [], []]);
+});
+
+// 旧写者在锁内重读时只识别 v1 和 agent-tasks/blocks v2。混合补丁一旦退回这两种信封，
+// 即使是无关创建也会把 metadata 投影掉。反过来，成环失败也不能先落一半字段。
+test("AV63: v2 links and v3 fields survive mixed patches, failed cycles and unrelated writes", async () => {
+  const { storage, send, update } = aeFixture();
+  assert.equal((await update("A", { addBlocks: ["B"] })).ok, true);
+  const stored = () => JSON.parse(storage.getItem(aeKey));
+  assert.equal(stored().version, 2);
+  const metadata = { ticket: "joint", parts: [1, 2] };
+  const result = await update("B", { addBlocks: ["C"], owner: "甲", metadata });
+  assert.equal(result.ok, true, result.content);
+  const before = storage.getItem(aeKey);
+  assert.deepEqual([stored().version, stored().format], [3, "agent-tasks/fields"]);
+  assert.equal((await update("B", { addBlocks: ["A"], owner: "乙", metadata: {} })).failure?.code,
+    "AGENT_TASK_INVALID_DEPENDENCY");
+  assert.equal(storage.getItem(aeKey), before);
+  assert.equal((await send({ type: "task_create", subject: "其他", description: "" })).ok, true);
+  assert.equal((await update("D", { addBlockedBy: ["B"] })).ok, true);
+  const { task } = (await send({ type: "task_get", taskId: "B" })).raw;
+  assert.deepEqual([task.blockedBy, task.blocks, task.owner, task.metadata], [["A"], ["C", "D"], "甲", metadata]);
+  assert.deepEqual([stored().version, stored().format], [3, "agent-tasks/fields"]);
+  assert.ok(stored().tasks.every(item => !("blockedBy" in item)));
 });
 
 // AD 接受所有 version=1 的 tasks 并只写回已知字段，连创建无关任务都会抹掉整张图。

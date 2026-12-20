@@ -543,11 +543,25 @@ test("E2 contract: full 92-entry catalog report is recomputable with complete/pa
   });
   assert.ok(report.complete.includes("read_skill"));
   assert.ok(!report.partial.includes("read_skill"));
-  for (const name of ["task_create", "task_update", "knowledge_search"]) {
+  // 同一份 Agent 请求中，更新参数须与目录一致；创建只能缺没有业务语义的 scope。
+  const agentTools = buildToolRequestPlan({ gatewayMode: "agent" }).bodyTools;
+  for (const name of ["task_create", "task_update"]) {
+    const catalog = CATALOG.find(entry => entry.function.name === name).function.parameters;
+    const properties = { ...catalog.properties };
+    if (name === "task_create") {
+      assert.deepEqual(properties.scope.enum, ["first_task", "continuation", "new_task"]);
+      delete properties.scope;
+      assert.equal(WIRED_TOOL_CONTRACTS.task_create.gaps.length, 1);
+      assert.match(WIRED_TOOL_CONTRACTS.task_create.gaps[0], /scope/);
+    }
+    assert.deepEqual(agentTools.find(tool => tool.function.name === name)?.function.parameters,
+      { ...catalog, properties, additionalProperties: false }, name);
+  }
+  for (const name of ["task_create", "knowledge_search"]) {
     assert.equal(report.partial.includes(name), true, `${name} 未接线的目录参数必须归入部分支持`);
     assert.ok(WIRED_TOOL_CONTRACTS[name].gaps.length > 0, `${name} 必须列出缺口`);
   }
-  for (const name of ["task_get", "task_list", "load_guide"]) {
+  for (const name of ["task_get", "task_list", "task_update", "load_guide"]) {
     assert.equal(report.complete.includes(name), true, `${name} 目录参数已全部接线`);
   }
   assertToolContractBreakdown(report);
@@ -591,6 +605,26 @@ test("AS63 read_skill 的能力边界与 Agent、Plan、Ask 和子代理声明�
     assert.equal(check("plan").allowed, true);
     for (const args of ["", "x", null, false, {}]) {
       assert.equal(check("plan", { args }).code, "PLAN_MODE_READ_ONLY");
+    }
+  }
+});
+
+// 分发白名单能拦截子代理，但若单独调用能力门禁仍放行，两个入口对同一份任务会给出相反结论。
+test("AV63 task permissions match the advertised scope even before desktop dispatch", () => {
+  for (const call of [
+    { type: "task_create", subject: "校核", description: "", activeForm: "校核中", metadata: {} },
+    { type: "task_update", taskId: "A", owner: "甲", metadata: { part: 1 } },
+    { type: "task_get", taskId: "A" },
+    { type: "task_list" },
+  ]) {
+    for (const gatewayMode of ["agent", "ui", "plan", "chat", "ask", "subagent", "reviewer", "explorer"]) {
+      const decision = checkToolCapability(call, { gatewayMode });
+      const read = call.type === "task_get" || call.type === "task_list";
+      const allowed = ["agent", "ui"].includes(gatewayMode) || (gatewayMode === "plan" && read);
+      assert.equal(advertisedStaticToolNames({ gatewayMode }).includes(call.type), allowed);
+      assert.equal(decision.allowed, allowed, `${gatewayMode}.${call.type}`);
+      if (!allowed) assert.equal(decision.code, gatewayMode === "plan" ? "PLAN_MODE_READ_ONLY" :
+        ["chat", "ask"].includes(gatewayMode) ? "ASK_MODE_NO_TOOLS" : "MODE_TOOL_DISABLED");
     }
   }
 });
@@ -880,7 +914,9 @@ test("E2 capability gate: unsupported tools/actions/args deny before approval wi
     ["bad_fs_format", "fs", { action: "format", path: "a.ts" }],
     ["bad_terminal_keys", "terminal", { action: "send", id: 3, text: "echo hi", keys: ["Enter"] }],
     ["bad_task_missing", "task_create", { description: "x" }],
-    ["bad_task_metadata", "task_create", { subject: "x", description: "y", metadata: { a: 1 } }],
+    ["bad_task_metadata", "task_create", { subject: "x", description: "y", metadata: [] }],
+    ["bad_task_active_form", "task_create", { subject: "x", description: "y", activeForm: "   " }],
+    ["bad_task_owner", "task_update", { taskId: "t1", owner: "" }],
     ["bad_task_scope", "task_create", { subject: "x", description: "y", scope: "new_task" }],
     ["bad_task_status", "task_update", { taskId: "t1", status: "bogus" }],
     ["bad_lsp_rename", "lsp", { action: "rename", path: "a.ts", line: 1, symbol: "x" }],
@@ -903,7 +939,9 @@ test("E2 capability gate: unsupported tools/actions/args deny before approval wi
     bad_fs_format: "UNSUPPORTED_TOOL_ACTION",
     bad_terminal_keys: "UNSUPPORTED_TOOL_ARGUMENT",
     bad_task_missing: "INVALID_TOOL_ARGUMENTS",
-    bad_task_metadata: "UNSUPPORTED_TOOL_ARGUMENT",
+    bad_task_metadata: "INVALID_TOOL_ARGUMENTS",
+    bad_task_active_form: "INVALID_TOOL_ARGUMENTS",
+    bad_task_owner: "INVALID_TOOL_ARGUMENTS",
     bad_task_scope: "UNSUPPORTED_TOOL_ARGUMENT",
     bad_task_status: "INVALID_TOOL_ARGUMENTS",
     bad_lsp_rename: "UNSUPPORTED_TOOL_ACTION",
@@ -937,6 +975,26 @@ test("E2 capability gate: unsupported tools/actions/args deny before approval wi
   assert.equal(checkToolCapability({ type: "task_update", taskId: "t1", status: "completed" }).allowed, true);
   assert.equal(
     checkToolCapability({ type: "task_create", subject: "x", description: "y", metadata: { a: 1 } }).allowed,
+    true,
+  );
+  assert.equal(
+    checkToolCapability({ type: "task_create", subject: "x", description: "y", metadata: [] }).allowed,
+    false,
+  );
+  assert.equal(
+    checkToolCapability({ type: "task_create", subject: "x", description: "y", metadata: [] }).code,
+    "INVALID_TOOL_ARGUMENTS",
+  );
+  assert.equal(
+    checkToolCapability({ type: "task_create", subject: "x", description: "y", activeForm: "做验证" }).allowed,
+    true,
+  );
+  assert.equal(
+    checkToolCapability({ type: "task_update", taskId: "t1", activeForm: "做验证", owner: "甲", metadata: { k: "v" } }).allowed,
+    true,
+  );
+  assert.equal(
+    checkToolCapability({ type: "task_update", taskId: "t1", owner: "   " }).allowed,
     false,
   );
   assert.equal(

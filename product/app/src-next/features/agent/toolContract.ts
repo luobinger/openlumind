@@ -226,7 +226,7 @@ export const WIRED_TOOL_CONTRACTS: Readonly<Record<string, ToolContractEntry>> =
     name: "task_create",
     status: "partial",
     gaps: [
-      "activeForm/metadata/scope 未接线：旧版与 Next 只持久化 subject/description，未支持参数会被能力门禁拒绝",
+      "scope（first_task/continuation/new_task）在旧版与 Next 都没有既有业务语义，需产品决策；带 scope 调用会被能力门禁明确拒绝",
     ],
   },
   task_get: {
@@ -243,10 +243,8 @@ export const WIRED_TOOL_CONTRACTS: Readonly<Record<string, ToolContractEntry>> =
   },
   task_update: {
     name: "task_update",
-    status: "partial",
-    gaps: [
-      "activeForm/owner/metadata 未接线：支持 taskId 与 subject/description/status 及新增依赖，未支持参数会被能力门禁拒绝",
-    ],
+    status: "complete",
+    gaps: [],
   },
   terminal: {
     name: "terminal",
@@ -868,6 +866,10 @@ function checkAgentTask(
   const mode = String(context.gatewayMode ?? "").trim().toLowerCase();
   if (mode === "chat" || mode === "ask") {
     return deny("ASK_MODE_NO_TOOLS", `Ask 模式不执行工具，已拦截“${type}”。未执行。`);
+  }
+  // 桌面子代理另有白名单，独立能力检查也不能把主会话的任务读写权授给未声明的模式。
+  if (mode && !["agent", "ui", "plan"].includes(mode)) {
+    return deny("MODE_TOOL_DISABLED", `当前模式不可调用跟踪任务工具“${type}”。未执行。`);
   }
   if (mode === "plan" && (type === "task_create" || type === "task_update")) {
     return deny("PLAN_MODE_READ_ONLY", `Plan 只允许只读调查与规划，已拦截工具“${type}”。未执行。`);

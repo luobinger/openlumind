@@ -247,7 +247,7 @@ async function runScenario(t, options = {}) {
     },
     storage,
   );
-  const sessionId = `af-${Math.random().toString(36).slice(2, 10)}`;
+  const sessionId = options.sessionId ?? `af-${Math.random().toString(36).slice(2, 10)}`;
   const dispatch = createDesktopToolDispatch({
     getWorkspaceRoot: () => "/ws/fixture",
     getSessionId: () => sessionId,
@@ -268,9 +268,10 @@ async function runScenario(t, options = {}) {
       prompts.push({ call, decision });
       return options.decide ? await options.decide({ call, decision, signal, orchestrator, prompts }) : false;
     },
-    toolDispatch: async (call, signal) => {
+    sessionsPersist: options.sessionsPersist,
+    toolDispatch: async (call, signal, beforeTaskWrite) => {
       dispatchCalls.push({ type: call.type, call });
-      return await (options.dispatch ?? dispatch)(call, signal);
+      return await (options.dispatch ?? dispatch)(call, signal, beforeTaskWrite);
     },
     mcpToolsProvider: () => [],
     wave3Deps: {
@@ -368,7 +369,9 @@ function toResponsesBody(chatBody) {
       input.push({ role: message.role, content: message.content });
     }
   }
-  return { model: chatBody.model, input };
+  // 不能只转历史而漏掉本轮显式窄声明，否则网关会按名补回目录中的 args 或 scope。
+  const tools = chatBody.tools?.map(tool => ({ type: tool.type, ...tool.function }));
+  return { model: chatBody.model, input, tools };
 }
 
 function toAnthropicBody(chatBody) {
@@ -397,7 +400,10 @@ function toAnthropicBody(chatBody) {
       messages.push({ role: message.role, content: message.content });
     }
   }
-  return { model: chatBody.model, max_tokens: 1024, messages };
+  const tools = chatBody.tools?.map(({ function: fn }) => ({
+    name: fn.name, description: fn.description, input_schema: fn.parameters,
+  }));
+  return { model: chatBody.model, max_tokens: 1024, messages, tools };
 }
 
 function prepareThreeWires(chatBody, request) {
@@ -1066,8 +1072,12 @@ test("AS63 read_skill 与 load_guide 同批，三协议下一轮保留公开名�
   assert.equal(requests.length, 2);
   assert.deepEqual(result.receipts.map(r => [r.operationId, r.status]), [["doc", "executed"], ["guide", "executed"]]);
   assert.ok(result.receipts[0].content.endsWith(`正文[${args.args}]`));
-  const replies = result.receipts.map(r => [r.operationId, r.content]);
-  for (const [wire, { messages }] of Object.entries(prepareThreeWires(requests[1].body, requests[1]))) {
+  assertWireReceipts(prepareThreeWires(requests[1].body, requests[1]), batch, result.receipts);
+});
+
+function assertWireReceipts(prepared, batch, receipts) {
+  const replies = receipts.map(r => [r.operationId, r.content]);
+  for (const [wire, { messages }] of Object.entries(prepared)) {
     const blocks = messages.flatMap(m => Array.isArray(m.content) ? m.content : []);
     const calls = wire === "chat" ? messages.flatMap(m => m.tool_calls ?? []).map(c => [c.id, c.function.name, JSON.parse(c.function.arguments)])
       : wire === "responses" ? messages.filter(m => m.type === "function_call").map(c => [c.call_id, c.name, JSON.parse(c.arguments)])
@@ -1077,6 +1087,74 @@ test("AS63 read_skill 与 load_guide 同批，三协议下一轮保留公开名�
       : blocks.filter(b => b.type === "tool_result").map(b => [b.tool_use_id, b.content]);
     assert.deepEqual(calls, batch, wire);
     assert.deepEqual(outputs, replies, wire);
+  }
+}
+
+// 单测各自的 Agent / Plan 声明，抓不到同一批里旧权限跨过 enter、或回放时把两套参数串到一起。
+test("AV63 三协议同批技能与跟踪任务：enter 前持久化、之后只读，逐号配对成功和拒绝回执", async t => {
+  const { agentTaskScopeKey, createStorageAgentTaskPort } = await import("../src-next/features/agent/agentTaskStore.ts");
+  const sessionId = "av63-batch";
+  const key = agentTaskScopeKey(sessionId);
+  const tasks = ["A", "B"].map(id => ({ id, subject: id, description: "", createdAt: 1, updatedAt: 1, status: "pending" }));
+  const storage = new MemoryStorage({ [key]: JSON.stringify({ version: 1, tasks }) });
+  const fixture = createPorts();
+  fixture.ports.agentTasks = createStorageAgentTaskPort(() => storage);
+  const skill = { name: "docx", args: "原文 $& $ARGUMENTS" };
+  const create = { subject: "校核", description: "", activeForm: "校核中", metadata: { stage: 1 } };
+  const update = { taskId: "A", addBlocks: ["B"], activeForm: "复核中", owner: "甲", metadata: { tags: ["液压"] } };
+  const batch = [
+    ["skill-ok", "read_skill", skill], ["create", "task_create", create], ["update", "task_update", update],
+    ["scope", "task_create", { ...create, scope: "new_task" }], ["enter", "enter_plan_mode", {}],
+    ["skill-no", "read_skill", { ...skill, args: "拒绝" }], ["create-no", "task_create", create],
+    ["update-no", "task_update", { taskId: "A", owner: "乙", metadata: {} }], ["get", "task_get", { taskId: "A" }],
+  ];
+  const reads = [], events = [];
+  const { result, requests, prompts, dispatchCalls } = await runScenario(t, {
+    fixture, sessionId, turns: [batch, { text: "只读调查完成" }], decide: () => true,
+    sessionsPersist: { async appendTranscriptEvent(_, event) { events.push(event); } },
+    invoke: async command => {
+      if (command === "skills_dir") return "/mem/skills";
+      if (command === "read_dir") return [{ name: "docx" }];
+      if (command === "read_text_file") { reads.push(command); return "正文[$ARGUMENTS]"; }
+      return { enabled: false };
+    },
+  });
+  assert.equal(result.outcome, "success");
+  assert.deepEqual(requests.map(r => r.headers["x-ide-mode"]), ["agent", "plan"]);
+  assert.ok(events.some(e => e._ideMeta?.kind === "plan_read_only"));
+  assert.deepEqual(reads, ["read_text_file"]);
+  assert.deepEqual(prompts.map(p => p.call.type), ["task_create", "task_update"]);
+  assert.deepEqual(dispatchCalls.map(c => c.type), ["task_create", "task_update", "task_get"]);
+  assert.deepEqual(result.receipts.map(r => r.operationId), batch.map(([id]) => id));
+  const receipts = Object.fromEntries(result.receipts.map(r => [r.operationId, r]));
+  for (const id of ["skill-ok", "create", "update", "enter", "get"]) assert.equal(receipts[id].status, "executed", id);
+  assert.ok(receipts["skill-ok"].content.endsWith(`正文[${skill.args}]`));
+  for (const id of ["scope", "skill-no", "create-no", "update-no"]) {
+    const r = receipts[id];
+    assert.deepEqual([r.status, r.attempted, r.failure?.code],
+      ["denied", false, id === "scope" ? "UNSUPPORTED_TOOL_ARGUMENT" : "PLAN_MODE_READ_ONLY"], id);
+  }
+  const saved = JSON.parse(storage.getItem(key));
+  assert.deepEqual([saved.version, saved.format, saved.tasks.length], [3, "agent-tasks/fields", 3]);
+  const [first, , created] = saved.tasks;
+  assert.deepEqual([first.blocks, first.owner, first.activeForm, first.metadata],
+    [["B"], update.owner, update.activeForm, update.metadata]);
+  assert.deepEqual([created.activeForm, created.metadata], [create.activeForm, create.metadata]);
+  assert.match(receipts.get.content, /复核中[\s\S]*甲[\s\S]*液压[\s\S]*blocks=\[B\]/);
+
+  const [agent, plan] = requests.map(request => prepareThreeWires(request.body, request));
+  assertWireReceipts(plan, batch, result.receipts);
+  for (const wire of ["chat", "responses", "anthropic"]) {
+    const fields = (prepared, name) => prepared[wire].tools.find(tool => tool.name === name)?.parameters.properties;
+    assert.deepEqual(Object.keys(fields(agent, "read_skill")).sort(), ["args", "name"], wire);
+    assert.deepEqual(Object.keys(fields(plan, "read_skill")), ["name"], wire);
+    for (const [name, input] of [["task_create", create], ["task_update", update]]) {
+      const props = fields(agent, name);
+      for (const field of Object.keys(input)) assert.ok(Object.hasOwn(props, field), `${wire}.${name}.${field}`);
+      assert.equal(Object.hasOwn(props, "scope"), false, wire);
+      assert.equal(fields(plan, name), undefined, wire);
+    }
+    assert.deepEqual(fields(plan, "task_get"), { taskId: { type: "string" } }, wire);
   }
 });
 

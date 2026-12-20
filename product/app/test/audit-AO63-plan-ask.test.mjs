@@ -166,9 +166,13 @@ test("AR63 同批进入 Plan 后逐个拦截显式 args，不读技能，下一�
 });
 
 // 即使网关违规返回技能调用，Ask 也不能走未经过通用分发器的 Wave3 私有读取链。
-test("AS63 Ask 显式空工具头且不读取技能", async t => {
+test("AS63 Ask 显式空工具头且不读取技能、不读写跟踪任务", async t => {
   const reads = [];
-  const f = fixture(t, [[["read_skill", { name: "docx" }], ["skill", { name: "docx", args: "x" }]]], {
+  const f = fixture(t, [[
+    ["read_skill", { name: "docx" }], ["skill", { name: "docx", args: "x" }],
+    ["task_create", { subject: "X", description: "", activeForm: "校核中", metadata: {} }],
+    ["task_update", { taskId: "A", owner: "甲" }], ["task_get", { taskId: "A" }], ["task_list", {}],
+  ]], {
     invoke: async command => {
       if (["skills_dir", "read_dir", "read_text_file"].includes(command)) reads.push(command);
       return { enabled: false };
