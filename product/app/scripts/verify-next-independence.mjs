@@ -1466,13 +1466,23 @@ function loadProjectDependencyInfo(root, projectRel) {
   return { prod, dev, lockDev };
 }
 
+function resolveDepsProjectRoot(depsAbs, resolvedRoot) {
+  const siblingDir = dirname(depsAbs);
+  if (existsSync(join(siblingDir, "package.json"))) return siblingDir;
+  return join(resolvedRoot, "product/app");
+}
+
 function classifyDependency(rel, dependencyCache) {
   if (!/(^|\/)node_modules\//.test(rel)) return null;
   const marker = rel.indexOf("node_modules/");
   const projectRel = marker === 0 ? "" : rel.slice(0, marker - 1);
   let info = dependencyCache.get(projectRel);
   if (!info) {
-    info = loadProjectDependencyInfo(dependencyCache.root, projectRel);
+    if (projectRel === "@deps" && dependencyCache.externalDepsRoot) {
+      info = loadProjectDependencyInfo(dependencyCache.externalDepsRoot, "");
+    } else {
+      info = loadProjectDependencyInfo(dependencyCache.root, projectRel);
+    }
     dependencyCache.set(projectRel, info);
   }
   const packageName = parsePackageNameFromNodeModules(rel) ?? parsePnpmStorePackage(rel);
@@ -4058,8 +4068,119 @@ function checkFreshness(absPath, minMtimeMs, label) {
   return null;
 }
 
+const MH_MAGIC_64 = 0xfeedfacf;
+const LC_SEGMENT_64 = 0x19;
+const LC_CODE_SIGNATURE = 0x1d;
+const MACHO_HEADER_64_BYTES = 32;
+const MACHO_LINKEDIT_MAX_PAGE_PAD = 0x4000n;
+
 function fileSha256(absPath) {
   return createHash("sha256").update(readFileSync(absPath)).digest("hex");
+}
+
+export function parseMachOSigningLayout(buffer) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < MACHO_HEADER_64_BYTES) return null;
+  if (buffer.readUInt32LE(0) !== MH_MAGIC_64) return null;
+  const ncmds = buffer.readUInt32LE(16);
+  const sizeofcmds = buffer.readUInt32LE(20);
+  const commandsEnd = MACHO_HEADER_64_BYTES + sizeofcmds;
+  if (commandsEnd > buffer.length || ncmds === 0) return null;
+
+  let offset = MACHO_HEADER_64_BYTES;
+  let linkedit = null;
+  let codeSig = null;
+  for (let index = 0; index < ncmds; index += 1) {
+    if (offset + 8 > commandsEnd) return null;
+    const cmd = buffer.readUInt32LE(offset);
+    const cmdsize = buffer.readUInt32LE(offset + 4);
+    if (cmdsize < 8 || offset + cmdsize > commandsEnd) return null;
+
+    if (cmd === LC_SEGMENT_64) {
+      if (cmdsize < 72) return null;
+      const segname = buffer.subarray(offset + 8, offset + 24).toString("latin1").replace(/\0+$/, "");
+      if (segname === "__LINKEDIT") {
+        if (linkedit !== null) return null;
+        const vmsize = buffer.readBigUInt64LE(offset + 32);
+        const fileoff = buffer.readBigUInt64LE(offset + 40);
+        const filesize = buffer.readBigUInt64LE(offset + 48);
+        linkedit = {
+          vmsizeOffset: offset + 32,
+          filesizeOffset: offset + 48,
+          vmsize,
+          fileoff,
+          filesize,
+        };
+      }
+    } else if (cmd === LC_CODE_SIGNATURE) {
+      if (codeSig !== null || cmdsize !== 16) return null;
+      const dataoff = buffer.readUInt32LE(offset + 8);
+      const datasize = buffer.readUInt32LE(offset + 12);
+      codeSig = {
+        datasizeOffset: offset + 12,
+        dataoff,
+        datasize,
+      };
+    }
+    offset += cmdsize;
+  }
+  if (offset !== commandsEnd || !linkedit || !codeSig) return null;
+
+  const fileSizeBig = BigInt(buffer.length);
+  const dataOffBig = BigInt(codeSig.dataoff);
+  const dataSizeBig = BigInt(codeSig.datasize);
+  if (dataOffBig < BigInt(commandsEnd) || dataOffBig > fileSizeBig) return null;
+  if (dataOffBig + dataSizeBig !== fileSizeBig) return null;
+  if (linkedit.fileoff > dataOffBig || linkedit.fileoff + linkedit.filesize !== fileSizeBig) return null;
+  if (linkedit.vmsize < linkedit.filesize) return null;
+  if (linkedit.vmsize % 0x1000n !== 0n || (linkedit.vmsize - linkedit.filesize) >= MACHO_LINKEDIT_MAX_PAGE_PAD) {
+    return null;
+  }
+  return { linkedit, codeSig };
+}
+
+function machOUnsignedPayloadSha256(buffer, layout) {
+  const payload = Buffer.from(buffer.subarray(0, layout.codeSig.dataoff));
+  payload.fill(0, layout.linkedit.vmsizeOffset, layout.linkedit.vmsizeOffset + 8);
+  payload.fill(0, layout.linkedit.filesizeOffset, layout.linkedit.filesizeOffset + 8);
+  payload.fill(0, layout.codeSig.datasizeOffset, layout.codeSig.datasizeOffset + 4);
+  return createHash("sha256").update(payload).digest("hex");
+}
+
+function verifyMachOCodeSignature(absPath) {
+  if (process.platform !== "darwin") return false;
+  const result = spawnSync("/usr/bin/codesign", ["--verify", "--strict", absPath], {
+    encoding: "utf8",
+    timeout: 30000,
+  });
+  return result.status === 0;
+}
+
+export function compareSidecarBinaries(exePath, stagedPath, options = {}) {
+  const exeBuf = readFileSync(exePath);
+  const stagedBuf = readFileSync(stagedPath);
+  const exeHash = createHash("sha256").update(exeBuf).digest("hex");
+  const stagedHash = createHash("sha256").update(stagedBuf).digest("hex");
+  if (exeHash === stagedHash) {
+    return { ok: true, mode: "exact-byte-match", reason: null };
+  }
+  const exeLayout = parseMachOSigningLayout(exeBuf);
+  const stagedLayout = parseMachOSigningLayout(stagedBuf);
+  if (!exeLayout || !stagedLayout) {
+    return { ok: false, mode: "raw-mismatch", reason: "sidecar-mismatch" };
+  }
+  if (exeLayout.codeSig.dataoff !== stagedLayout.codeSig.dataoff) {
+    return { ok: false, mode: "macho-payload-offset-mismatch", reason: "sidecar-mismatch" };
+  }
+  const exePayloadHash = machOUnsignedPayloadSha256(exeBuf, exeLayout);
+  const stagedPayloadHash = machOUnsignedPayloadSha256(stagedBuf, stagedLayout);
+  if (exePayloadHash !== stagedPayloadHash) {
+    return { ok: false, mode: "macho-payload-mismatch", reason: "sidecar-mismatch" };
+  }
+  const verifySig = options.verifySignature ?? verifyMachOCodeSignature;
+  if (!verifySig(exePath)) {
+    return { ok: false, mode: "macho-signature-invalid", reason: "sidecar-signature-invalid" };
+  }
+  return { ok: true, mode: "macho-resigned-verified", reason: null };
 }
 
 function inspectCoverageEntry(entry, ctx) {
@@ -4209,7 +4330,7 @@ function inspectCoverageEntry(entry, ctx) {
     if (stalePlist) return { ...stalePlist, path: displayPath, kind };
 
     const triple = ctx.targetTriple || DEFAULT_TARGET_TRIPLE;
-    const binariesDir = join(ctx.root, "product/app/src-tauri/binaries");
+    const binariesDir = ctx.binariesDirAbs ?? join(ctx.root, "product/app/src-tauri/binaries");
     for (const exe of NEXT_BUNDLE_EXECUTABLES) {
       const exePath = join(absPath, "Contents", "MacOS", exe);
       let exeStat;
@@ -4221,16 +4342,21 @@ function inspectCoverageEntry(entry, ctx) {
         const staleExe = checkFreshness(exePath, minMtimeMs, `Contents/MacOS/${exe}`);
         if (staleExe) return { ...staleExe, path: displayPath, kind };
       } else {
-        // Prebuilt sidecars may keep source mtimes across Tauri bundle copy;
-        // compare exact bytes with src-tauri/binaries when available, and fall
-        // back to freshness check if the staging binary is absent.
+        // Prebuilt sidecars may keep source mtimes across Tauri bundle copy, and
+        // Tauri bundle signing replaces ad-hoc Mach-O LC_CODE_SIGNATURE blobs.
+        // Require exact bytes, or identical Mach-O unsigned payload plus valid
+        // strict code signature; fail closed on any other difference.
         const stagedSidecar = join(binariesDir, `${exe}-${triple}`);
         let matchedStaged = false;
         try {
           if (statSync(stagedSidecar).isFile()) {
             matchedStaged = true;
-            if (fileSha256(exePath) !== fileSha256(stagedSidecar)) {
-              return { ok: false, path: displayPath, kind, reason: "sidecar-mismatch", detail: `Contents/MacOS/${exe} differs from staged sidecar` };
+            const cmp = compareSidecarBinaries(exePath, stagedSidecar);
+            if (!cmp.ok) {
+              const detail = cmp.reason === "sidecar-signature-invalid"
+                ? `Contents/MacOS/${exe} failed strict code signature verification`
+                : `Contents/MacOS/${exe} differs from staged sidecar`;
+              return { ok: false, path: displayPath, kind, reason: cmp.reason, detail };
             }
           }
         } catch {
@@ -5223,6 +5349,7 @@ export function verifyNextIndependence(options = {}, maybeOptions = {}) {
   let targetDir = null;
   let buildMode = "release";
   let extensionDir = null;
+  let binariesDir = null;
   let distDir = null;
   let depsDir = null;
   let toolDirs = [];
@@ -5240,6 +5367,7 @@ export function verifyNextIndependence(options = {}, maybeOptions = {}) {
     if (options.targetDir !== undefined) targetDir = options.targetDir;
     if (options.buildMode !== undefined) buildMode = options.buildMode;
     if (options.extensionDir !== undefined) extensionDir = options.extensionDir;
+    if (options.binariesDir !== undefined) binariesDir = options.binariesDir;
     if (options.distDir !== undefined) distDir = options.distDir;
     if (options.depsDir !== undefined) depsDir = options.depsDir;
     if (Array.isArray(options.toolDirs)) toolDirs = options.toolDirs;
@@ -5258,6 +5386,7 @@ export function verifyNextIndependence(options = {}, maybeOptions = {}) {
       if (maybeOptions.targetDir !== undefined) targetDir = maybeOptions.targetDir;
       if (maybeOptions.buildMode !== undefined) buildMode = maybeOptions.buildMode;
       if (maybeOptions.extensionDir !== undefined) extensionDir = maybeOptions.extensionDir;
+      if (maybeOptions.binariesDir !== undefined) binariesDir = maybeOptions.binariesDir;
       if (maybeOptions.distDir !== undefined) distDir = maybeOptions.distDir;
       if (maybeOptions.depsDir !== undefined) depsDir = maybeOptions.depsDir;
       if (Array.isArray(maybeOptions.toolDirs)) toolDirs = maybeOptions.toolDirs;
@@ -5332,14 +5461,19 @@ export function verifyNextIndependence(options = {}, maybeOptions = {}) {
     .filter((entry) => !entry.external && entry.repoRel)
     .map((entry) => entry.repoRel);
   const extensionEntry = effectiveCoverage.find((entry) => entry.kind === "browser-extension-output");
+  const externalDepsEntry = effectiveCoverage.find((entry) => entry.kind === "production-dependencies" && entry.external);
   const dependencyCache = new Map();
   dependencyCache.root = resolvedRoot;
+  if (externalDepsEntry) {
+    dependencyCache.externalDepsRoot = resolveDepsProjectRoot(externalDepsEntry.absPath, resolvedRoot);
+  }
   const ctx = {
     root: resolvedRoot,
     phase,
     targetTriple,
     minMtimeMs,
     extensionDirAbs: extensionEntry ? extensionEntry.absPath : null,
+    binariesDirAbs: binariesDir ? resolve(String(binariesDir)) : null,
     protectedPrefixes,
     skipPrefixes,
     directScanPrefixes,
@@ -5414,9 +5548,8 @@ export function verifyNextIndependence(options = {}, maybeOptions = {}) {
     const depCacheForEntry = isDeps && entry.external
       ? (() => {
         const cache = new Map();
-        cache.root = existsSync(join(dirname(entry.absPath), "package.json"))
-          ? dirname(entry.absPath)
-          : join(resolvedRoot, "product/app");
+        cache.root = resolvedRoot;
+        cache.externalDepsRoot = resolveDepsProjectRoot(entry.absPath, resolvedRoot);
         return cache;
       })()
       : null;
@@ -5577,6 +5710,7 @@ Options:
   --build-mode <mode>      release | debug (default: release).
   --bundle <path>          Explicit path to OpenLumind Next.app for phase=bundle.
   --extension-dir <path>   Explicit path to staged extension-next directory.
+  --binaries-dir <path>    Explicit path to staged sidecar binaries directory.
   --target-triple <triple> Expected sidecar target triple (default: aarch64-apple-darwin).
   --min-mtime-ms <ms>      Reject stale build artifacts older than this epoch ms.
   --json                   Print the redacted machine-readable report.
@@ -5601,6 +5735,7 @@ function parseCliArgs(argv, env = process.env) {
     buildMode: "release",
     bundle: null,
     extensionDir: null,
+    binariesDir: null,
     targetTriple: DEFAULT_TARGET_TRIPLE,
     minMtimeMs: null,
     json: false,
@@ -5617,6 +5752,7 @@ function parseCliArgs(argv, env = process.env) {
     ["--build-mode", "buildMode"],
     ["--bundle", "bundle"],
     ["--extension-dir", "extensionDir"],
+    ["--binaries-dir", "binariesDir"],
     ["--target-triple", "targetTriple"],
     ["--min-mtime-ms", "minMtimeMs"],
   ]);
@@ -5735,6 +5871,7 @@ function runCli(argv) {
       buildMode: options.buildMode,
       bundle: options.bundle,
       extensionDir: options.extensionDir,
+      binariesDir: options.binariesDir,
       targetTriple: options.targetTriple,
       minMtimeMs: options.minMtimeMs,
       requireSufficient: true,

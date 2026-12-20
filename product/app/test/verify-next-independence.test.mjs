@@ -24,6 +24,7 @@ import {
   RulesError,
   UsageError,
   classifyPath,
+  compareSidecarBinaries,
   compileRules,
   createMatcher,
   formatHumanReport,
@@ -31,6 +32,7 @@ import {
   isUnderLegacyDirectory,
   loadRulesFile,
   loadRulesWithMeta,
+  parseMachOSigningLayout,
   resolveRulesPath,
   validateRules,
   verifyNextIndependence,
@@ -2168,4 +2170,306 @@ test("validateRules rejects invalid exactExemptions entries with RulesError (rc=
   })), "utf8");
   const cli = runCli(fixture, ["--phase", "source", "--root", fixture.repo, "--rules", badRulesPath]);
   assert.equal(cli.status, 2);
+});
+
+function buildSyntheticMachO64({ payloadByte = 0x90, linkeditFileOff = 0x100, sigBytes = Buffer.alloc(0x100, 0xaa), vmSizePad = 0x100n, linkeditFileOffOverride = null, trailing = Buffer.alloc(0) } = {}) {
+  const headerSize = 32;
+  const linkeditCmdSize = 72;
+  const sigCmdSize = 16;
+  const sizeofcmds = linkeditCmdSize + sigCmdSize;
+  const dataOff = Math.max(linkeditFileOff, headerSize + sizeofcmds);
+  const sigSize = sigBytes.length;
+  const totalBeforeTrailing = dataOff + sigSize;
+  const linkeditFileSize = BigInt(totalBeforeTrailing - linkeditFileOff);
+  const linkeditVmSize = ((linkeditFileSize + vmSizePad + 0xfffn) / 0x1000n) * 0x1000n;
+
+  const buf = Buffer.alloc(totalBeforeTrailing + trailing.length, payloadByte);
+  // mach_header_64 (LE)
+  buf.writeUInt32LE(0xfeedfacf, 0); // MH_MAGIC_64
+  buf.writeUInt32LE(0x0100000c, 4); // CPU_TYPE_ARM64
+  buf.writeUInt32LE(0, 8);
+  buf.writeUInt32LE(2, 12); // MH_EXECUTE
+  buf.writeUInt32LE(2, 16); // ncmds
+  buf.writeUInt32LE(sizeofcmds, 20);
+  buf.writeUInt32LE(0, 24);
+  buf.writeUInt32LE(0, 28);
+
+  // LC_SEGMENT_64 (__LINKEDIT)
+  let off = headerSize;
+  buf.writeUInt32LE(0x19, off); // LC_SEGMENT_64
+  buf.writeUInt32LE(linkeditCmdSize, off + 4);
+  buf.fill(0, off + 8, off + 24);
+  buf.write("__LINKEDIT", off + 8, "latin1");
+  buf.writeBigUInt64LE(0x100000000n, off + 24); // vmaddr
+  buf.writeBigUInt64LE(linkeditVmSize, off + 32); // vmsize
+  buf.writeBigUInt64LE(BigInt(linkeditFileOffOverride ?? linkeditFileOff), off + 40); // fileoff
+  buf.writeBigUInt64LE(linkeditFileSize, off + 48); // filesize
+  buf.writeUInt32LE(1, off + 56);
+  buf.writeUInt32LE(1, off + 60);
+  buf.writeUInt32LE(0, off + 64);
+  buf.writeUInt32LE(0, off + 68);
+
+  // LC_CODE_SIGNATURE
+  off += linkeditCmdSize;
+  buf.writeUInt32LE(0x1d, off); // LC_CODE_SIGNATURE
+  buf.writeUInt32LE(sigCmdSize, off + 4);
+  buf.writeUInt32LE(dataOff, off + 8);
+  buf.writeUInt32LE(sigSize, off + 12);
+
+  sigBytes.copy(buf, dataOff);
+  if (trailing.length > 0) trailing.copy(buf, totalBeforeTrailing);
+  return buf;
+}
+
+test("external --deps-dir resolves devDependencies from package.json and still blocks prod/unknown deps", (t) => {
+  const fixture = createFixture(t);
+  createSourceCoverage(fixture.repo);
+  const rules = baseRules({ requiredCoverage: [] });
+  const rulesPath = writeRules(fixture.dir, rules);
+  rmSync(join(fixture.repo, "product/app/node_modules"), { recursive: true, force: true });
+
+  const extDeps = join(fixture.dir, "deps-cache", "node_modules");
+  mkdirSync(join(extDeps, "zz-vite"), { recursive: true });
+  mkdirSync(join(extDeps, "neutral-pkg"), { recursive: true });
+  writeFileSync(join(extDeps, "neutral-pkg/index.js"), "export const ok = true;\n");
+  // devDependency with a brand match must classify as dev-dependency (non-blocking).
+  writeFileSync(join(extDeps, "zz-vite/index.js"), 'export const dev = "zzbrandalpha";\n');
+  writeRel(fixture.repo, "product/app/package.json", JSON.stringify({
+    dependencies: { "neutral-pkg": "1.0.0" },
+    devDependencies: { "zz-vite": "1.0.0" },
+  }));
+  writeRel(fixture.repo, "product/app/src-next/dev-ref.ts", 'import "zz-vite";\n');
+
+  const devOk = runCli(fixture, [
+    "--phase", "source",
+    "--rules", rulesPath,
+    "--deps-dir", extDeps,
+    "--root", fixture.repo,
+    "--json",
+  ]);
+  assert.equal(devOk.status, 0, devOk.stderr + devOk.stdout);
+  const devReport = JSON.parse(devOk.stdout);
+  assert.equal(devReport.summary.blockingFindings, 0);
+  assert.equal(devReport.classifications["dev-dependency"] >= 1, true);
+
+  // Promoting zz-vite to dev:false in package-lock.json must fail closed as production-dependency.
+  writeRel(fixture.repo, "product/app/package-lock.json", JSON.stringify({
+    lockfileVersion: 3,
+    packages: {
+      "node_modules/zz-vite": { version: "1.0.0", dev: false },
+    },
+  }));
+  const lockPromoted = runCli(fixture, [
+    "--phase", "source",
+    "--rules", rulesPath,
+    "--deps-dir", extDeps,
+    "--root", fixture.repo,
+    "--json",
+  ]);
+  assert.equal(lockPromoted.status, 1, lockPromoted.stderr + lockPromoted.stdout);
+  assert.ok(JSON.parse(lockPromoted.stdout).blockingFindings.some(
+    (f) => f.classification === "production-dependency" && f.location.startsWith("@deps/node_modules/zz-vite/"),
+  ));
+  rmSync(join(fixture.repo, "product/app/package-lock.json"), { force: true });
+
+  // Production dependency with a brand match must STILL block.
+  writeFileSync(join(extDeps, "neutral-pkg/index.js"), 'export const prod = "zzbrandalpha";\n');
+  writeRel(fixture.repo, "product/app/src-next/prod-ref.ts", 'import "neutral-pkg";\n');
+  const prodFail = runCli(fixture, [
+    "--phase", "source",
+    "--rules", rulesPath,
+    "--deps-dir", extDeps,
+    "--root", fixture.repo,
+    "--json",
+  ]);
+  assert.equal(prodFail.status, 1);
+  assert.ok(JSON.parse(prodFail.stdout).blockingFindings.some(
+    (f) => f.classification === "production-dependency" && f.location.startsWith("@deps/node_modules/neutral-pkg/"),
+  ));
+
+  // Restore clean prod dep, then add unknown (undeclared) package -> must fail closed.
+  writeFileSync(join(extDeps, "neutral-pkg/index.js"), "export const ok = true;\n");
+  mkdirSync(join(extDeps, "zz-unknown"), { recursive: true });
+  writeFileSync(join(extDeps, "zz-unknown/index.js"), 'export const unk = "zzbrandalpha";\n');
+  writeRel(fixture.repo, "product/app/src-next/unk-ref.ts", 'import "zz-unknown";\n');
+  const unkFail = runCli(fixture, [
+    "--phase", "source",
+    "--rules", rulesPath,
+    "--deps-dir", extDeps,
+    "--root", fixture.repo,
+    "--json",
+  ]);
+  assert.equal(unkFail.status, 1);
+  assert.ok(JSON.parse(unkFail.stdout).blockingFindings.some(
+    (f) => f.classification === "production-dependency" && f.location.startsWith("@deps/node_modules/zz-unknown/"),
+  ));
+
+  // Sibling package.json next to external --deps-dir takes precedence over repo product/app/package.json.
+  rmSync(join(fixture.repo, "product/app/src-next/unk-ref.ts"), { force: true });
+  writeFileSync(join(fixture.dir, "deps-cache", "package.json"), JSON.stringify({
+    dependencies: { "neutral-pkg": "1.0.0", "zz-vite": "1.0.0" },
+  }));
+  const siblingProd = runCli(fixture, [
+    "--phase", "source",
+    "--rules", rulesPath,
+    "--deps-dir", extDeps,
+    "--root", fixture.repo,
+    "--json",
+  ]);
+  assert.equal(siblingProd.status, 1);
+  assert.ok(JSON.parse(siblingProd.stdout).blockingFindings.some(
+    (f) => f.classification === "production-dependency" && f.location.startsWith("@deps/node_modules/zz-vite/"),
+  ));
+});
+
+test("compareSidecarBinaries allows only Mach-O re-signing with identical payload and valid signature (fail-closed)", (t) => {
+  const fixture = createFixture(t);
+  const staged = join(fixture.dir, "staged");
+  const resigned = join(fixture.dir, "resigned");
+  const tamperedPayload = join(fixture.dir, "tampered-payload");
+  const tamperedFileoff = join(fixture.dir, "tampered-fileoff");
+  const trailingBytes = join(fixture.dir, "trailing-bytes");
+  const rawScriptA = join(fixture.dir, "script-a");
+  const rawScriptB = join(fixture.dir, "script-b");
+
+  const baseBuf = buildSyntheticMachO64({ sigBytes: Buffer.alloc(0x100, 0xaa), vmSizePad: 0x100n });
+  const resignedBuf = buildSyntheticMachO64({ sigBytes: Buffer.alloc(0x1200, 0xbb), vmSizePad: 0x100n });
+  const tamperedPayloadBuf = Buffer.from(resignedBuf);
+  tamperedPayloadBuf[0xf0] ^= 0xff; // 1-bit flip in unsigned payload region
+  const tamperedFileoffBuf = buildSyntheticMachO64({
+    sigBytes: Buffer.alloc(0x1200, 0xbb),
+    linkeditFileOff: 0xf0,
+  });
+  const trailingBuf = buildSyntheticMachO64({
+    sigBytes: Buffer.alloc(0x1200, 0xbb),
+    trailing: Buffer.from([0x00]),
+  });
+
+  writeFileSync(staged, baseBuf);
+  writeFileSync(resigned, resignedBuf);
+  writeFileSync(tamperedPayload, tamperedPayloadBuf);
+  writeFileSync(tamperedFileoff, tamperedFileoffBuf);
+  writeFileSync(trailingBytes, trailingBuf);
+  writeFileSync(rawScriptA, "#!/bin/sh\necho a\n");
+  writeFileSync(rawScriptB, "#!/bin/sh\necho b\n");
+
+  assert.ok(parseMachOSigningLayout(baseBuf));
+  assert.equal(parseMachOSigningLayout(trailingBuf), null);
+
+  // Exact byte match passes without invoking signature check.
+  assert.deepEqual(
+    compareSidecarBinaries(staged, staged, { verifySignature: () => false }),
+    { ok: true, mode: "exact-byte-match", reason: null },
+  );
+
+  // Re-signed Mach-O with identical unsigned payload passes when signature verifies.
+  assert.deepEqual(
+    compareSidecarBinaries(resigned, staged, { verifySignature: () => true }),
+    { ok: true, mode: "macho-resigned-verified", reason: null },
+  );
+
+  // Same re-signed Mach-O fails closed when signature verification fails.
+  assert.deepEqual(
+    compareSidecarBinaries(resigned, staged, { verifySignature: () => false }),
+    { ok: false, mode: "macho-signature-invalid", reason: "sidecar-signature-invalid" },
+  );
+
+  // 1-bit mutation inside unsigned payload fails closed.
+  assert.deepEqual(
+    compareSidecarBinaries(tamperedPayload, staged, { verifySignature: () => true }),
+    { ok: false, mode: "macho-payload-mismatch", reason: "sidecar-mismatch" },
+  );
+
+  // Mutated __LINKEDIT.fileoff (still structurally valid) fails closed.
+  assert.deepEqual(
+    compareSidecarBinaries(tamperedFileoff, staged, { verifySignature: () => true }),
+    { ok: false, mode: "macho-payload-offset-mismatch", reason: "sidecar-mismatch" },
+  );
+
+  // Trailing unauthenticated bytes fail closed.
+  assert.deepEqual(
+    compareSidecarBinaries(trailingBytes, staged, { verifySignature: () => true }),
+    { ok: false, mode: "raw-mismatch", reason: "sidecar-mismatch" },
+  );
+
+  // Non-Mach-O scripts with different bytes fail closed.
+  assert.deepEqual(
+    compareSidecarBinaries(rawScriptB, rawScriptA, { verifySignature: () => true }),
+    { ok: false, mode: "raw-mismatch", reason: "sidecar-mismatch" },
+  );
+});
+
+test("bundle phase honors --binaries-dir and verifies real codesign re-signed Mach-O sidecar on macOS", (t) => {
+  if (process.platform !== "darwin") {
+    t.skip("macOS codesign verification test");
+    return;
+  }
+  const fixture = createFixture(t);
+  createSourceCoverage(fixture.repo);
+  const { bundleDir, extDir } = createBundleCoverage(fixture.repo);
+  const customBinDir = join(fixture.dir, "custom-binaries");
+  mkdirSync(customBinDir, { recursive: true });
+  const triple = "aarch64-apple-darwin";
+  const sidecarNames = ["automation-server", "openlumind-brain", "openlumind-browser-host"];
+  for (const name of sidecarNames) {
+    const src = join(fixture.repo, "product/app/src-tauri/binaries", `${name}-${triple}`);
+    copyFileSync(src, join(customBinDir, `${name}-${triple}`));
+    chmodSync(join(customBinDir, `${name}-${triple}`), 0o755);
+  }
+
+  // Replace automation-server with a real thin 64-bit Mach-O binary extracted from /bin/echo,
+  // re-sign the bundle copy with a different identifier to change LC_CODE_SIGNATURE size.
+  const stagedAuto = join(customBinDir, `automation-server-${triple}`);
+  const bundledAuto = join(bundleDir, "Contents/MacOS/automation-server");
+  let extracted = false;
+  for (const arch of ["arm64", "arm64e", "x86_64"]) {
+    const thin = spawnSync("/usr/bin/lipo", ["-thin", arch, "/bin/echo", "-output", stagedAuto], { encoding: "utf8" });
+    if (thin.status === 0) {
+      extracted = true;
+      break;
+    }
+  }
+  if (!extracted) {
+    copyFileSync("/bin/echo", stagedAuto);
+  }
+  chmodSync(stagedAuto, 0o755);
+  copyFileSync(stagedAuto, bundledAuto);
+  chmodSync(bundledAuto, 0o755);
+  const signStaged = spawnSync("/usr/bin/codesign", ["--force", "--sign", "-", "--identifier", "test.staged.auto", stagedAuto], { encoding: "utf8" });
+  assert.equal(signStaged.status, 0, signStaged.stderr);
+  const signBundle = spawnSync("/usr/bin/codesign", ["--force", "--sign", "-", "--identifier", "test.bundle.auto.resigned.longer", bundledAuto], { encoding: "utf8" });
+  assert.equal(signBundle.status, 0, signBundle.stderr);
+  assert.notEqual(sha256File(stagedAuto), sha256File(bundledAuto));
+
+  const rules = baseRules({ requiredCoverage: [] });
+  const rulesPath = writeRules(fixture.dir, rules);
+  const okCli = runCli(fixture, [
+    "--phase", "bundle",
+    "--rules", rulesPath,
+    "--root", fixture.repo,
+    "--bundle", bundleDir,
+    "--extension-dir", extDir,
+    "--binaries-dir", customBinDir,
+    "--json",
+  ]);
+  assert.equal(okCli.status, 0, okCli.stderr + okCli.stdout);
+
+  // Corrupting a byte inside the CodeDirectory signature blob must fail closed with sidecar-signature-invalid.
+  const badBuf = Buffer.from(readFileSync(bundledAuto));
+  const layout = parseMachOSigningLayout(badBuf);
+  assert.ok(layout);
+  badBuf[layout.codeSig.dataoff + 32] ^= 0xff;
+  writeFileSync(bundledAuto, badBuf);
+  const badSigCli = runCli(fixture, [
+    "--phase", "bundle",
+    "--rules", rulesPath,
+    "--root", fixture.repo,
+    "--bundle", bundleDir,
+    "--extension-dir", extDir,
+    "--binaries-dir", customBinDir,
+    "--json",
+  ]);
+  assert.equal(badSigCli.status, 1);
+  const badSigReport = JSON.parse(badSigCli.stdout);
+  assert.ok(badSigReport.missingCoverage.some((e) => e.reason === "sidecar-signature-invalid"));
 });
