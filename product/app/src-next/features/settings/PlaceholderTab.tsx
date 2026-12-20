@@ -23,7 +23,7 @@ const PLACEHOLDER_ITEMS_BY_TAB: Readonly<Record<string, readonly PlaceholderCard
     },
     {
       title: "界面整体缩放",
-      detail: "沿用 michael-ide.ui-zoom（0.5 ~ 2.0）持久化键，首帧同步生效避免闪烁。",
+      detail: "缩放比例（0.5 ~ 2.0）保存在本机，首帧同步生效避免闪烁。",
       badge: "首帧同步",
       badgeVariant: "default",
     },

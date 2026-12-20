@@ -1,7 +1,8 @@
-import { defineConfig, loadEnv, type Plugin } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import pkg from "./package.json";
+import desktop from "./src-tauri/tauri.conf.json";
 
 const COMPUTED_IMPORT_RE = /import\(\s*[^"'`)\s]/;
 
@@ -98,16 +99,15 @@ function dynamicImportGuard(): Plugin {
   };
 }
 
-const appRoot = decodeURIComponent(new URL(".", import.meta.url).pathname);
 const srcNextRoot = decodeURIComponent(new URL("./src-next", import.meta.url).pathname);
 const distNextOutDir = decodeURIComponent(new URL("./dist-next", import.meta.url).pathname);
 
-export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, appRoot, "");
-  const apiTarget = env.VITE_API_TARGET || "http://127.0.0.1:8787";
-
+export default defineConfig(() => {
   return {
     root: srcNextRoot,
+    // Do not inherit sibling .env files or the app-wide public directory.
+    envDir: false,
+    publicDir: "public",
     base: "./",
     clearScreen: false,
     resolve: {
@@ -116,8 +116,10 @@ export default defineConfig(({ mode }) => {
       },
     },
     define: {
+      // Only public update endpoints cross into the client, not the complete shell config.
+      __OPENLUMIND_UPDATE_ENDPOINTS__: JSON.stringify(desktop.plugins.updater?.endpoints ?? []),
       __APP_VERSION__: JSON.stringify(pkg.version),
-      __FRONTEND_TRACK__: JSON.stringify(env.OPENLUMIND_FRONTEND_TRACK || "next"),
+      __FRONTEND_TRACK__: JSON.stringify("next"),
     },
     plugins: [
       react(),
@@ -130,11 +132,12 @@ export default defineConfig(({ mode }) => {
     server: {
       port: 5175,
       strictPort: true,
-      proxy: {
-        "/api": {
-          target: apiTarget,
-          changeOrigin: true,
-        },
+      host: "127.0.0.1",
+      fs: {
+        allow: [
+          srcNextRoot,
+          decodeURIComponent(new URL("./node_modules", import.meta.url).pathname),
+        ],
       },
     },
     // 静态预览与 Tauri dev 的开发服务器分开，避免两者同时运行时抢占同一端口。

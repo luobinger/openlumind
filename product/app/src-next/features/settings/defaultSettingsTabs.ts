@@ -87,7 +87,7 @@ export const DEFAULT_SETTINGS_TAB_SPECS: readonly SettingsTabVisualSpec[] =
         "羊绒焦糖",
         "单色",
         "材质",
-        "小戴",
+        "桌面伙伴",
         "应用图标",
         "软件皮肤",
         "appearance",
@@ -257,7 +257,7 @@ export const DEFAULT_SETTINGS_TAB_SPECS: readonly SettingsTabVisualSpec[] =
       id: "routing",
       group: "AI",
       title: "智能路由",
-      description: "按任务、模式或成本切换模型的路由策略。",
+      description: "按任务或模式切换模型的路由策略。",
       iconName: "route",
       order: 24,
       keywords: [

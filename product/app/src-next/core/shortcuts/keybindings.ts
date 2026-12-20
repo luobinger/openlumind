@@ -4,9 +4,8 @@
  */
 
 export const DISABLED_BINDING = "__none__" as const;
-export const KEYBINDINGS_STORE_KEY = "keybindings" as const;
-export const KEYBINDINGS_BROWSER_STORAGE_KEY =
-  "michael-ide.browser-store.settings.keybindings" as const;
+export const KEYBINDINGS_STORE_KEY = "openlumind.keybindings.v1";
+export const KEYBINDINGS_BROWSER_STORAGE_KEY = KEYBINDINGS_STORE_KEY;
 
 export type ShortcutPlatform = "mac" | "other";
 
@@ -132,7 +131,7 @@ export const SHORTCUT_DEFINITIONS: readonly ShortcutDefinition[] = Object.freeze
   },
 ]);
 
-// settings.json 与原版网页都用左侧名称。保留当前菜单 ID 作为运行时契约，
+// 已保存的快捷键可能使用左侧动作名称。保留当前菜单 ID 作为运行时契约，
 // 写回时反向映射，未接入的历史动作也要留下，避免一次无关改键破坏旧配置。
 const storedActions = new Map<string, ShortcutActionId>([
   ["terminal.toggle", "view.toggleTerminal"],

@@ -125,9 +125,18 @@
   max-width: 100%;
 }
 
+/* Inset rim, lit upper edge and a short contact shadow scale with the glyph. */
 :root:not([data-game="on"]) .ol-icon3d {
-  object-fit: contain;
+  --glyph: var(--accent-solid);
+  display: inline-grid;
+  place-items: center;
+  color: var(--glyph);
+  border-radius: 32%;
+  background: linear-gradient(145deg, var(--ol-paper), color-mix(in srgb, var(--glyph) 21%, var(--ol-paper)));
+  box-shadow: inset 0 1px 1px var(--ol-paper), inset 0 -2px 2px color-mix(in srgb, var(--glyph) 24%, transparent), 0 2px 4px var(--ol-line);
 }
+:root:not([data-game="on"]) .ol-icon3d:is([data-ol-icon="danger"], [data-ol-icon="thermometer"]) { --glyph: var(--ol-danger); }
+:root:not([data-game="on"]) .ol-icon3d:is([data-ol-icon="sun"], [data-ol-icon="bulb"], [data-ol-icon="warning"], [data-ol-icon="bell"], [data-ol-icon="trophy"]) { --glyph: var(--accent-2); }
 
 :root:not([data-game="on"]) .ol-solar-icon {
   stroke: currentColor;

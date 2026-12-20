@@ -52,37 +52,32 @@ describe("UI-4B pure helpers (assistantMeta.ts)", () => {
         elapsedMs: undefined,
         inputTokens: null,
         outputTokens: undefined,
-        costText: "   ",
       }),
       null,
     );
 
-    const summaryNoCost = buildAssistantMetaSummary({
+    const summaryWithTokens = buildAssistantMetaSummary({
       elapsedMs: 651_000,
       inputTokens: 9_300_000,
       outputTokens: 64_900,
     });
-    assert.deepEqual(summaryNoCost, {
+    assert.deepEqual(summaryWithTokens, {
       elapsedLabel: "10m51s",
       tokensLabel: "9.3M/64.9k",
-      costLabel: "¥—",
     });
 
     const summaryOnlyIn = buildAssistantMetaSummary({ inputTokens: 12_500 });
     assert.deepEqual(summaryOnlyIn, {
       elapsedLabel: null,
       tokensLabel: "12.5k/—",
-      costLabel: "¥—",
     });
 
-    const summaryWithCost = buildAssistantMetaSummary({
+    const summaryDurationOnly = buildAssistantMetaSummary({
       elapsedMs: 9_000,
-      costText: "¥0.08",
     });
-    assert.deepEqual(summaryWithCost, {
+    assert.deepEqual(summaryDurationOnly, {
       elapsedLabel: "9s",
       tokensLabel: null,
-      costLabel: "¥0.08",
     });
   });
 

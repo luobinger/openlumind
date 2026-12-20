@@ -96,7 +96,7 @@ describe("ShortcutsTab real model, persistence and dispatch", () => {
     );
   });
 
-  test("reads and writes the original browser-store key and survives restart", async () => {
+  test("reads and writes the OpenLumind browser-store key and survives restart", async () => {
     const originalOverrides = {
       "mod+o": DISABLED_BINDING,
       "mod+shift+o": "file.openFolder",

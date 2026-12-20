@@ -2,7 +2,6 @@
  * Wave3 host context lifecycle, M1/M2/M4 memory & skill gates,
  * credential-protected persistence, and productDocs host-override policy.
  *
- * Aligns with `ol_context_wave3.js` and `wave3-context-host.test.mjs`.
  * Dependency boundary: features/context -> shared/disposable, local sibling modules.
  */
 

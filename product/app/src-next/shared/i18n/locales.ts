@@ -14,8 +14,8 @@
 export const SUPPORTED_LOCALES = ["zh-CN", "en-US"] as const;
 export type UiLocale = (typeof SUPPORTED_LOCALES)[number];
 
-/** 与老前端 `setLocale`/`initLocale` 共用的 localStorage 键。 */
-export const LOCALE_STORAGE_KEY = "lumind-ide-locale" as const;
+/** 供界面和首帧语言包共同读取。 */
+export const LOCALE_STORAGE_KEY = "openlumind.locale" as const;
 
 /**
  * 通用设置 JSON 的键（与 `features/settings/settingsPrefs.ts` 的 GENERAL_SETTINGS_KEY
@@ -109,7 +109,7 @@ export interface ResolvedInitialLocale {
 
 /**
  * 首帧同步解析顺序：
- * 1) `lumind-ide-locale`（老前端与 next 切换语言时都会写）；
+ * 1) `openlumind.locale`；
  * 2) `openlumind.general.v1.language`（旧 next 设置页只写了这里，必须能恢复）；
  * 3) 默认 `zh-CN`。
  */

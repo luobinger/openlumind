@@ -5,8 +5,7 @@
  * - Rust `tasks.rs` / `task_run_capture` 跟踪的是终端命令捕获；
  * - `update_plan` 落的是会话步骤清单（conversation_checklist_steps）；
  * - 本模块是 Agent 自己登记的跟踪任务（subject/description/status 与依赖关系）。
- * 旧 `app/src/main.js` 的 task 分支把任务全局塞进 `localStorage["ol_tasks"]`，并且在写失败
- * 时退回内存仍返回成功——重启后任务静默消失。Next 不读取也不迁移旧键。
+ * 任务不可跨会话共用；写失败时退回内存并返回成功会造成重启后静默丢失。
  *
  * 持久化沿用 Next 既有 core/storage `StorageLike` 应用存储层，但键按宿主身份隔离：
  * 运行时 profile（release/next）+ 宿主会话 ID（由宿主绑定，不读取模型参数）。

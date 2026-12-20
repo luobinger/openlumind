@@ -3,15 +3,14 @@
  * 严禁使用 `dangerouslySetInnerHTML` 与硬编码十六进制色值。
  */
 
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { type CSSProperties, type ReactNode } from "react";
 import { ErrorBoundary } from "../../../shared/ErrorBoundary";
 import {
   SOLAR_ICON_MAPPING,
   SOLAR_SHAPES,
   SolarIcon,
-  getIcon3dUrl,
+  Icon3d,
   hasIcon3d,
-  type Icon3dName,
   type SolarIconName,
 } from "../../../shared/icons";
 import { parseCardFence, sanitizeCardUrl, tokenizeCardInline } from "./cardParser";
@@ -74,14 +73,6 @@ function resolveSolarIcon(requested: string, preferred: SolarIconName): SolarIco
   return preferred;
 }
 
-function tryResolve3dUrl(name: Icon3dName): string | null {
-  try {
-    return getIcon3dUrl(name);
-  } catch {
-    return null;
-  }
-}
-
 export interface CardIconProps {
   name?: string;
   size: number;
@@ -89,30 +80,10 @@ export interface CardIconProps {
   className?: string;
 }
 
-/**
- * 3D WebP / Solar SVG 双层降级图标组件：
- * 优先渲染 3D WebP 图标，加载失败或非 3D 图标名时自动降级为 Solar 矢量图标。
- */
 export function CardIcon({ name = "", size, preferred, className }: CardIconProps) {
   const requested = String(name || "").trim().toLowerCase();
-  const [failed, setFailed] = useState(false);
-
-  const is3d = !failed && hasIcon3d(requested);
-  const url3d = is3d ? tryResolve3dUrl(requested as Icon3dName) : null;
-
-  if (url3d) {
-    return (
-      <img
-        className={className ? `ol-icon3d ${className}` : "ol-icon3d"}
-        src={url3d}
-        width={size}
-        height={size}
-        alt=""
-        decoding="async"
-        data-ol-icon={requested}
-        onError={() => setFailed(true)}
-      />
-    );
+  if (hasIcon3d(requested)) {
+    return <Icon3d name={requested} size={size} className={className} />;
   }
 
   const solarName = resolveSolarIcon(requested, preferred);

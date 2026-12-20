@@ -1,12 +1,14 @@
 /**
  * 常规设置页签：
- * - 分组与行顺序对齐原版「语言 / 对话 / 团队 / 恢复默认」；
+ * - 分组与行顺序对齐原版「语言 / 对话 / 团队 / 离线导入与恢复默认」；
  * - 软件语言是真实接入的偏好：切换即同步应用 `<html lang>`、内存 store、localStorage 与宿主
  *   `ui_language_save`，重载后由 firstFrame.initLocale 恢复；Monaco 自带菜单需下次重载生效；
  * - 其余尚未接入的开关用只读缺口徽标说明，不写无效偏好冒充可用。
  */
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { getDefaultShortcutBindingStore } from "../../core/shortcuts";
+import { importPreferenceCopy, MAX_PREFERENCE_BYTES } from "./preferenceImport";
 import { ipc, isTauriRuntime } from "../../core/ipc";
 import { getLocale, setLocale, translateFor, useI18n } from "../../shared/i18n";
 import { Button, Switch } from "../../shared/ui";
@@ -52,6 +54,9 @@ export function GeneralTab({
     prefs?.getSnapshot ?? (() => localState),
   );
   const languageRevision = useRef(0);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [importing, setImporting] = useState(false);
+  const [importResult, setImportResult] = useState<{ written: number; conflicts: number } | "error" | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -121,7 +126,7 @@ export function GeneralTab({
     setErrorMessage(null);
     const result = await commitUiLanguagePreference(language, {
       applyLocale: (next) => {
-        // 同步生效并落盘 lumind-ide-locale，随后更新 <html lang> 与所有订阅组件。
+        // 同步生效并落盘 openlumind.locale，随后更新 <html lang> 与所有订阅组件。
         setLocale(next, { storage });
       },
       persistGeneral: (patch) => {
@@ -144,6 +149,28 @@ export function GeneralTab({
     setStatusMessage(translateFor(result.language, noticeKey ?? "general.language.saved"));
   };
 
+  const importCopy = async (file: File) => {
+    setImporting(true);
+    setImportResult(null);
+    setStatusMessage(null);
+    setErrorMessage(null);
+    try {
+      if (file.size > MAX_PREFERENCE_BYTES) throw new Error("Copy too large");
+      // Wait for mirror reads, so a late response cannot replace an imported value.
+      await prefs?.flush?.();
+      const hostLanguage = readLanguage ? readHostUiLanguage(await readLanguage()) : null;
+      const result = await importPreferenceCopy(await file.text(), storage, {
+        hostLanguage, shortcuts: getDefaultShortcutBindingStore(),
+      });
+      setImportResult(result);
+    } catch {
+      // JSON errors may include a fragment of the selected file. Never echo it.
+      setImportResult("error");
+    } finally {
+      setImporting(false);
+    }
+  };
+
   const handleResetImplementedDefaults = async () => {
     await handleLanguageChange("zh-CN", "general.reset.status");
     updateState({ uiZoom: 1, notificationsEnabled: true });
@@ -160,9 +187,9 @@ export function GeneralTab({
       description={t("general.description")}
       storage={storage}
       status={
-        statusMessage ? (
-          <span role="status" className="text-xs text-[var(--ol-muted)]">
-            {statusMessage}
+        statusMessage || errorMessage ? (
+          <span role={errorMessage ? "alert" : "status"} className="text-xs text-[var(--ol-muted)]">
+            {errorMessage ?? statusMessage}
           </span>
         ) : null
       }
@@ -200,14 +227,6 @@ export function GeneralTab({
           count: 5,
           children: (
             <>
-              {errorMessage ? (
-                <div
-                  role="alert"
-                  className="mx-0 my-2 rounded-[9px] border border-[var(--ol-danger-border)] bg-[var(--ol-danger-bg)] px-3.5 py-2 text-[12px] text-[var(--ol-danger)]"
-                >
-                  {errorMessage}
-                </div>
-              ) : null}
               <SettingsRow
                 label={t("general.notifications.label")}
                 hint={t("general.notifications.hint")}
@@ -270,18 +289,39 @@ export function GeneralTab({
           title: "",
           collapsible: false,
           children: (
-            <SettingsRow
-              label={t("general.reset.label")}
-              hint={t("general.reset.hint")}
-            >
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => void handleResetImplementedDefaults()}
+            <>
+              <SettingsRow label={t("general.import.label")} hint={t("general.import.hint")}>
+                <input
+                  hidden type="file" accept="application/json,.json" ref={fileInput}
+                  onChange={event => {
+                    const file = event.currentTarget.files?.[0];
+                    event.currentTarget.value = "";
+                    if (file) void importCopy(file);
+                  }}
+                />
+                <Button variant="secondary" size="sm" disabled={importing} onClick={() => fileInput.current?.click()}>
+                  {t("general.import.button")}
+                </Button>
+              </SettingsRow>
+              {importResult && (
+                <p role={importResult === "error" ? "alert" : "status"}
+                  className="px-2 py-1 text-xs text-[var(--ol-muted)]">
+                  {importResult === "error" ? t("general.import.error") : t("general.import.result", importResult)}
+                </p>
+              )}
+              <SettingsRow
+                label={t("general.reset.label")}
+                hint={t("general.reset.hint")}
               >
-                {t("general.reset.button")}
-              </Button>
-            </SettingsRow>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => void handleResetImplementedDefaults()}
+                >
+                  {t("general.reset.button")}
+                </Button>
+              </SettingsRow>
+            </>
           ),
         },
       ]}

@@ -72,7 +72,7 @@ afterEach(() => {
 });
 
 describe("P1-7 first-frame locale restore, persistence and html lang", () => {
-  test("initLocale 首帧同步恢复 lumind-ide-locale，规范化别名并写回落盘值", () => {
+  test("initLocale 首帧同步恢复 openlumind.locale，规范化别名并写回落盘值", () => {
     const storage = new MemoryStorage({ [LOCALE_STORAGE_KEY]: "en" });
     const root = makeRoot();
     const locale = firstFrameInitLocale({ storage, root });
@@ -82,7 +82,7 @@ describe("P1-7 first-frame locale restore, persistence and html lang", () => {
     assert.equal(storage.getItem(LOCALE_STORAGE_KEY), "en-US");
   });
 
-  test("lumind-ide-locale 缺失时恢复旧 next 写过的 openlumind.general.v1.language", () => {
+  test("openlumind.locale 缺失时恢复旧 next 写过的 openlumind.general.v1.language", () => {
     const storage = new MemoryStorage({
       [GENERAL_SETTINGS_STORAGE_KEY]: JSON.stringify({ language: "en-US" }),
     });
@@ -139,7 +139,7 @@ describe("P1-7 first-frame locale restore, persistence and html lang", () => {
       import { register } from "tsx/esm/api";
       register();
       const { initLocale, loadMonacoNls } = await import(${JSON.stringify(pathToFileURL(FIRST_FRAME_PATH).href)});
-      const store = new Map([["lumind-ide-locale", "zh-CN"]]);
+      const store = new Map([["openlumind.locale", "zh-CN"]]);
       globalThis.localStorage = {
         getItem: (k) => store.get(k) ?? null,
         setItem: (k, v) => store.set(k, String(v)),
@@ -175,7 +175,7 @@ describe("P1-7 first-frame locale restore, persistence and html lang", () => {
       import { register } from "tsx/esm/api";
       register();
       const { initLocale, loadMonacoNls } = await import(${JSON.stringify(pathToFileURL(FIRST_FRAME_PATH).href)});
-      const store = new Map([["lumind-ide-locale", "en-US"]]);
+      const store = new Map([["openlumind.locale", "en-US"]]);
       globalThis.localStorage = {
         getItem: (k) => store.get(k) ?? null,
         setItem: (k, v) => store.set(k, String(v)),
@@ -190,7 +190,7 @@ describe("P1-7 first-frame locale restore, persistence and html lang", () => {
         applied,
         nlsLang: globalThis._VSCODE_NLS_LANGUAGE ?? null,
         hasMessages: Array.isArray(globalThis._VSCODE_NLS_MESSAGES),
-        stored: store.get("lumind-ide-locale"),
+        stored: store.get("openlumind.locale"),
       }));
     `;
     const output = execFileSync(process.execPath, ["--input-type=module", "-e", script], {

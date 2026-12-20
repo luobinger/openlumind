@@ -303,7 +303,6 @@ with tempfile.TemporaryDirectory(prefix="ol-af-gw-") as tmp:
         OPENLUMIND_BUNDLED_SKILLS_DIR=tmp + "/bundled",
         OPENLUMIND_MODELS_JSON=tmp + "/models.json",
         AUTO_KNOWLEDGE="0",
-        MICHAEL_UI_GUIDE="0",
     )
     import brain
     jobs = json.load(sys.stdin)

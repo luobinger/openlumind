@@ -14,13 +14,13 @@ import type {
 } from "./types";
 
 /**
- * Contract marker aligned with `patch_no_simplified_prompt.py`:
+ * Contract marker:
  * local models must always assemble full prompts and never downgrade to simplified prompts.
  */
 export const NO_SIMPLIFIED_PROMPT = true as const;
 
 /**
- * Reasoning/thinking keys stripped during conversation compaction per `patch_compact_runtime.py`.
+ * Reasoning/thinking keys stripped during conversation compaction.
  */
 export const REASONING_KEYS_TO_STRIP: readonly string[] = [
   "reasoning",
@@ -38,7 +38,7 @@ export const REASONING_KEYS_TO_STRIP: readonly string[] = [
 ];
 
 /**
- * Bounded retry policy for compact requests per `patch_compact_runtime.py`.
+ * Bounded retry policy for compact requests.
  */
 export const COMPACT_RETRY_POLICY: CompactRetryPolicy = {
   retryLimit: 1,

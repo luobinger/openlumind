@@ -1,8 +1,8 @@
 /**
- * 真实网关账号与模型同步服务（脱离 React）。
- * - 对接 `/api/me`、`/api/models`、`/api/custom-models`、`/api/custom-models/active`、
+ * 真实网关模型同步服务（脱离 React）。
+ * - 对接 `/api/models`、`/api/custom-models`、`/api/custom-models/active`、
  *   `/api/custom-models/{id}`、`/api/custom-models/discover-local`。
- * - 遇到网关离线或 401/403 返回诚实错误态，绝不回退 DEMO_MODELS 或硬编码假账号。
+ * - 遇到网关离线或 401/403 返回诚实错误态，保留上一次成功同步的列表。
  * - 保存自定义模型密钥时强制走 ModelStore -> ModelVaultPort（0600 凭据库，ADR-003）。
  */
 
@@ -12,7 +12,6 @@ import {
   isLocalUrl,
   readRuntimeProfile,
   type CustomModelUpsertPayload,
-  type GatewayAccountMeResponse,
   type GatewayClient,
   type GatewayCustomModelItem,
   type GatewayModelItem,
@@ -31,35 +30,6 @@ import type {
   ModelInput,
   ModelProtocol,
 } from "./types";
-
-export interface AccountMeProfile {
-  readonly id: string;
-  readonly displayName: string;
-  readonly email: string;
-  readonly avatar: string | null;
-  readonly role: string;
-  readonly plan: string;
-  readonly isAuthenticated: boolean;
-  readonly isLocal: boolean;
-  readonly isAdmin: boolean;
-  readonly isPremium: boolean;
-  readonly raw: GatewayAccountMeResponse;
-}
-
-export type AccountMeResult =
-  | {
-      readonly ok: true;
-      readonly account: AccountMeProfile;
-      readonly gatewayStatus: "online";
-    }
-  | {
-      readonly ok: false;
-      readonly account: null;
-      readonly error: string;
-      readonly gatewayStatus: "offline" | "unauthorized" | "error";
-      readonly status?: number;
-      readonly isAuthError: boolean;
-    };
 
 export type SyncModelsResult =
   | {
@@ -235,57 +205,6 @@ function normalizeManagedModelItem(
 }
 
 /**
- * 调用 `GET /api/me` 拉取真实账号信息；401/403 明确返回未授权错误，绝不回退假账号。
- */
-export async function fetchAccountMe(
-  client: Pick<GatewayClient, "getMe">,
-  signal?: AbortSignal,
-): Promise<AccountMeResult> {
-  try {
-    const raw = await client.getMe(signal);
-    const id = typeof raw.id === "string" ? raw.id.trim() : "";
-    const email = typeof raw.email === "string" ? raw.email.trim() : "";
-    const displayName = String(raw.displayName || raw.name || email || id || "").trim();
-    const avatar = typeof raw.avatar === "string" && raw.avatar.trim() ? raw.avatar.trim() : null;
-    const role = typeof raw.role === "string" ? raw.role.trim() : "";
-    const plan = typeof raw.plan === "string" ? raw.plan.trim() : "";
-    const isAuthenticated = Boolean(id || email || displayName);
-    const isAdmin = Boolean(
-      raw.admin || raw.isAdmin || raw.is_super_admin || raw.superAdmin || role === "superadmin",
-    );
-    const isPremium = Boolean(raw.premium || raw.premium_unlocked || raw.member);
-
-    return {
-      ok: true,
-      gatewayStatus: "online",
-      account: {
-        id,
-        displayName,
-        email,
-        avatar,
-        role,
-        plan,
-        isAuthenticated,
-        isLocal: Boolean(raw.local),
-        isAdmin,
-        isPremium,
-        raw,
-      },
-    };
-  } catch (err) {
-    const classified = classifyGatewayError(err);
-    return {
-      ok: false,
-      account: null,
-      error: classified.message,
-      gatewayStatus: classified.gatewayStatus,
-      status: classified.status,
-      isAuthError: classified.isAuthError,
-    };
-  }
-}
-
-/**
  * 并行拉取 `GET /api/models`（托管模型）与 `GET /api/custom-models`（自定义模型），
  * 合并写入 ModelStore；网关离线或 401/403 返回诚实错误态，绝不写入假模型。
  */
@@ -304,17 +223,19 @@ export async function syncModelsFromGateway(params: {
     ]);
 
     const gatewayBaseUrl = client.baseUrl || defaultGatewayBaseUrl(readRuntimeProfile());
-    const customRawItems = Array.isArray(customRes?.items) ? customRes.items : [];
-    const customModels = customRawItems
-      .filter((item) => item && typeof item.id === "string" && item.id.trim())
-      .map((item) => normalizeCustomModelItem(item, gatewayBaseUrl));
-
+    // A host error envelope is not an empty inventory. Keep the previous cache
+    // unless *both* lists are complete, including the legitimate empty case.
+    const validId = (entry: GatewayModelItem | GatewayCustomModelItem) =>
+      entry && typeof entry.id === "string" && entry.id.trim().length > 0;
+    if (!Array.isArray(managedRes?.data) || !managedRes.data.every(validId) ||
+        !Array.isArray(customRes?.items) || !customRes.items.every(validId)) {
+      throw new Error("模型列表格式异常，已保留上次同步结果。");
+    }
+    const customModels = customRes.items.map(item => normalizeCustomModelItem(item, gatewayBaseUrl));
     const customById = new Map(customModels.map((m) => [m.id, m]));
-    const managedRawItems = Array.isArray(managedRes?.data) ? managedRes.data : [];
     const merged: ModelDefinition[] = [...customModels];
 
-    for (const item of managedRawItems) {
-      if (!item || typeof item.id !== "string" || !item.id.trim()) continue;
+    for (const item of managedRes.data) {
       const localId = typeof item.local_id === "string" ? item.local_id.trim() : "";
       if (localId && customById.has(localId)) {
         // 网关 `/api/models` 回显的 local_id 已在 `/api/custom-models` 中存在，不重复叠加

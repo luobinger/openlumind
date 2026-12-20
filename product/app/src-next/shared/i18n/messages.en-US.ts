@@ -67,7 +67,7 @@ export const enUS: Record<MessageKey, string> = {
     "Project memory, global rules, answer style, and adaptive preferences.",
   "settings.tab.routing.title": "Smart Routing",
   "settings.tab.routing.description":
-    "Routing policies that switch models by task, mode, or cost.",
+    "Routing policies that switch models by task or mode.",
   "settings.tab.models.title": "Models",
   "settings.tab.models.description":
     "Model registry, custom upstreams, context windows, and local model discovery.",
@@ -119,7 +119,7 @@ export const enUS: Record<MessageKey, string> = {
   "general.language.hostSyncFailed": "Failed to sync the language setting to the host: {message}",
   "general.country.label": "Country/Region",
   "general.country.hint":
-    "Shows a flag in your profile and acts as the regional preference for AI and data tools. ui_geo_country can read the real region, but there is no saved regional preference or profile display wired up yet.",
+    "Regional preference for AI and data tools. ui_geo_country can read the real region, but saving a regional preference is not supported yet.",
   "general.notifications.label": "Background system notifications",
   "general.notifications.hint":
     "When the desktop window is unfocused, sends a real system notification if a reply takes over 10 seconds or an approval is pending.",
@@ -142,6 +142,11 @@ export const enUS: Record<MessageKey, string> = {
   "general.team.label": "Agent team",
   "general.team.hint":
     "When enabled, OpenLumind can split tasks across multiple subagents in parallel. next has a subagent runtime, but not the original team orchestration, member roles, or team view settings.",
+  "general.import.label": "Import local preferences",
+  "general.import.hint": "Choose a JSON copy of local storage or shortcuts (up to 512 KiB). Only missing language, appearance, layout, grouping, sorting and shortcuts are imported. Conversations are untouched.",
+  "general.import.button": "Choose copy",
+  "general.import.result": "Imported {written}; kept {conflicts} local choices. Reopen the app to apply all changes.",
+  "general.import.error": "Import incomplete. Check the file format, size and storage access. Select the same copy to resume.",
   "general.reset.label": "Reset to defaults",
   "general.reset.hint":
     "Resets appearance and editor options to their initial values without affecting AI-related switches. Currently restores the connected language, zoom, notification, theme, and reading defaults; shortcuts and unconnected items are unaffected.",
@@ -152,7 +157,7 @@ export const enUS: Record<MessageKey, string> = {
   "search.general.language.hint":
     "Simplified Chinese by default; choosing a language sets the global preference for interface, AI replies, and data tools. 简体中文 English 语言 language locale",
   "search.general.country.hint":
-    "Shows a flag in your profile and acts as the regional preference for AI and data tools. 国家 地区 区域 country region geo",
+    "Regional preference for AI and data tools. 国家 地区 区域 country region geo",
   "search.general.notifications.hint":
     "When the desktop window is unfocused, sends a real system notification for replies over 10 seconds or pending approvals. 通知 notification",
   "search.general.closeToBackground.hint":
@@ -173,7 +178,7 @@ export const enUS: Record<MessageKey, string> = {
     "Choose the app's light or dark appearance from the thumbnails; clicking applies it to the whole IDE immediately.",
   "appearance.section.reading": "Reading typography",
   "appearance.section.layout": "Interface mode",
-  "appearance.section.xiaodai": "XiaoDai",
+  "appearance.section.companion": "Desktop companion",
   "appearance.section.appIcon": "App icon",
   "appearance.section.skin": "App skin",
   "appearance.theme.light": "Light",
@@ -210,15 +215,15 @@ export const enUS: Record<MessageKey, string> = {
   "appearance.replayIntro.label": "Replay intro",
   "appearance.replayIntro.hint":
     "Replaying the layout tour and opening animation is not supported yet.",
-  "appearance.xiaodai.show.label": "Show XiaoDai",
-  "appearance.xiaodai.show.hint": "This version has no desktop pet.",
-  "appearance.xiaodai.workshop.label": "XiaoDai workshop",
-  "appearance.xiaodai.workshop.hint":
+  "appearance.companion.show.label": "Show desktop companion",
+  "appearance.companion.show.hint": "This version has no desktop pet.",
+  "appearance.companion.workshop.label": "Desktop companion workshop",
+  "appearance.companion.workshop.hint":
     "Switching characters and independent desktop display are not supported yet.",
-  "appearance.xiaodai.weather.label": "Weather",
-  "appearance.xiaodai.weather.hint": "Weather linkage is not supported yet.",
-  "appearance.xiaodai.reminders.label": "Reminders",
-  "appearance.xiaodai.reminders.hint":
+  "appearance.companion.weather.label": "Weather",
+  "appearance.companion.weather.hint": "Weather linkage is not supported yet.",
+  "appearance.companion.reminders.label": "Reminders",
+  "appearance.companion.reminders.hint":
     "Custom reminder actions are not supported yet.",
   "appearance.appIcon.label": "App icon",
   "appearance.appIcon.hint":
@@ -318,14 +323,14 @@ export const enUS: Record<MessageKey, string> = {
     "Playing an animation on first launch is not supported yet. 暂不支持首次启动时播放动画。开场动画 开场 首次启动 动画 opening animation",
   "search.appearance.replayIntro.hint":
     "Replaying the layout tour and opening animation is not supported yet. 暂不支持重播布局引导和开场动画。重看开场 重播 布局引导 播放 开场 replay intro",
-  "search.appearance.showXiaodai.hint":
-    "This version has no desktop pet. 当前版本没有桌面宠物。小戴 吉祥物 桌面宠物 显示小戴 show xiaodai",
-  "search.appearance.xiaodaiWorkshop.hint":
-    "Switching characters and independent desktop display are not supported yet. 暂不支持切换角色和独立桌面显示。小戴工坊 小戴 像素 工坊 角色 xiaodai workshop",
+  "search.appearance.showCompanion.hint":
+    "This version has no desktop pet. 当前版本没有桌面宠物。桌面伙伴 吉祥物 桌面宠物 显示桌面伙伴 show companion",
+  "search.appearance.companionWorkshop.hint":
+    "Switching characters and independent desktop display are not supported yet. 暂不支持切换角色和独立桌面显示。桌面伙伴工坊 桌面伙伴 像素 工坊 角色 companion workshop",
   "search.appearance.weather.hint":
-    "Weather linkage is not supported yet. 暂不支持天气联动。天气 小戴 换装 温度 提醒 weather",
+    "Weather linkage is not supported yet. 暂不支持天气联动。天气 桌面伙伴 换装 温度 提醒 weather",
   "search.appearance.reminders.hint":
-    "Custom reminder actions are not supported yet. 暂不支持自定义提醒动作。提醒 小戴 带伞 保暖 熬夜 reminders",
+    "Custom reminder actions are not supported yet. 暂不支持自定义提醒动作。提醒 桌面伙伴 带伞 保暖 熬夜 reminders",
   "search.appearance.appIcon.hint":
     "Currently uses the OpenLumind icon; customization is not supported yet. 当前使用 OpenLumind 图标，暂不支持自定义。软件图标 应用图标 上传图标 logo 浏览器标签图标 图标 app icon",
   "search.appearance.skin.hint":
@@ -420,7 +425,7 @@ export const enUS: Record<MessageKey, string> = {
   "search.editor.rewriteIdentifiers.hint":
     "Missing the edit_rewrite policy switch and editor write-back confirmation port. 把只和关键字差一个字母的词改掉。自动改写 标识符 拼写 关键字 rewrite identifier",
   "search.editor.translateIdentifiers.hint":
-    "Missing an explicit enable switch, preview, and rollback port. 让模型把中文标识符翻成英文名，每次都算一次模型费用。自动保存 翻译 中文标识符 AI 模型 translate chinese identifiers model",
+    "Missing an explicit enable switch, preview, and rollback port. 让模型把中文标识符翻成英文名，每次都会调用模型。自动保存 翻译 中文标识符 AI 模型 translate chinese identifiers model",
   "search.editor.inlineCompletion.hint":
     "Missing the inline completion service and privacy-tier integration. 停止打字后，把光标附近的代码发给模型，补出灰色的建议。灰字补全 补全 建议 模型 inline completion ghost text",
   "search.editor.terminalFontSize.hint":
@@ -687,9 +692,9 @@ export const enUS: Record<MessageKey, string> = {
   "security.machineProfile.label": "Tell AI about this computer's condition",
   "security.machineProfile.hint":
     "Model, memory, battery, installed browsers and apps, connected devices, and file names when mentioning the desktop and downloads. Machine-profile collection and injection switches are missing.",
-  "security.accountProfile.label": "Tell AI about my signed-in accounts",
-  "security.accountProfile.hint":
-    "gh, git, cloud and deployment CLIs, secret variable names in the shell, saved SSH servers and databases. Account-profile collection and injection switches are missing.",
+  "security.serviceAccess.label": "Share third-party service access with AI",
+  "security.serviceAccess.hint":
+    "gh, git, cloud and deployment CLIs, secret variable names in the shell, saved SSH servers and databases. No control for collecting or sending this information is available.",
   "security.rawConversation.label": "Do not redact conversation content",
   "security.rawConversation.hint":
     "When on, secrets you paste into the conversation go to the model unchanged. A raw-conversation passthrough switch is not implemented; redaction is always on by default.",
@@ -756,8 +761,8 @@ export const enUS: Record<MessageKey, string> = {
     "Terms such as company and customer names are replaced with placeholders before being sent to models. sensitive terms redaction placeholder cloud model 发出前替换的敏感词 敏感词 打码 占位符 云端模型",
   "search.security.machineProfile.hint":
     "Model, memory, battery, installed browsers and apps, connected devices, and file names for the desktop and downloads. machine profile device info system info 电脑状况 设备信息 系统信息 模型",
-  "search.security.accountProfile.hint":
-    "gh, git, cloud and deployment CLIs, secret variable names in the shell, saved SSH servers and databases. account sign-in token SSH 账号 登录 密钥 令牌 SSH 模型",
+  "search.security.serviceAccess.hint":
+    "gh, git, cloud and deployment CLIs, secret variable names in the shell, saved SSH servers and databases. service access token SSH 第三方服务授权 密钥 令牌 SSH 模型",
   "search.security.rawConversation.hint":
     "Secrets pasted into the conversation are sent to the model unchanged. context redaction conversation 对话 内容 打码 密钥 模型",
   "search.security.vaultStored.hint":
@@ -867,6 +872,7 @@ export const enUS: Record<MessageKey, string> = {
   "window.noNotifications": "No notifications.",
   "window.noNotificationsShort": "No notifications",
   "window.settings": "Settings",
+  "chat.opening": "What would you like to do next?",
   "window.quickSettings": "Quick settings",
   "window.modeSwitchAria": "Chat or code",
   "window.modeChat": "Chat",
@@ -959,7 +965,6 @@ export const enUS: Record<MessageKey, string> = {
   "sidebar.menu.recentActivity": "Recent activity",
   "sidebar.menu.name": "Name",
   "sidebar.settings": "Settings",
-  "sidebar.accountMenuAria": "Account and quick settings",
   "sidebar.shortcuts": "Shortcuts",
   "sidebar.actionsMenuAria": "Session actions menu",
   "sidebar.close": "Close",
@@ -1055,10 +1060,6 @@ export const enUS: Record<MessageKey, string> = {
   "app.terminalStartFailed": "Failed to start terminal: {error}",
   "app.terminalNotReady": "Terminal session is not ready yet",
   "app.runFileFailed": "Failed to run file: {error}",
-  "app.notLoggedIn": "Not signed in",
-  "app.previewMode": "Preview mode",
-  "app.loggedInLocalAdmin": "Signed in · local super admin",
-  "app.loggedIn": "Signed in",
   "app.chooseExtensionZip": "Choose extension package (.zip)",
   "app.extensionZipLabel": "Extension package (.zip)",
   "app.chooseSqlite": "Choose SQLite database file",

@@ -1,6 +1,6 @@
 /**
  * 内置原生子 WKWebView 浏览器执行器与双模链接路由器（纯 TS，脱离 React）。
- * 承接 `patch_browser_wave3.py` 会话作用域隔离、显式 Cookie 门控与 ADR-002 双模外链策略。
+ * 会话作用域隔离、显式 Cookie 门控与 ADR-002 双模外链策略。
  * 依赖边界：仅依赖 `core/ipc`；禁止依赖 React、`features/git` 或其他 `features/*`。
  */
 

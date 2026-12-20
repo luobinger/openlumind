@@ -1,7 +1,7 @@
 /**
  * 脱离 React 的 V3 主题与阅读偏好状态引擎。
  * - 兼容 useSyncExternalStore（getSnapshot 返回稳定冻结引用）；
- * - 持久化到 openlumind.reading.v1 / michael-ide.ui-theme / openlumind.followSystem；
+ * - 持久化到 openlumind.reading.v1 / openlumind.ui-theme / openlumind.followSystem；
  * - 通过 core/events 发布 theme:changed 事件；
  * - 监听 prefers-color-scheme 与跨标签页 storage 事件，dispose() 彻底回收。
  */

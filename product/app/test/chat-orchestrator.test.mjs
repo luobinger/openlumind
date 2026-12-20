@@ -782,7 +782,7 @@ describe("P2-4 会话检索、重放和续写", () => {
     const port = {
       async transcriptWindow({ sessionId }) {
         return { sessionId, start: 0, end: 1, total: 1, messages: [
-          { role: "assistant", content: "预览", _michaelTranscript: { chunked: true, contentBytes: 6 } },
+          { role: "assistant", content: "预览", _openlumindTranscript: { sequence: 0, chunked: true, contentBytes: 6 } },
         ] };
       },
       async transcriptContentSlice({ sessionId, sequence, offset }) {
@@ -794,6 +794,19 @@ describe("P2-4 会话检索、重放和续写", () => {
     const load = createDesktopTranscriptLoader(() => true, port);
     assert.equal((await load("s"))[0].content, "历史");
     assert.deepEqual(offsets, [0, 3]);
+    const original = port.transcriptWindow;
+    port.transcriptWindow = async args => {
+      const page = await original(args);
+      const event = page.messages[0];
+      event._hostTranscript = event._openlumindTranscript;
+      delete event._openlumindTranscript;
+      return page;
+    };
+    assert.equal((await load("s"))[0].content, "历史");
+    const text = 'User text: {"_hostTranscript":{"chunked":true}}';
+    port.transcriptWindow = async args => ({ ...await original(args), messages: [{ role: "user", content: text }] });
+    assert.equal((await load("s"))[0].content, text);
+    port.transcriptWindow = original;
     port.transcriptContentSlice = async (args) => ({ ...args, totalBytes: 6, nextOffset: 0 });
     await assert.rejects(load("s"), /分块不完整/);
     port.transcriptWindow = async (args) => ({ ...args, total: 5, messages: [], end: 0 });

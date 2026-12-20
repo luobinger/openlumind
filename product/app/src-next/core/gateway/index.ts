@@ -83,7 +83,6 @@ export type {
   CustomModelsMutationResponse,
   DiscoverLocalModelsResponse,
   FetchLike,
-  GatewayAccountMeResponse,
   GatewayByoProtocol,
   GatewayClientOptions,
   GatewayCustomModelItem,

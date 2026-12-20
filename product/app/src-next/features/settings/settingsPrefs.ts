@@ -115,7 +115,7 @@ export interface ZoomStyleTarget {
 }
 
 /**
- * 同步写入 `michael-ide.ui-zoom` 与根节点 `--ui-zoom` / `style.zoom`。
+ * 同步写入 `openlumind.ui-zoom` 与根节点 `--ui-zoom` / `style.zoom`。
  */
 export function applyUiZoomToDocument(
   zoom: number,

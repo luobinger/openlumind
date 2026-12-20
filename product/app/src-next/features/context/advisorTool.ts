@@ -1,6 +1,6 @@
 /**
  * Wave3 `advisor` 工具真实执行路径：经 `GatewayClient.consultAdvisor` 调
- * `POST /api/agent/advisor`，对齐旧 `ol_model_dialog.js` 与网关 `agent_policy.evidence`。
+ * `POST /api/agent/advisor`，对齐网关 `agent_policy.evidence`。
  *
  * 硬边界：
  * - 只响应该工具的显式调用，不新增自动顾问或额外付费调用；
@@ -241,7 +241,7 @@ export async function executeAdvisorTool(
     return fail(
       type,
       "advisor_duplicate",
-      "[advisor-unavailable] 没有新证据，不增加顾问额度；先执行一次能改变结论的验证。",
+      "[advisor-unavailable] 没有新证据，不再次调用顾问；先执行一次能改变结论的验证。",
       false,
     );
   }

@@ -3,6 +3,7 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { App } from "@/app/App";
 import { initLocale, loadMonacoNls, syncInitialUiZoom } from "@/app/firstFrame";
+import { resolveBrowserStorage } from "@/core/storage/safeStorage";
 import { installMonacoEnvironment } from "@/workers/monacoWorkers";
 
 const host = document.getElementById("root");
@@ -12,7 +13,7 @@ if (!host) {
 
 // First-frame redline: apply zoom and locale synchronously before React commits so
 // `--ui-zoom`, `<html lang>` and the first rendered strings are already correct on frame 1.
-syncInitialUiZoom(window.localStorage, document.documentElement);
+syncInitialUiZoom(resolveBrowserStorage(), document.documentElement);
 initLocale();
 
 async function bootstrap(): Promise<void> {

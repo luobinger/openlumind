@@ -1,6 +1,5 @@
 /**
  * 终端任务（termtask）状态机分类。
- * 承接 `patch_termtask_not_started.py` 与 `agent/decision.js`：
  * - `not_started`（`termtaskStarting: true`）：命令已写入仍存活的 PTY、等待回显；
  *   不是执行失联，不锁死 `RESULT_UNKNOWN`，但 `ok: false`、判 `CHECK_UNAVAILABLE` 且阻止提前宣称完成；
  * - `shell_exited` / `result == null` / 非 `not_started` 的 `completed === false`：

@@ -1,6 +1,5 @@
 /**
  * 8 类正文信息卡片纯 TS 解析器（脱离 React，支持流式防闪烁、XSS 协议拦截与畸形回退）。
- * 与 `product/release/frontend/ui/cards.js` 保持 1:1 语法与容错等价。
  */
 
 import {
@@ -128,7 +127,7 @@ export function sanitizeHref(value: string | undefined): string | null {
 }
 
 /**
- * 卡片外链消毒（与 `cards.js` 保持一致，只允许 `http:` / `https:`）。
+ * 卡片外链消毒（只允许 `http:` / `https:`）。
  */
 export function sanitizeCardUrl(value: string | undefined): string | null {
   const safe = sanitizeHref(value);

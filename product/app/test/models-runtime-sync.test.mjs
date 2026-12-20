@@ -22,7 +22,6 @@ const {
 const {
   deleteCustomModelFromGateway,
   discoverLocalModelsFromGateway,
-  fetchAccountMe,
   saveCustomModelToGateway,
   syncModelsFromGateway,
 } = await import("../src-next/features/models/modelApiSync.ts");
@@ -84,11 +83,11 @@ describe("runtimeAuth & x-openlumind-token injection", () => {
     const client = createRuntimeGatewayClient({
       fetch: async (_url, init) => {
         capturedHeaders.push(init.headers);
-        return jsonResponse({ id: "local-superadmin", name: "openlumind" });
+        return jsonResponse({ data: [] });
       },
     });
 
-    await client.getMe();
+    await client.listModels();
     assert.equal(capturedHeaders[0]["x-openlumind-token"], "runtime-token-v1");
 
     globalThis.__OPENLUMIND_RUNTIME__ = {
@@ -96,60 +95,38 @@ describe("runtimeAuth & x-openlumind-token injection", () => {
       baseUrl: "http://127.0.0.1:8787",
       token: "runtime-token-v2",
     };
-    await client.getMe();
+    await client.listModels();
     assert.equal(capturedHeaders[1]["x-openlumind-token"], "runtime-token-v2");
   });
 });
 
-describe("/api/me account sync", () => {
-  test("fetchAccountMe parses real gateway /api/me payload", async () => {
-    globalThis.__OPENLUMIND_RUNTIME__ = {
-      managed: true,
-      baseUrl: "http://127.0.0.1:8787",
-      token: "tok-me",
-    };
+describe("Gateway model inventory contract", () => {
+  test("an authorized but empty inventory is not a placeholder model", async () => {
+    const store = new ModelStore({ storage: new MemoryStorage() });
     const client = createRuntimeGatewayClient({
-      fetch: async () =>
-        jsonResponse({
-          id: "local-superadmin",
-          email: "admin@openlumind.local",
-          name: "openlumind",
-          displayName: "openlumind",
-          role: "superadmin",
-          plan: "ultra",
-          premium: true,
-          admin: true,
-          avatar: "/assets/superadmin-avatar.webp",
-          local: true,
-        }),
+      fetch: async url => jsonResponse(new URL(url).pathname === "/api/models" ? [] : { items: [] }),
     });
-
-    const result = await fetchAccountMe(client);
+    const result = await syncModelsFromGateway({ client, store });
     assert.equal(result.ok, true);
     assert.equal(result.gatewayStatus, "online");
-    assert.equal(result.account.id, "local-superadmin");
-    assert.equal(result.account.displayName, "openlumind");
-    assert.equal(result.account.email, "admin@openlumind.local");
-    assert.equal(result.account.avatar, "/assets/superadmin-avatar.webp");
-    assert.equal(result.account.role, "superadmin");
-    assert.equal(result.account.isAuthenticated, true);
-    assert.equal(result.account.isAdmin, true);
-    assert.equal(result.account.isPremium, true);
+    assert.equal(result.activeModelId, null);
+    assert.deepEqual(result.models, []);
+    store.dispose();
   });
 
-  test("fetchAccountMe returns explicit unauthorized error on 401/403 without fake user fallback", async () => {
+  test("model requests report 401/403 rather than an empty inventory", async () => {
     for (const status of [401, 403]) {
+      const store = new ModelStore({ storage: new MemoryStorage() });
       const client = createRuntimeGatewayClient({
         fetch: async () => jsonResponse({ error: "invalid runtime token" }, status, "Unauthorized"),
       });
-
-      const result = await fetchAccountMe(client);
+      const result = await syncModelsFromGateway({ client, store });
       assert.equal(result.ok, false);
-      assert.equal(result.account, null);
       assert.equal(result.gatewayStatus, "unauthorized");
       assert.equal(result.status, status);
       assert.equal(result.isAuthError, true);
       assert.ok(result.error.includes(String(status)));
+      store.dispose();
     }
   });
 });

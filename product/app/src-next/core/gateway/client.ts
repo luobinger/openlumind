@@ -36,7 +36,6 @@ import type {
   CustomModelsMutationResponse,
   DiscoverLocalModelsResponse,
   FetchLike,
-  GatewayAccountMeResponse,
   GatewayClientOptions,
   GatewayHeaderOptions,
   GatewayModelItem,
@@ -284,14 +283,6 @@ export class GatewayClient {
       return { object: "list", data: raw };
     }
     return raw;
-  }
-
-  async getMe(signal?: AbortSignal): Promise<GatewayAccountMeResponse> {
-    return await this.requestJson<GatewayAccountMeResponse>({
-      method: "GET",
-      path: GATEWAY_ROUTES.API_ME,
-      signal,
-    });
   }
 
   async listCustomModels(signal?: AbortSignal): Promise<CustomModelsListResponse> {

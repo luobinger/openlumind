@@ -2,7 +2,7 @@
  * Wave3 `memory` / `remember` 工具真实执行路径。
  *
  * 现行协议：模型 `remember`（旧 144 目录）或 `memory` 归一为 `{ type: "memory", content, scope }`。
- * 真实落盘复用现有窄 IPC，绝不直接碰 `~/.mrdayone` 或 `~/.lumind`：
+ * 真实落盘复用现有窄 IPC，不直接访问用户目录或共享中枢：
  * - global → `global_memory_read` + `global_memory_save`（`~/.openlumind/memory/MEMORY.md`，CAS）；
  * - project → `auto_memory_dir({ project })` + `read_text_file` + `write_text_file_if_unchanged`
  *   （`~/.openlumind/projects/<slug>/memory/MEMORY.md`）。

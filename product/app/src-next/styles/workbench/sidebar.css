@@ -188,7 +188,7 @@
   color: var(--ol-muted);
 }
 
-/* 近期对话按时间段分组（sidebar.js 注入 .ol-time-group） */
+/* 近期对话按时间段分组（.ol-time-group） */
 :root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-chats {
   display: flex;
   flex-direction: column;
@@ -262,7 +262,7 @@
   padding: 0 8px 0 26px;
 }
 
-/* Agent 侧栏空状态与底部账户条 */
+/* Agent 侧栏空状态与底部设置条 */
 :root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-empty__art {
   color: color-mix(in srgb, var(--ol-muted) 42%, transparent);
 }
@@ -287,25 +287,18 @@
   border-top: 1px solid var(--ol-line);
 }
 
-:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-account {
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-quick {
   gap: 4px;
 }
 
-:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-account__me {
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-quick__trigger {
   height: 38px;
   border-radius: 9px;
   padding: 0 8px 0 6px;
   font-size: 13.5px;
 }
 
-:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-account__avatar {
-  background: color-mix(in srgb, var(--ol-ink) 8%, transparent);
-  box-shadow: inset 0 0 0 1px var(--ol-line);
-  font-size: 12px;
-  color: var(--ol-ink);
-}
-
-:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-account__gear {
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-quick__gear {
   width: 30px;
   height: 30px;
   border-radius: 8px;
@@ -313,7 +306,7 @@
   transition: background-color var(--ol-fast), color var(--ol-fast);
 }
 
-:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-account__gear:hover {
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .panel.assistant > .desk-side .desk-quick__gear:hover {
   background: var(--ol-hover);
   color: var(--ol-ink);
 }
@@ -510,7 +503,7 @@
 }
 
 /* 原版桌面标题栏：工具组内按钮间距 6px，模式切换与工具组之间留 20px。
-   收起侧栏时多出账号头像按钮，若全用 20px 会把铃铛整体左推 14px。 */
+   收起侧栏时多出快捷设置按钮，若全用 20px 会把铃铛整体左推 14px。 */
 .titlebar.wb-frame[data-mode="desktop"] .wb-tools {
   gap: 6px;
 }
@@ -748,7 +741,7 @@
   margin: 0;
 }
 
-/* 顶栏快捷设置：与侧栏账户弹层共用同一份真实控件 */
+/* 顶栏快捷设置：与侧栏设置弹层共用同一份真实控件 */
 
 .titlebar.wb-frame .wb-quick {
   top: calc(100% - 4px);
@@ -803,6 +796,31 @@
   gap: 4px;
   padding: 4px 8px;
 }
+
+/* Keep text-sized theme actions and the font value legible in a narrow rail. */
+:lang(en) .wb-popup.wb-quick .wb-controls > div {
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+:lang(en) .wb-popup.wb-quick .wb-controls > div > div {
+  flex: 1 0 auto;
+  justify-content: space-between;
+}
+
+:lang(en) .wb-popup.wb-quick .wb-controls > div:first-child button {
+  width: auto;
+  flex: 1;
+  white-space: nowrap;
+}
+
+:lang(en) .wb-popup.wb-quick .wb-controls > button {
+  height: auto;
+  min-height: 28px;
+  text-align: left;
+}
+
+:lang(en) .wb-popup.wb-quick .wb-controls > button span { text-align: right; }
 
 /* ── 会话侧栏：补齐原版基础类，不再依赖 Tailwind 近似尺寸 ───────────── */
 
@@ -1448,14 +1466,14 @@
   border-top: 0.5px solid color-mix(in srgb, var(--ol-text) 12%, transparent);
 }
 
-.desk-side .desk-account {
+.desk-side .desk-quick {
   position: relative;
   display: flex;
   align-items: center;
   gap: 2px;
 }
 
-.desk-side .desk-account__me {
+.desk-side .desk-quick__trigger {
   display: flex;
   align-items: center;
   height: 38px;
@@ -1472,42 +1490,12 @@
   cursor: pointer;
 }
 
-.desk-side .desk-account__me:hover,
-.desk-side .desk-account__me[aria-expanded="true"] {
+.desk-side .desk-quick__trigger:hover,
+.desk-side .desk-quick__trigger[aria-expanded="true"] {
   background: var(--ol-hover);
 }
 
-.desk-side .desk-account__avatar {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  flex: 0 0 auto;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--ol-ink) 8%, transparent);
-  box-shadow: inset 0 0 0 1px var(--ol-line);
-  color: var(--ol-ink);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.desk-side .desk-account__avatar.has-img {
-  background: transparent;
-  box-shadow: none;
-  outline: 1px solid color-mix(in srgb, var(--ol-text) 10%, transparent);
-  outline-offset: -1px;
-}
-
-.desk-side .desk-account__avatar img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  border-radius: 50%;
-  object-fit: cover;
-}
-
-.desk-side .desk-account__name {
+.desk-side .desk-quick__label {
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
@@ -1517,27 +1505,13 @@
   white-space: nowrap;
 }
 
-/* 原版 .desk-account__plan：· Ultra 跟在名字后，占满行时先挤方案标记而不是截用户名。 */
-.desk-side .desk-account__plan {
-  flex: none;
-  margin-left: -4px;
-  color: var(--ol-muted);
-  font-weight: 400;
-  white-space: nowrap;
-}
-
-.desk-side .desk-account__plan::before {
-  content: "·";
-  margin: 0 4px;
-}
-
-.desk-side .desk-account__caret {
+.desk-side .desk-quick__caret {
   flex: 0 0 auto;
   margin-left: -3px;
   color: var(--ol-muted);
 }
 
-.desk-side .desk-account__gear {
+.desk-side .desk-quick__gear {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1552,12 +1526,12 @@
   cursor: pointer;
 }
 
-.desk-side .desk-account__gear:hover {
+.desk-side .desk-quick__gear:hover {
   background: var(--ol-hover);
   color: var(--ol-ink);
 }
 
-.desk-side .desk-account-menu {
+.desk-side .desk-quick-menu {
   position: absolute;
   top: auto;
   right: auto;
@@ -1571,20 +1545,20 @@
   overflow-y: auto;
 }
 
-.desk-side .desk-account-menu .wb-controls {
+.desk-side .desk-quick-menu .wb-controls {
   padding: 6px 4px;
   margin-bottom: 5px;
   border-block: 1px solid var(--ol-line);
 }
 
-.desk-side .desk-account-menu .wb-controls > div {
+.desk-side .desk-quick-menu .wb-controls > div {
   width: 100%;
   padding: 4px 8px;
   gap: 4px;
   font-size: 13px;
 }
 
-.desk-side .desk-account-menu .wb-controls > div > div {
+.desk-side .desk-quick-menu .wb-controls > div > div {
   background: var(--ol-paper);
   border: 1px solid var(--ol-line);
   border-radius: 9px;
@@ -1592,7 +1566,7 @@
   gap: 2px;
 }
 
-.desk-side .desk-account-menu .wb-controls button {
+.desk-side .desk-quick-menu .wb-controls button {
   width: 42px;
   height: 28px;
   padding: 3px 8px;
@@ -1600,17 +1574,17 @@
   font-size: 13px;
 }
 
-.desk-side .desk-account-menu .wb-controls > div:nth-child(2) button {
+.desk-side .desk-quick-menu .wb-controls > div:nth-child(2) button {
   width: 28px;
   font-size: 16px;
 }
 
-.desk-side .desk-account-menu .wb-controls output {
+.desk-side .desk-quick-menu .wb-controls output {
   width: 52px;
   text-align: center;
 }
 
-.desk-side .desk-account-menu .wb-controls > button {
+.desk-side .desk-quick-menu .wb-controls > button {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1629,7 +1603,7 @@
 
 /* ide.css 的 .wb-popup:not(.wb-history) :is(button,label) 与本文件规则同权重，
    按导入顺序会盖掉 padding/line-height；这里带上 .wb-popup 提高一层，保住原版 6px 9px 行高。 */
-.desk-side .wb-popup.desk-account-menu .desk-account-menu__item {
+.desk-side .wb-popup.desk-quick-menu .desk-quick-menu__item {
   display: flex;
   align-items: center;
   width: 100%;
@@ -1646,12 +1620,12 @@
   cursor: pointer;
 }
 
-.desk-side .wb-popup.desk-account-menu .wb-controls > button:hover,
-.desk-side .wb-popup.desk-account-menu .desk-account-menu__item:hover {
+.desk-side .wb-popup.desk-quick-menu .wb-controls > button:hover,
+.desk-side .wb-popup.desk-quick-menu .desk-quick-menu__item:hover {
   background: var(--ol-hover);
 }
 
-.desk-side .wb-popup.desk-account-menu > button {
+.desk-side .wb-popup.desk-quick-menu > button {
   display: flex;
   align-items: center;
   width: 100%;
@@ -1668,16 +1642,16 @@
   cursor: pointer;
 }
 
-.desk-side .wb-popup.desk-account-menu > button:hover {
+.desk-side .wb-popup.desk-quick-menu > button:hover {
   background: var(--ol-hover);
 }
 
-.desk-side .wb-popup.desk-account-menu > button > .ol-solar-icon,
-.desk-side .wb-popup.desk-account-menu .desk-account-menu__item > .ol-solar-icon {
+.desk-side .wb-popup.desk-quick-menu > button > .ol-solar-icon,
+.desk-side .wb-popup.desk-quick-menu .desk-quick-menu__item > .ol-solar-icon {
   color: var(--ol-muted);
 }
 
-.desk-side .desk-account-menu > button span {
+.desk-side .desk-quick-menu > button span {
   flex: 1;
   color: var(--ol-muted);
   font-size: 12px;
@@ -1929,51 +1903,51 @@
 /* 窄屏：保持顶栏可操作且不横向溢出 */
 
 @media (max-width: 720px) {
-  /* 原版桌面模式在窄窗只自动收起侧栏（<648px），标题栏尺寸与通知铃铛不缩水；
-     ide.css 的 ≤720px 紧凑规则只服务代码模式，这里把桌面模式还原成原版几何。 */
+  /* Space for translated titles and UI zoom. Limit icon sizes to the toolbar
+     triggers, never the text buttons inside the Quick Settings menu. */
   .titlebar.wb-frame[data-mode="desktop"] {
-    padding: 0 12px;
+    padding-inline: 4px;
   }
 
   .titlebar.wb-frame[data-mode="desktop"] .wb-rail-toggle {
-    width: 38px;
+    width: 30px;
     height: 32px;
-    margin-right: 8px;
     padding: 0;
+    margin-right: 2px;
   }
 
-  .titlebar.wb-frame[data-mode="desktop"] nav > div > button[aria-haspopup] {
-    padding: 0 9px;
+  .titlebar.wb-frame[data-mode] nav > div > button[aria-haspopup] {
+    padding-inline: 4px;
+    font-size: 12px;
   }
 
-  .titlebar.wb-frame[data-mode="desktop"] .wb-tools {
-    gap: 6px;
+  .titlebar.wb-frame[data-mode] .wb-tools {
+    gap: 2px;
   }
 
-  .titlebar.wb-frame[data-mode="desktop"] .wb-tools button:not(.uim-seg) {
-    width: 38px;
-    height: 32px;
+  .titlebar.wb-frame[data-mode="desktop"] .wb-mode-switch {
+    margin-left: 2px;
+  }
+
+  .titlebar.wb-frame .wb-quick {
+    position: fixed;
+    top: 40px;
+    right: 8px;
+    max-width: calc(100% - 16px);
   }
 
   .titlebar.wb-frame[data-mode="desktop"] .wb-notifications {
     display: block !important;
   }
 
-  .titlebar.wb-frame[data-mode="desktop"] .wb-menu {
-    position: absolute;
-    top: calc(100% + 6px);
-    left: 0;
-  }
-
-  /* ide.css 的窄屏固定定位是单类选择器，会被上面的 `.titlebar.wb-frame .wb-menu`
-     top: calc(100% + 6px) 抢走，结果菜单出现在视口底边之外（844 高时 y=850）。 */
-  .titlebar.wb-frame[data-mode="ide"] .wb-menu {
+  /* A menu anchored at the last translated title can extend past the window. */
+  .titlebar.wb-frame[data-mode] .wb-menu {
     position: fixed;
     top: 40px;
     left: 8px;
   }
 
-  .titlebar.wb-frame[data-mode="ide"] .wb-tools > :not(.wb-mode-switch):not(:has(> button[aria-label="设置"])) {
+  .titlebar.wb-frame[data-mode="ide"] .wb-tools > :not(.wb-mode-switch, .wb-settings) {
     display: none;
   }
 

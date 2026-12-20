@@ -1,5 +1,5 @@
 /**
- * 防假完成账本与证据校验引擎（承接 `agent/decision.js`, `agent/evidence.js`, `agent/runtime.js` & ADR-007）。
+ * 防假完成账本与证据校验引擎（ADR-007）。
  * 核心不变量：
  * 1. `workspaceMutated` 仅在工作区受验证内容发生净变化时推进 `rev`；外部 scratch 写入记入摘要但不触发 `CHECK_MISSING`；
  * 2. `agent_artifact_probe` 基线前后比对支持图片/文档等非代码交付物完整校验，截断/损坏/混改源码仍拦截；

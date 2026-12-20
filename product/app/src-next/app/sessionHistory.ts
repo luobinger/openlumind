@@ -40,6 +40,21 @@ async function readChunkedContent(
   return chunks.join("");
 }
 
+// The host supplies a private transcript envelope with a sequence and UTF-8 size.
+// Match that contract across host versions; never inspect or rewrite user content.
+function transcriptChunk(item: JsonObject, sequence: number): JsonObject | undefined {
+  let match: JsonObject | undefined;
+  for (const [key, value] of Object.entries(item)) {
+    if (!/^_[a-z][a-z0-9]*Transcript$/i.test(key) || !isObject(value) || value.chunked !== true) continue;
+    if (match || value.sequence !== sequence || typeof value.contentBytes !== "number" ||
+        !Number.isSafeInteger(value.contentBytes) || value.contentBytes <= 0) {
+      throw new Error("历史消息分块元数据异常，已停止加载。");
+    }
+    match = value;
+  }
+  return match;
+}
+
 export function createDesktopTranscriptLoader(
   expectsHistory: (sessionId: string) => boolean,
   port: HistoryReader = {
@@ -77,8 +92,8 @@ export function createDesktopTranscriptLoader(
           throw new Error("历史消息格式异常，已停止加载以保留原始序号。");
         }
         const event = { ...item, role: item.role } as TranscriptEvent;
-        const chunk = item._michaelTranscript;
-        if (isObject(chunk) && chunk.chunked) {
+        const chunk = transcriptChunk(item, events.length);
+        if (chunk) {
           event.content = await readChunkedContent(port, sessionId, events.length, chunk.contentBytes);
         }
         events.push(event);

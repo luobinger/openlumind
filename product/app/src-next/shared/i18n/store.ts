@@ -6,7 +6,7 @@
  *   改由 React 组件订阅 `useLocale()` 重渲染；数据模块（菜单解析等）显式接收 locale。
  * - `initLocale()` 必须在首帧 React 提交前同步执行：它同时决定 `<html lang>` 与首屏词条，
  *   晚一步就会先闪一帧默认语言。
- * - `setLocale()` 立即落盘到 `lumind-ide-locale`（兼容老前端），并把规范化后的值写回
+ * - `setLocale()` 立即落盘到 `openlumind.locale`，并把规范化后的值写回
  *   `openlumind.general.v1` 由设置页自己的偏好链路负责，store 不越权改写别的偏好文件。
  */
 import {
@@ -138,8 +138,8 @@ export function initLocale(options: InitLocaleOptions = {}): UiLocale {
   const resolved = resolveInitialLocale(storage);
   const changed = resolved.locale !== currentLocale;
   currentLocale = resolved.locale;
-  // 老前端只认 lumind-ide-locale；旧 next 设置页只写过 general.v1；两者都要在首帧合并成一份规范值。
-  if (resolved.source !== "locale-key" || resolved.raw !== resolved.locale) {
+  // 首次启动没有明确选择，不落盘默认值，以免抢占之后的离线导入。
+  if (resolved.source === "general-settings" || (resolved.source === "locale-key" && resolved.raw !== resolved.locale)) {
     persistLocale(resolved.locale, storage);
   }
   applyLocaleToDocument(currentLocale, options.root);

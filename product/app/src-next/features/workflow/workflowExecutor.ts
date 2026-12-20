@@ -148,30 +148,30 @@ function buildToolCallForStep(ctx: WorkflowStepExecContext): WorkflowToolCall | 
   }
 
   if (kind === "browser" || kind.startsWith("browser_")) {
-    const cmdOrExpr = (step.command || step.expr || "").trim();
+    const commandOrExpression = (step.command || step.expr || "").trim();
     if (kind === "browser") {
-      if (/^https?:\/\//i.test(cmdOrExpr)) {
-        return { type: "browser_navigate", url: cmdOrExpr };
+      if (/^https?:\/\//i.test(commandOrExpression)) {
+        return { type: "browser_navigate", url: commandOrExpression };
       }
-      return { type: "browser_check", script: cmdOrExpr || undefined };
+      return { type: "browser_check", script: commandOrExpression || undefined };
     }
     if (kind === "browser_navigate") {
-      if (!cmdOrExpr) {
+      if (!commandOrExpression) {
         throw new WorkflowStepExecutionError({
           code: "MISSING_URL",
           toolName: "browser_navigate",
           message: `步骤「${step.id}」(kind=browser_navigate) 缺少 url。`,
         });
       }
-      return { type: "browser_navigate", url: cmdOrExpr };
+      return { type: "browser_navigate", url: commandOrExpression };
     }
     if (kind === "browser_eval") {
-      return { type: "browser_eval", script: cmdOrExpr };
+      return { type: "browser_eval", script: commandOrExpression };
     }
     if (kind === "browser_check") {
-      return { type: "browser_check", script: cmdOrExpr || undefined };
+      return { type: "browser_check", script: commandOrExpression || undefined };
     }
-    return { type: kind, command: cmdOrExpr || undefined };
+    return { type: kind, command: commandOrExpression || undefined };
   }
 
   if (kind === "delegate" || kind === "subagent") {

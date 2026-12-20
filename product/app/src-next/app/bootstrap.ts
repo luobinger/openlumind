@@ -18,6 +18,7 @@ import {
 } from "@/app/chatOrchestrator";
 import { createAskUserQueue, type AskUserQueueController } from "@/app/askUserQueue";
 import {
+  createGatewayProbe,
   DEFAULT_GATEWAY_HEALTH_URL,
   resolveGatewayAutoProbeTarget,
 } from "@/app/gatewayProbe";
@@ -98,9 +99,7 @@ import { createMemoryStore, type MemoryStore } from "@/features/memory";
 import {
   createIpcModelVaultPort,
   createModelStore,
-  fetchAccountMe,
   syncModelsFromGateway,
-  type AccountMeProfile,
   type ModelStore,
 } from "@/features/models";
 import {
@@ -192,15 +191,13 @@ export interface AppKernel extends Disposable {
   readonly reaStore: ReaStore;
   readonly approvalQueue: ApprovalQueueController;
   readonly askUserQueue: AskUserQueueController;
-  readonly getAccountProfile: () => AccountMeProfile | null;
-  readonly subscribeAccount: (listener: () => void) => () => void;
   readonly setFileDropUiHooks: (hooks: {
     readonly onAttachFiles?: (paths: readonly string[]) => void;
     readonly onEditorFileDropped?: (paths: readonly string[]) => void;
     readonly onWorkspaceDropped?: (paths: readonly string[]) => void;
     readonly onError?: (message: string) => void;
   }) => () => void;
-  readonly refreshAccountAndModels: () => Promise<void>;
+  readonly refreshModels: () => Promise<void>;
   readonly lazyRuntimes: {
     readonly loadMonaco: typeof loadMonacoRuntime;
     readonly loadTerminal: typeof loadTerminalRuntime;
@@ -504,76 +501,23 @@ export function createAppKernel(): AppKernel {
   });
   store.add(agentBarModel);
 
-  let accountProfile: AccountMeProfile | null = null;
-  const accountListeners = new Set<() => void>();
-  const notifyAccount = () => {
-    for (const listener of Array.from(accountListeners)) {
-      listener();
-    }
-  };
-  store.add({
-    dispose() {
-      accountListeners.clear();
-    },
-  });
-
-  const refreshAccountAndModels = async (): Promise<void> => {
-    if (disposed) return;
-    if (!isTauriRuntime) throw new Error("请在桌面端刷新模型列表。");
-    const [modelsRes, accountRes] = await Promise.allSettled([
-      syncModelsFromGateway({ client: gatewayClient, store: modelStore }),
-      fetchAccountMe(gatewayClient),
-    ]);
-    if (disposed) {
-      return;
-    }
-    if (accountRes.status === "fulfilled") {
-      accountProfile = accountRes.value.ok ? accountRes.value.account : null;
-      notifyAccount();
-    }
-    const gatewayOnline =
-      (modelsRes.status === "fulfilled" && modelsRes.value.gatewayStatus === "online") ||
-      (accountRes.status === "fulfilled" && accountRes.value.gatewayStatus === "online");
+  const probe = createGatewayProbe(resolveGatewayAutoProbeTarget(), (gatewayOnline, gatewayBaseUrl) => {
     agentBarModel.update({
       gatewayStatus: gatewayOnline ? "connected" : "offline",
-      gatewayBaseUrl: gatewayClient.baseUrl,
+      gatewayBaseUrl,
     });
-    // 账户在线不代表模型列表已刷新。手动刷新依赖拒绝态，不能把同步失败报成成功。
-    if (modelsRes.status === "rejected") throw modelsRes.reason;
-    if (!modelsRes.value.ok) throw new Error(modelsRes.value.error);
-  };
+  });
+  store.add(probe);
+  if (!isTauriRuntime) void probe.check();
 
-  const gatewayProbeTarget = resolveGatewayAutoProbeTarget();
-  if (gatewayProbeTarget && typeof fetch === "function") {
-    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-    const timerId = setTimeout(() => {
-      controller?.abort();
-    }, 1500);
-    store.add({
-      dispose() {
-        clearTimeout(timerId);
-        controller?.abort();
-      },
-    });
-    void fetch(gatewayProbeTarget, {
-      method: "GET",
-      signal: controller?.signal,
-    })
-      .then((res) => {
-        if (!disposed && res.status === 200) {
-          agentBarModel.update({
-            gatewayStatus: "connected",
-            gatewayBaseUrl: gatewayProbeTarget.replace(/\/health$/, ""),
-          });
-        }
-      })
-      .catch(() => {
-        // 网关未就绪时诚实保持 offline 状态
-      })
-      .finally(() => {
-        clearTimeout(timerId);
-      });
-  }
+  // 列表权限和服务健康是两件事。探活既不能把列表错误变成成功，也不阻塞同步。
+  const refreshModels = async (): Promise<void> => {
+    if (disposed) return;
+    if (!isTauriRuntime) throw new Error("请在桌面端刷新模型列表。");
+    void probe.check();
+    const result = await syncModelsFromGateway({ client: gatewayClient, store: modelStore });
+    if (!disposed && !result.ok) throw new Error(result.error);
+  };
 
   const syncAgentBarFromModel = () => {
     const current = modelStore.getActiveModel();
@@ -680,7 +624,7 @@ export function createAppKernel(): AppKernel {
   );
 
   if (isTauriRuntime) {
-    void refreshAccountAndModels().catch(() => {});
+    void refreshModels().catch(() => {});
     void workspaceStore.restoreLastWorkspace().catch(() => {});
     void sessionsStore.loadSessions().catch(() => {});
     void chatOrchestrator.checkPendingDrafts().catch(() => {});
@@ -726,13 +670,6 @@ export function createAppKernel(): AppKernel {
     reaStore,
     approvalQueue,
     askUserQueue,
-    getAccountProfile: () => accountProfile,
-    subscribeAccount: (listener) => {
-      accountListeners.add(listener);
-      return () => {
-        accountListeners.delete(listener);
-      };
-    },
     setFileDropUiHooks: (hooks) => {
       fileDropUiHooks = hooks;
       if (isTauriRuntime) void fileDropController.start();
@@ -742,7 +679,7 @@ export function createAppKernel(): AppKernel {
         }
       };
     },
-    refreshAccountAndModels,
+    refreshModels,
     lazyRuntimes: {
       loadMonaco: loadMonacoRuntime,
       loadTerminal: loadTerminalRuntime,

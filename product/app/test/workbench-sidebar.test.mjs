@@ -81,7 +81,7 @@ describe("P1-C sidebar timeGrouping", () => {
     );
   });
 
-  test("persists collapsed buckets under ol_sidebar_time_collapsed_v1", () => {
+  test("persists collapsed buckets under openlumind.sidebar.timeCollapsed.v1", () => {
     const storage = new MemoryStorage();
     assert.deepEqual(Array.from(readCollapsedTimeBuckets(storage)), []);
 
@@ -332,15 +332,15 @@ test("布局沿用既有值，缺失或无效时才回退到 IDE，读取不重�
   const { readLayout, saveLayout } = await import("../src-next/app/layoutPreference.ts");
   const storage = new MemoryStorage();
   assert.equal(readLayout(storage), "ide");
-  storage.setItem("michael-ide.ui-mode", "desktop");
+  storage.setItem("openlumind.ui-mode", "desktop");
   assert.equal(readLayout(storage), "desktop");
   assert.equal(saveLayout("ide", storage).ok, true);
-  assert.equal(storage.getItem("michael-ide.ui-mode"), "ide");
+  assert.equal(storage.getItem("openlumind.ui-mode"), "ide");
   assert.equal(saveLayout("desktop", storage).ok, true);
   assert.equal(readLayout(storage), "desktop");
-  storage.setItem("michael-ide.ui-mode", "unsupported");
+  storage.setItem("openlumind.ui-mode", "unsupported");
   assert.equal(readLayout(storage), "ide");
-  assert.equal(storage.getItem("michael-ide.ui-mode"), "unsupported");
+  assert.equal(storage.getItem("openlumind.ui-mode"), "unsupported");
 });
 
 describe("UI-4A: dual-state welcome page, file tree visuals, and status bar", () => {

@@ -54,10 +54,11 @@ export function createGeneralPreferences(
       if (key === "uiZoom" ? typeof value === "number" && Number.isFinite(value)
         : typeof value === "boolean") patch[key] = value;
     }
-    if (!disposed) commit(patch);
+    // A missing native snapshot is not a user decision to save default zoom and language.
+    if (!disposed && Object.keys(patch).length) commit(patch);
     else state = { ...state, ...patch };
     restored = true;
-    if (!saved || changed.size) await save();
+    if (changed.size) await save();
   }
 
   apply(state);

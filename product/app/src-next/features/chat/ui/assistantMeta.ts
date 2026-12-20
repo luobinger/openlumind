@@ -17,13 +17,11 @@ export interface AssistantMessageMetaInput {
   readonly elapsedMs?: number | null;
   readonly inputTokens?: number | null;
   readonly outputTokens?: number | null;
-  readonly costText?: string | null;
 }
 
 export interface AssistantMetaSummary {
   readonly elapsedLabel: string | null;
   readonly tokensLabel: string | null;
-  readonly costLabel: string;
 }
 
 export type ContextRingTone = "normal" | "warning" | "danger";
@@ -98,19 +96,13 @@ export function buildAssistantMetaSummary(
     inLabel !== null || outLabel !== null
       ? `${inLabel ?? "—"}/${outLabel ?? "—"}`
       : null;
-  const trimmedCost =
-    typeof meta.costText === "string" && meta.costText.trim().length > 0
-      ? meta.costText.trim()
-      : null;
-
-  if (!elapsedLabel && !tokensLabel && !trimmedCost) {
+  if (!elapsedLabel && !tokensLabel) {
     return null;
   }
 
   return {
     elapsedLabel,
     tokensLabel,
-    costLabel: trimmedCost ?? "¥—",
   };
 }
 

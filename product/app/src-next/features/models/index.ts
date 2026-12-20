@@ -61,12 +61,9 @@ export {
   deleteCustomModelFromGateway,
   discoverLocalModelsFromGateway,
   extractGatewayErrorDetail,
-  fetchAccountMe,
   saveCustomModelToGateway,
   selectActiveModelInGateway,
   syncModelsFromGateway,
-  type AccountMeProfile,
-  type AccountMeResult,
   type DiscoverLocalGatewayResult,
   type SyncModelsResult,
 } from "./modelApiSync";

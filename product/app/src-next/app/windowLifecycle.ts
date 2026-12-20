@@ -1,7 +1,7 @@
 /**
  * macOS 主窗口关闭隐藏生命周期（close-to-background）与焦点材质重检。
  *
- * 兼容性与架构红线（15_前端纯源码化重构架构与开发指南 §5.3 / patch_close_to_background.py）：
+ * 兼容性与架构红线（15_前端纯源码化重构架构与开发指南 §5.3）：
  * 1. 拦截 Tauri 主窗口 `onCloseRequested` 事件，先调用 `event.preventDefault()`；
  * 2. 通过 `core/ipc` 调用 Rust 命令 `hide_main_window`（由宿主 `MainHideCoordinator` 先退出 macOS 原生全屏再隐藏到后台）；
  * 3. 绝对禁止对主窗口调用 `window.destroy()`，否则会触发 `ExitRequested` 导致进程退出；

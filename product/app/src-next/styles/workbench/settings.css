@@ -191,7 +191,7 @@
     container: ol-settings / inline-size;
   }
   & .feature-panel__body > :is(.tool-head, .ol-settings-toolbar, .settings-group, .tool-actions, .appearance-theme-grid,
-      .tool-list, .acct, .about-page, .mm-page, .memory-page, .acct-billing, .ads-page, .shortcuts-list,
+      .tool-list, .about-page, .mm-page, .memory-page, .shortcuts-list,
       .you-section, .pz-page, .asm-island) {
     max-width: min(880px, 100%);
     margin-inline: auto;
@@ -416,7 +416,7 @@
   }
 }
 
-/* 设置下拉菜单（IDE 顶栏右上与 Agent 左下账号触发共用） */
+/* 设置下拉菜单（IDE 顶栏右上与 Agent 左下本机设置共用） */
 :root:not([data-game="on"]) .settings-dropdown {
   border-radius: 12px;
   border-color: var(--ol-line);
@@ -424,11 +424,11 @@
   padding: 5px 0;
 }
 
-/* 以实际表单可用宽度换行。定额表本身有网格布局，不改其字段顺序。 */
+/* 以实际表单可用宽度换行。 */
 @container ol-settings (max-width: 560px) {
   :root:not([data-game="on"]) .feature-panel .feature-panel__body {
     & > .settings-group:has(> :not([hidden])) { padding-inline: 14px; }
-    & .settings-row:not(.acct-metric):not(.settings-row--apps) {
+    & .settings-row:not(.settings-row--apps) {
       flex-direction: column;
       align-items: stretch;
       gap: 8px;
@@ -1377,7 +1377,7 @@
   flex: none;
   border: 1px solid var(--ol-line);
   border-radius: 8px;
-  background: var(--ol-paper) url("../../../public/logo.png") center / 26px 26px no-repeat;
+  background: var(--ol-paper) url("../../shared/icons/openlumind.svg") center / 26px 26px no-repeat;
 }
 
 :root:not([data-game="on"]) .feature-panel .settings-gap-list__intro {
@@ -1398,7 +1398,7 @@
   height: 42px;
   flex: none;
   border-radius: 10px;
-  background: url("../../../public/logo.png") center / contain no-repeat;
+  background: url("../../shared/icons/openlumind.svg") center / contain no-repeat;
 }
 
 :root:not([data-game="on"]) .feature-panel .about-hero__name {

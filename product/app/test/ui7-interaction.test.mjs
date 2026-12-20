@@ -193,6 +193,64 @@ describe("顶栏：菜单键盘/焦点与窄屏可见性", () => {
     await closePage(opened);
   });
 
+  // The narrow desktop toolbar used to force every popup button to icon width,
+  // and the IDE's Chinese-only selector hid the English settings button entirely.
+  test("390px: imported zoom and English survive reload without clipping quick settings", async t => {
+    if (skipIfNoBrowser(t)) return;
+    const opened = await openPage({ width: 390, height: 844 });
+    const { page } = opened;
+    t.after(() => closePage(opened));
+    page.setDefaultTimeout(4000);
+    const requests = [];
+    page.on("request", request => requests.push(new URL(request.url()).pathname));
+    await page.locator(".wb-settings > button").click();
+    await page.locator(".wb-quick .wb-controls button", { hasText: "深色" }).click();
+    await page.keyboard.press("Escape");
+    await page.locator(".wb-settings > button").click();
+    await page.locator(".wb-quick").getByRole("button", { name: "设置", exact: true }).click();
+    await page.locator('[data-ol-tab-id="general"]').click();
+    await page.locator('[role="dialog"] input[type=file]').setInputFiles({
+      name: "preferences.json", mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify({ "copy.ui-theme": "light", "copy.ui-mode": "desktop",
+        "copy.ui-zoom": "1.1", "copy-locale": "en", keybindings: { "ctrl+shift+k": "file.settings" } })),
+    });
+    await page.getByText(/已导入 4 项，保留 1 项/).waitFor();
+    await page.reload();
+    await page.locator('.wb-frame[data-mode=desktop]').waitFor();
+    const state = await page.evaluate(() => {
+      const root = document.documentElement;
+      return [root.lang, root.dataset.theme, root.style.zoom, root.scrollWidth <= root.clientWidth];
+    });
+    assert.deepEqual(state, ["en-US", "dark", "1.1", true]);
+    for (const mode of ["desktop", "ide"]) {
+      if (mode === "ide") await page.getByRole("radio", { name: "Code" }).click();
+      assert.ok(isVisibleInViewport(await rectOf(page, ".wb-mode-switch")));
+      await page.locator(".wb-settings > button").click();
+      const menu = page.locator(".wb-quick");
+      await menu.waitFor();
+      assert.ok(isVisibleInViewport(await rectOf(page, ".wb-quick")));
+      assert.equal(await menu.locator("button").evaluateAll(buttons => buttons.every(button =>
+        button.scrollWidth <= button.clientWidth + 1 && button.scrollHeight <= button.clientHeight + 1)), true);
+      assert.match(await menu.innerText(), /System sans-serif/);
+      await page.keyboard.press("Escape");
+    }
+    await page.keyboard.press("Control+Shift+k");
+    await page.getByRole("dialog", { name: "Settings" }).waitFor();
+    // The receipt belongs next to the file picker, not off-screen in a fixed-width header.
+    const picker = page.locator('[role="dialog"] input[type=file]');
+    await picker.setInputFiles({
+      name: "preferences.json", mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify({ "copy.ui-theme": "light", "copy.ui-zoom": "1.1" })),
+    });
+    const status = page.getByText(/Imported 0; kept 1/);
+    await status.scrollIntoViewIfNeeded();
+    assert.equal(await status.evaluate(element => {
+      const pane = element.closest(".feature-panel__body");
+      return pane.scrollWidth <= pane.clientWidth + 1 && element.getBoundingClientRect().right <= innerWidth;
+    }), true);
+    assert.equal(requests.some(path => path.startsWith("/api/") || path === "/health"), false);
+  });
+
   test("顶栏「对话/代码」：aria-checked 是唯一选中状态，点击和方向键都切换并移动焦点", async (t) => {
     if (skipIfNoBrowser(t)) return;
     const opened = await openPage({ width: 1440, height: 900 });
@@ -524,7 +582,7 @@ describe("UI-7B/7C 受控组件：侧栏选中态、助手标签与阅读弹层"
     await page.waitForSelector(".desk-menu");
     await page.locator('.desk-menu [role="menuitemradio"]', { hasText: "已打开的会话" }).click();
     await page.waitForFunction(() => !document.querySelector(".desk-menu"));
-    assert.equal(await page.evaluate(() => localStorage.getItem("michael-ide.desk-group")), "none");
+    assert.equal(await page.evaluate(() => localStorage.getItem("openlumind.desk-group")), "open");
 
     await closePage(opened);
   });

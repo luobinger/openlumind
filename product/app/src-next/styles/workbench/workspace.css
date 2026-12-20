@@ -140,12 +140,12 @@
   backdrop-filter: var(--ol-surface-blur);
 }
 
-:root[data-ui-mode="desktop"]:not([data-game="on"]) :is(.desk-sec__label, .desk-side-label, .desk-sess__age, .desk-account__plan) {
+:root[data-ui-mode="desktop"]:not([data-game="on"]) :is(.desk-sec__label, .desk-side-label, .desk-sess__age) {
   color: var(--ol-muted);
   font-variant-numeric: tabular-nums;
 }
 
-:root[data-ui-mode="desktop"]:not([data-game="on"]) :is(.desk-folder__name, .desk-account__name, .desk-title__name) {
+:root[data-ui-mode="desktop"]:not([data-game="on"]) :is(.desk-folder__name, .desk-quick__label, .desk-title__name) {
   color: var(--ol-ink);
   font-weight: 600;
 }
@@ -154,7 +154,7 @@
   font-size: 13px;
 }
 
-:root[data-ui-mode="desktop"]:not([data-game="on"]) .desk-account {
+:root[data-ui-mode="desktop"]:not([data-game="on"]) .desk-quick {
   border-color: var(--ol-line);
   box-shadow: none;
 }
@@ -670,7 +670,7 @@
   height: 1.4em;
   vertical-align: -.33em;
   margin-right: .36em;
-  background: url('../../../public/logo.png') center / contain no-repeat;
+  background: url('../../shared/icons/openlumind.svg') center / contain no-repeat;
 }
 
 :root:not([data-game="on"]) .layout :is(.welcome p, .empty p, .desk-pane-empty__body, .desk-empty__text) {

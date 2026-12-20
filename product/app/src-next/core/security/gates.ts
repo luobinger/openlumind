@@ -1,6 +1,5 @@
 /**
  * 五项前端安全门禁（命令、路径边界、非本地出网、凭据脱敏、工具/会话作用域）。
- * 承接 `patch_security_gates.py` 与 `evidence.js` 路径边界判定：
  * - I-1：外部数据标记 fail-closed（除显式本地可信类型外一律标为 externalData）；
  * - T-0：默认关闭静默沙箱逃逸（仅显式 `'1'` 时放行）；
  * - G-1：`dangerous === true` 不受 `auto` 模式豁免，默认与 `auto` 模式均须弹窗确认；
@@ -28,7 +27,7 @@ export interface GateDecision {
   readonly redactedPreview?: string;
 }
 
-/** 显式本地可信工具类型（对齐 `patch_security_gates.py` `__olTrustedLocalTypes`）。 */
+/** 显式本地可信工具类型。 */
 export const TRUSTED_LOCAL_TYPES = new Set<string>([
   "write",
   "edit",

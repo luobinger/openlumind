@@ -1,6 +1,5 @@
 /**
  * 纯 DOM 同步函数：将已归一化的阅读偏好与主题精确写入根元素属性及 CSS 变量。
- * 100% 对齐 ui/preferences.js、ui/reading.css 与 ui/material.css。
  */
 
 import type { ReadingPreferences, ResolvedTheme } from "./types";

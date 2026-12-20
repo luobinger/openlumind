@@ -95,7 +95,7 @@ test("src-next skeleton preserves clean entry, brand contract, and first-frame h
   }
 });
 
-test("syncInitialUiZoom handles valid, invalid, and missing michael-ide.ui-zoom values", () => {
+test("syncInitialUiZoom handles valid, invalid, and missing openlumind.ui-zoom values", () => {
   const makeTarget = () => {
     const props = new Map();
     return {

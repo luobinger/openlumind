@@ -26,7 +26,6 @@ export const GATEWAY_ROUTES = {
   IDE_PRODUCT_CONTEXT: "/api/ide/product-context",
   SKILLS_PREFIX: "/api/skills",
   AGENT_ADVISOR: "/api/agent/advisor",
-  API_ME: "/api/me",
   API_CUSTOM_MODELS: "/api/custom-models",
   API_CUSTOM_MODELS_ACTIVE: "/api/custom-models/active",
   // 本地宿主知识库搜索（product/local_brain_gateway/local_api.py）；只走宿主配置的本地网关。

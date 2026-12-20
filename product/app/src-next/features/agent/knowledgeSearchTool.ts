@@ -6,7 +6,7 @@
  * 不联网、不引入外部知识源、不读用户文件；模型的参数只能决定 query/domain/top_k，
  * 网关地址、运行身份和附加头全部来自宿主 GatewayClient，不能由模型决定。
  *
- * 本地宿主只检索手写/经验语料（source=curated）与 mrdayone 手册（source=official_docs），
+ * 本地宿主只检索手写/经验语料（source=curated）与 产品手册（source=official_docs），
  * 目录声明的 real_api 代码语料腿在本地不存在；因此契约是 partial，三协议只下发受限子集
  * schema，查询结果的来源标签照实渲染，绝不按目录说明假装有 real_api 命中。
  */

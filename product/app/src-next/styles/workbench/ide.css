@@ -187,13 +187,11 @@
 .wb-composer textarea { display:block; font:400 15px/1.5 var(--ol-ui); padding:10px 12px 4px; min-height:36.5px; }
 .wb-composer textarea::placeholder { color:var(--ol-muted); }
 .wb-mascot { position:absolute; bottom:calc(100% + 1px); left:17px; }
-.wb-mascot .hat,.wb-mascot .eyes { fill:#202124; }
-.wb-mascot .body { fill:#4285f4; }
-.wb-mascot .shade { fill:#1a5fd6; }
-.wb-mascot .red { fill:#ea4335; }
-.wb-mascot .gold { fill:#fbbc04; }
-.wb-mascot .green { fill:#34a853; }
-[data-theme=dark] .wb-mascot .hat { fill:#e8eaed; }
+.wb-mascot .beacon { fill:var(--accent-2); }
+.wb-mascot .body { fill:var(--accent); }
+.wb-mascot .shade { fill:var(--accent-solid); }
+.wb-mascot .visor { fill:var(--ol-ink); }
+.wb-mascot .light { fill:var(--ol-paper); }
 .wb-composer-tools { padding:4px 4px 4px 8px; gap:8px; height:38px; color:var(--ol-muted); }
 .wb-composer-tools button { display:flex; align-items:center; justify-content:center; height:30px; border-radius:8px; }
 .wb-composer-tools>button:first-child { width:20px; margin-right:-8px; }

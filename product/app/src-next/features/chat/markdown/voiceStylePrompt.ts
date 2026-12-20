@@ -1,5 +1,5 @@
 /**
- * 对话风格（`voiceStyle`）提示词策略构建器（承接 `product/release/frontend/patch_voice_style.py`）。
+ * 对话风格（`voiceStyle`）提示词策略构建器。
  *
  * 硬契约不变量：
  * `natural` / `playful` 仅修饰口语语气与亲和度，严禁注入禁用 Markdown 标题、粗体、列表、

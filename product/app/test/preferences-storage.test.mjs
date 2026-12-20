@@ -6,7 +6,6 @@ register();
 
 const {
   FOLLOW_SYSTEM_THEME_KEY,
-  LEGACY_STORAGE_KEYS,
   MemoryStorage,
   READING_PREFERENCES_KEY,
   SETTINGS_GROUPS_KEY,
@@ -125,15 +124,15 @@ function createMockWindowTarget() {
 }
 
 describe("core/storage compatibility & userPaths", () => {
-  test("preserves exact legacy localStorage key constants", () => {
+  test("preserves exact OpenLumind preference key constants", () => {
     assert.equal(READING_PREFERENCES_KEY, "openlumind.reading.v1");
     assert.equal(FOLLOW_SYSTEM_THEME_KEY, "openlumind.followSystem");
-    assert.equal(UI_THEME_KEY, "michael-ide.ui-theme");
-    assert.equal(UI_ZOOM_KEY, "michael-ide.ui-zoom");
-    assert.equal(SIDEBAR_TIME_COLLAPSED_KEY, "ol_sidebar_time_collapsed_v1");
-    assert.equal(SETTINGS_GROUPS_KEY, "ol_settings_groups_v1");
-    assert.equal(SETTINGS_NAV_COLLAPSED_KEY, "ol_settings_nav_collapsed_v1");
-    assert.equal(Object.isFrozen(LEGACY_STORAGE_KEYS), true);
+    assert.equal(UI_THEME_KEY, "openlumind.ui-theme");
+    assert.equal(UI_ZOOM_KEY, "openlumind.ui-zoom");
+    assert.equal(SIDEBAR_TIME_COLLAPSED_KEY, "openlumind.sidebar.timeCollapsed.v1");
+    assert.equal(SETTINGS_GROUPS_KEY, "openlumind.settings.groups.v1");
+    assert.equal(SETTINGS_NAV_COLLAPSED_KEY, "openlumind.settings.navCollapsed.v1");
+    assert.equal(new Set([UI_THEME_KEY, UI_ZOOM_KEY, SIDEBAR_TIME_COLLAPSED_KEY, SETTINGS_GROUPS_KEY, SETTINGS_NAV_COLLAPSED_KEY]).size, 5);
   });
 
   test("StorageAdapter handles corrupted JSON, SecurityError, and QuotaExceededError safely", () => {
@@ -167,11 +166,13 @@ describe("core/storage compatibility & userPaths", () => {
     assert.equal(restricted.remove("any"), false);
   });
 
-  test("userPaths binds user state strictly to .openlumind and never falls back to .mrdayone", () => {
+  test("userPaths binds user state strictly to .openlumind and requires an explicit project directory", () => {
     assert.equal(USER_STATE_DIR, ".openlumind");
     assert.equal(settingsRelativePath("user_settings"), ".openlumind/settings.json");
     assert.equal(settingsRelativePath(), ".openlumind/settings.json");
-    assert.equal(settingsRelativePath("project_settings"), ".mrdayone/settings.json");
+    assert.throws(() => settingsRelativePath("project_settings"), /host-provided/);
+    assert.throws(() => settingsRelativePath("project", "../other"), /host-provided/);
+    assert.equal(settingsRelativePath("project_settings", ".project"), ".project/settings.json");
     assert.equal(npmInstallPrefix(false), "$HOME/.openlumind/npm-global");
     assert.equal(npmInstallPrefix(true), "%USERPROFILE%\\.openlumind\\npm-global");
     assert.equal(userStateRoot("/Users/alice/"), "/Users/alice/.openlumind");
@@ -450,7 +451,7 @@ describe("windowMaterialSync ADR-008 gate & lifecycle", () => {
 });
 
 describe("uiStateStores legacy sidebar & settings persistence", () => {
-  test("reads and writes ol_sidebar_time_collapsed_v1, ol_settings_groups_v1, and ol_settings_nav_collapsed_v1", () => {
+  test("reads and writes openlumind.sidebar.timeCollapsed.v1, openlumind.settings.groups.v1, and openlumind.settings.navCollapsed.v1", () => {
     const mem = new MemoryStorage({
       [SIDEBAR_TIME_COLLAPSED_KEY]: JSON.stringify(["earlier", 123]),
       [SETTINGS_GROUPS_KEY]: JSON.stringify({ 终端: true, bad: "x" }),

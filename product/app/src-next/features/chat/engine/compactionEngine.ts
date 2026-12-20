@@ -2,7 +2,6 @@
  * Dynamic context window calculation, post-compact file restore budget,
  * compaction transcript builder, and bounded `x-ide-aux: compact` runner.
  *
- * Aligns with `patch_compact_runtime.py`, `compaction-window.js`, and `test_compact_runtime.py`.
  * Dependency boundary: features/chat/engine -> core/gateway only.
  */
 

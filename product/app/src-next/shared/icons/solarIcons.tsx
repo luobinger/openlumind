@@ -24,7 +24,7 @@ function resolveShape(name: SolarIconName): SolarShapeName {
 }
 
 /**
- * OpenLumind 自有 Solar 矢量图标组件。
+ * Solar by 480 Design (CC BY 4.0)，适配 JSX。
  * 保留 `sidebar-right*` 自动水平镜像语义。
  */
 export function SolarIcon({

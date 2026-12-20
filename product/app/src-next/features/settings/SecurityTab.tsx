@@ -262,8 +262,8 @@ export function SecurityTab({
                 <SettingsReadOnlyValue>{t("sections.notConnected")}</SettingsReadOnlyValue>
               </SettingsRow>
               <SettingsRow
-                label={t("security.accountProfile.label")}
-                hint={t("security.accountProfile.hint")}
+                label={t("security.serviceAccess.label")}
+                hint={t("security.serviceAccess.hint")}
               >
                 <SettingsReadOnlyValue>{t("sections.notConnected")}</SettingsReadOnlyValue>
               </SettingsRow>

@@ -76,7 +76,7 @@ function setHeaderIfPresent(
 }
 
 /**
- * Validates and clamps context window tokens to [1000, 20_000_000] per `patch_compact_runtime.py`.
+ * Validates and clamps context window tokens to [1000, 20_000_000].
  */
 export function normalizeContextWindow(value: unknown): number | undefined {
   if (value === undefined || value === null || typeof value === "boolean") {

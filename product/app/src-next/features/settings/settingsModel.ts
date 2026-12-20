@@ -1,10 +1,11 @@
 /**
- * 全窗口设置页纯逻辑模型：导航分组、搜索过滤、自动展开与兼容旧键名的折叠状态读写。
+ * 全窗口设置页纯逻辑模型：导航分组、搜索过滤、自动展开与折叠状态读写。
  * 依赖边界：纯 TS，不依赖 React / DOM / JSX / 其他 features/*，可直接在 Node 单元测试中运行。
  */
 
 import {
-  LEGACY_STORAGE_KEYS,
+  SETTINGS_GROUPS_KEY,
+  SETTINGS_NAV_COLLAPSED_KEY,
   readJson,
   resolveBrowserStorage,
   writeJson,
@@ -50,8 +51,8 @@ export function resolveSettingsTabId(rawId: string | null | undefined): string {
 export const DEFAULT_COLLAPSED_GROUP_TITLES = new Set<string>([
   "团队",
   "Team",
-  "小戴",
-  "XiaoDai",
+  "桌面伙伴",
+  "Desktop companion",
   "应用图标",
   "App Icon",
   "软件皮肤",
@@ -197,7 +198,7 @@ export function filterSettingsTabs<T extends SettingsTabDescriptor>(
 /**
  * 计算左栏导航分组是否处于折叠态：
  * - 搜索命中时强制展开（不写回存储），清空搜索后自然恢复用户保存的折叠态；
- * - 当前激活页签所在分组强制展开，防止误藏当前页签（对齐 ui/settings.js）。
+ * - 当前激活页签所在分组强制展开，防止误藏当前页签。
  */
 export function resolveNavGroupCollapsed(options: {
   group: string;
@@ -237,7 +238,7 @@ export function readSettingsGroupsState(
   storage?: StorageLike | null,
 ): Record<string, boolean> {
   const store = resolveBrowserStorage(storage);
-  const parsed = readJson<unknown>(store, LEGACY_STORAGE_KEYS.settingsGroups, {});
+  const parsed = readJson<unknown>(store, SETTINGS_GROUPS_KEY, {});
   return normalizeBooleanMap(parsed);
 }
 
@@ -248,7 +249,7 @@ export function writeSettingsGroupsState(
   const store = resolveBrowserStorage(storage);
   return writeJson(
     store,
-    LEGACY_STORAGE_KEYS.settingsGroups,
+    SETTINGS_GROUPS_KEY,
     normalizeBooleanMap(state),
   );
 }
@@ -268,7 +269,7 @@ export function readSettingsNavCollapsedState(
   storage?: StorageLike | null,
 ): Record<string, boolean> {
   const store = resolveBrowserStorage(storage);
-  const parsed = readJson<unknown>(store, LEGACY_STORAGE_KEYS.settingsNavCollapsed, {});
+  const parsed = readJson<unknown>(store, SETTINGS_NAV_COLLAPSED_KEY, {});
   return normalizeBooleanMap(parsed);
 }
 
@@ -279,7 +280,7 @@ export function writeSettingsNavCollapsedState(
   const store = resolveBrowserStorage(storage);
   return writeJson(
     store,
-    LEGACY_STORAGE_KEYS.settingsNavCollapsed,
+    SETTINGS_NAV_COLLAPSED_KEY,
     normalizeBooleanMap(state),
   );
 }
@@ -332,13 +333,14 @@ export const SETTINGS_SEARCH_INDEX: Readonly<
 > = Object.freeze({
   general: [
     { label: "软件语言", section: "语言", labelKey: "general.language.label", sectionKey: "general.section.language", hintKey: "search.general.language.hint", hint: "默认简体中文；选择后会作为界面、AI 回复和数据工具的全局语言偏好。简体中文 English 语言 language locale" },
-    { label: "国家/地区", section: "语言", labelKey: "general.country.label", sectionKey: "general.section.language", hintKey: "search.general.country.hint", hint: "会在个人资料里显示国旗，并作为 AI 与数据工具的区域偏好。国家 地区 区域 country region geo" },
+    { label: "国家/地区", section: "语言", labelKey: "general.country.label", sectionKey: "general.section.language", hintKey: "search.general.country.hint", hint: "供 AI 与数据工具使用的区域偏好。国家 地区 区域 country region geo" },
     { label: "后台系统通知", section: "对话", labelKey: "general.notifications.label", sectionKey: "general.section.conversation", hintKey: "search.general.notifications.hint", hint: "桌面窗口失焦时，回复耗时超过 10 秒或出现待审批操作会发送真实系统通知。通知 notification" },
     { label: "关闭窗口时隐藏到后台", section: "对话", labelKey: "general.closeToBackground.label", sectionKey: "general.section.conversation", hintKey: "search.general.closeToBackground.hint", hint: "桌面生命周期固定保留后台会话，再由宿主隐藏主窗口；关闭窗口 隐藏到后台 后台驻留 窗口关闭" },
     { label: "显示对话时间线", section: "对话", labelKey: "general.timeline.label", sectionKey: "general.section.conversation", hintKey: "search.general.timeline.hint", hint: "在智能体模式的对话右侧显示时间线。悬停预览消息，点击跳转。时间线 timeline" },
     { label: "显示发送时间", section: "对话", labelKey: "general.sendTime.label", sectionKey: "general.section.conversation", hintKey: "search.general.sendTime.hint", hint: "在你发送的每条消息下方显示发送时间；早期消息未记录时间，不显示。发送时间" },
     { label: "自动恢复未完成任务", section: "对话", labelKey: "general.autoRecover.label", sectionKey: "general.section.conversation", hintKey: "search.general.autoRecover.hint", hint: "退出或更新后重新打开，自动继续过去 24 小时内中断的那轮任务。连续两次恢复中断后暂停，自动恢复 恢复任务" },
     { label: "智能体团队", section: "团队", labelKey: "general.team.label", sectionKey: "general.section.team", hintKey: "search.general.team.hint", hint: "开启后，OpenLumind 可将任务拆分给多个子智能体并行处理，多模型并行。团队 多智能体 子智能体 team" },
+    { label: "导入本机偏好", labelKey: "general.import.label", hintKey: "general.import.hint", hint: "离线 JSON 副本 语言 主题 布局 缩放 分组 排序 快捷键" },
     { label: "恢复默认", labelKey: "general.reset.label", hintKey: "search.general.reset.hint", hint: "外观和编辑器的选项回到初始值，AI 模型相关的开关不受影响。恢复默认设置 恢复默认 重置 语言 缩放 通知 主题 阅读 编辑器 外观" },
   ],
   appearance: [
@@ -351,10 +353,10 @@ export const SETTINGS_SEARCH_INDEX: Readonly<
     { label: "界面缩放", section: "界面模式", labelKey: "appearance.uiZoom.label", sectionKey: "appearance.section.layout", hintKey: "search.appearance.uiZoom.hint", hint: "整体放大或缩小所有界面内容，随选择立即生效。缩放 zoom 界面缩放 放大 缩小 界面" },
     { label: "开场动画", section: "界面模式", labelKey: "appearance.openingAnimation.label", sectionKey: "appearance.section.layout", hintKey: "search.appearance.openingAnimation.hint", hint: "暂不支持首次启动时播放动画。开场动画 开场 首次启动 动画" },
     { label: "重看开场", section: "界面模式", labelKey: "appearance.replayIntro.label", sectionKey: "appearance.section.layout", hintKey: "search.appearance.replayIntro.hint", hint: "暂不支持重播布局引导和开场动画。重看开场 重播 布局引导 播放 开场" },
-    { label: "显示小戴", section: "小戴", labelKey: "appearance.xiaodai.show.label", sectionKey: "appearance.section.xiaodai", hintKey: "search.appearance.showXiaodai.hint", hint: "当前版本没有桌面宠物。小戴 吉祥物 桌面宠物 显示小戴" },
-    { label: "小戴工坊", section: "小戴", labelKey: "appearance.xiaodai.workshop.label", sectionKey: "appearance.section.xiaodai", hintKey: "search.appearance.xiaodaiWorkshop.hint", hint: "暂不支持切换角色和独立桌面显示。小戴工坊 小戴 像素 工坊 角色" },
-    { label: "天气", section: "小戴", labelKey: "appearance.xiaodai.weather.label", sectionKey: "appearance.section.xiaodai", hintKey: "search.appearance.weather.hint", hint: "暂不支持天气联动。天气 小戴 换装 温度 提醒" },
-    { label: "提醒", section: "小戴", labelKey: "appearance.xiaodai.reminders.label", sectionKey: "appearance.section.xiaodai", hintKey: "search.appearance.reminders.hint", hint: "暂不支持自定义提醒动作。提醒 小戴 带伞 保暖 熬夜" },
+    { label: "显示桌面伙伴", section: "桌面伙伴", labelKey: "appearance.companion.show.label", sectionKey: "appearance.section.companion", hintKey: "search.appearance.showCompanion.hint", hint: "当前版本没有桌面宠物。桌面伙伴 吉祥物 桌面宠物 显示桌面伙伴" },
+    { label: "桌面伙伴工坊", section: "桌面伙伴", labelKey: "appearance.companion.workshop.label", sectionKey: "appearance.section.companion", hintKey: "search.appearance.companionWorkshop.hint", hint: "暂不支持切换角色和独立桌面显示。桌面伙伴工坊 桌面伙伴 像素 工坊 角色" },
+    { label: "天气", section: "桌面伙伴", labelKey: "appearance.companion.weather.label", sectionKey: "appearance.section.companion", hintKey: "search.appearance.weather.hint", hint: "暂不支持天气联动。天气 桌面伙伴 换装 温度 提醒" },
+    { label: "提醒", section: "桌面伙伴", labelKey: "appearance.companion.reminders.label", sectionKey: "appearance.section.companion", hintKey: "search.appearance.reminders.hint", hint: "暂不支持自定义提醒动作。提醒 桌面伙伴 带伞 保暖 熬夜" },
     { label: "软件图标", section: "应用图标", labelKey: "appearance.appIcon.label", sectionKey: "appearance.section.appIcon", hintKey: "search.appearance.appIcon.hint", hint: "当前使用 OpenLumind 图标，暂不支持自定义。软件图标 应用图标 上传图标 logo 浏览器标签图标 图标" },
     { label: "自定义软件皮肤", section: "软件皮肤", labelKey: "appearance.skin.label", sectionKey: "appearance.section.skin", hintKey: "search.appearance.skin.hint", hint: "暂不支持自定义背景图和透明度。软件皮肤 皮肤 背景图 透明度 自定义软件皮肤" },
     { label: "跟随系统", labelKey: "appearance.followSystem.label", hintKey: "search.appearance.followSystem.hint", hint: "当前使用手动选择的外观。跟随系统 系统浅色 深色 外观" },
@@ -373,7 +375,7 @@ export const SETTINGS_SEARCH_INDEX: Readonly<
     { label: "括号配对着色", section: "显示", labelKey: "editor.bracketPairColorization.label", sectionKey: "editor.section.display", hintKey: "search.editor.bracketPairColorization.hint", hint: "当前使用 Monaco 默认值。开启 括号配对着色 括号配对 着色" },
     { label: "自动保存", section: "自动处理", labelKey: "editor.autosave.label", sectionKey: "editor.section.automation", hintKey: "search.editor.autosave.hint", hint: "当前为手动保存（⌘S）与冲突保护；缺少自动保存间隔与失焦保存端口。手动保存 自动保存 保存" },
     { label: "自动改写标识符拼写", section: "自动处理", labelKey: "editor.rewriteIdentifiers.label", sectionKey: "editor.section.automation", hintKey: "search.editor.rewriteIdentifiers.hint", hint: "缺少 edit_rewrite 策略开关与编辑器写回确认端口。把只和关键字差一个字母的词改掉。自动改写 标识符 拼写 关键字" },
-    { label: "AI 自动翻译中文标识符", section: "自动处理", labelKey: "editor.translateIdentifiers.label", sectionKey: "editor.section.automation", hintKey: "search.editor.translateIdentifiers.hint", hint: "缺少显式启用开关、预览与回滚端口。让模型把中文标识符翻成英文名，每次都算一次模型费用。自动保存 翻译 中文标识符 AI 模型" },
+    { label: "AI 自动翻译中文标识符", section: "自动处理", labelKey: "editor.translateIdentifiers.label", sectionKey: "editor.section.automation", hintKey: "search.editor.translateIdentifiers.hint", hint: "缺少显式启用开关、预览与回滚端口。让模型把中文标识符翻成英文名，每次都会调用模型。自动保存 翻译 中文标识符 AI 模型" },
     { label: "编辑器灰字补全", section: "自动处理", labelKey: "editor.inlineCompletion.label", sectionKey: "editor.section.automation", hintKey: "search.editor.inlineCompletion.hint", hint: "缺少 inline completion 服务与隐私档位联动。停止打字后，把光标附近的代码发给模型，补出灰色的建议。灰字补全 补全 建议 模型" },
     { label: "终端字号", section: "终端", labelKey: "editor.terminalFontSize.label", sectionKey: "editor.section.terminal", hintKey: "search.editor.terminalFontSize.hint", hint: "TerminalPanel 创建 xterm 时的真实值。13 px 终端字号 字号" },
     { label: "终端行高", section: "终端", labelKey: "editor.terminalLineHeight.label", sectionKey: "editor.section.terminal", hintKey: "search.editor.terminalLineHeight.hint", hint: "TerminalPanel 创建 xterm 时的真实值。1.4 终端行高 行高" },
@@ -404,7 +406,7 @@ export const SETTINGS_SEARCH_INDEX: Readonly<
     { label: "本地沙箱", section: "工作与数据", labelKey: "security.sandbox.label", sectionKey: "security.section.workData", hintKey: "search.security.sandbox.hint", hint: "sandbox_available 返回当前宿主是否具备隔离执行能力。本地沙箱 沙箱 sandbox" },
     { label: "发出前替换的敏感词", section: "发给模型之前", labelKey: "security.sensitiveTerms.label", sectionKey: "security.section.beforeModel", hintKey: "search.security.sensitiveTerms.hint", hint: "公司名、客户名这类词先换成代号再发给模型。发出前替换的敏感词 敏感词 打码 占位符 云端模型" },
     { label: "把这台电脑的状况告诉 AI", section: "发给模型之前", labelKey: "security.machineProfile.label", sectionKey: "security.section.beforeModel", hintKey: "search.security.machineProfile.hint", hint: "机型、内存、电量、装了哪些浏览器和软件、连着的设备；说到桌面和下载时带上文件名。电脑状况 设备信息 系统信息 模型" },
-    { label: "把我登录着的账号告诉 AI", section: "发给模型之前", labelKey: "security.accountProfile.label", sectionKey: "security.section.beforeModel", hintKey: "search.security.accountProfile.hint", hint: "gh、git、云和部署命令行、shell 里的密钥变量名、存过的 SSH 服务器和数据库。账号 登录 密钥 令牌 SSH 模型" },
+    { label: "向 AI 说明第三方服务授权情况", section: "发给模型之前", labelKey: "security.serviceAccess.label", sectionKey: "security.section.beforeModel", hintKey: "search.security.serviceAccess.hint", hint: "gh、git、云和部署命令行、shell 里的密钥变量名、存过的 SSH 服务器和数据库。第三方服务授权 密钥 令牌 SSH 模型" },
     { label: "对话里的内容不打码", section: "发给模型之前", labelKey: "security.rawConversation.label", sectionKey: "security.section.beforeModel", hintKey: "search.security.rawConversation.hint", hint: "打开后你在对话里贴的密钥原样交给模型。对话 内容 打码 密钥 模型" },
     { label: "存着的密钥", section: "密钥库", labelKey: "security.vaultStored.label", sectionKey: "security.section.vault", hintKey: "search.security.vaultStored.hint", hint: "存在系统钥匙串里，每个对话都能用；AI 只知道名字。值不进模型、不进对话记录。密钥 密钥库 钥匙串 凭据 凭据库 secret vault" },
     { label: "允许 AI 发送到的地址", section: "AI 的网络", labelKey: "security.allowlist.label", sectionKey: "security.section.network", hintKey: "search.security.allowlist.hint", hint: "往这些地址发项目文件和密钥不拦。允许 发送 地址 出网 密钥 SSRF" },
@@ -438,7 +440,7 @@ export const SETTINGS_SEARCH_INDEX: Readonly<
     { label: "规则式模型切换", section: "尚未接入的策略能力", hint: "缺少主模型、复杂任务、简单问题、Plan / Agent / Ask、长上下文等条件规则与执行器。按难度分流 主模型 复杂任务 简单问题 长上下文 规则 路由" },
     { label: "故障切换链", section: "尚未接入的策略能力", hint: "聊天主链已有真实重试与网关回退，但尚无可配置的多模型故障切换策略。故障切换 备用模型 出错换 限流 路由" },
     { label: "子智能体模型指定", section: "尚未接入的策略能力", hint: "缺少路由策略与子智能体模型覆盖之间的持久化契约。子智能体 模型 分工 路由" },
-    { label: "策略模板与我的策略", section: "尚未接入的策略能力", hint: "缺少策略库、排序、复制、删除与离线模板存储。我的策略 新建策略 模板 常用 省钱 质量 稳定 专项 路由" },
+    { label: "策略模板与我的策略", section: "尚未接入的策略能力", hint: "缺少策略库、排序、复制、删除与离线模板存储。我的策略 新建策略 模板 常用 质量 稳定 专项 路由" },
     { label: "模型菜单入口", section: "尚未接入的策略能力", hint: "模型选择器尚未接入“智能路由”分组与运行中规则提示。模型菜单 模型选择器 路由" },
   ],
   office: [

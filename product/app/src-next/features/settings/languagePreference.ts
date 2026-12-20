@@ -2,7 +2,7 @@
  * 软件语言偏好提交流程（纯 TS，端口化便于单测真实调用链）。
  *
  * 顺序要求：
- * 1) 先同步应用界面语言（`<html lang>`、内存 store、localStorage `lumind-ide-locale`），
+ * 1) 先同步应用界面语言（`<html lang>`、内存 store、localStorage `openlumind.locale`），
  *    不等宿主 IPC；否则用户切换后要等一次往返才看到界面变化。
  * 2) 再把语言写进通用设置偏好（现有 `openlumind.general.v1` 链路，不重写偏好文件结构）。
  * 3) 桌面端再异步写宿主 `ui_language_save`；宿主同步失败只报错，不回滚已生效的界面语言。

@@ -1,6 +1,6 @@
-import { createStorageAdapter, type StorageLike } from "../core/storage";
+import { createStorageAdapter, MODE_KEY, type StorageLike } from "../core/storage";
 
-export const MODE_KEY = "michael-ide.ui-mode";
+export { MODE_KEY };
 export type LayoutMode = "ide" | "desktop";
 
 export function readLayout(storage?: StorageLike | null): LayoutMode {

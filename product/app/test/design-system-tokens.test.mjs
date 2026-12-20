@@ -1,4 +1,9 @@
 import { describe, it } from "node:test";
+import { register } from "tsx/esm/api";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+register();
+globalThis.React = React;
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -10,7 +15,6 @@ const STYLES_DIR = join(SRC_NEXT, "styles");
 const WORKBENCH_DIR = join(STYLES_DIR, "workbench");
 const SHARED_UI_DIR = join(SRC_NEXT, "shared", "ui");
 const SHARED_ICONS_DIR = join(SRC_NEXT, "shared", "icons");
-const RELEASE_ICONS3D_DIR = resolve(APP_ROOT, "..", "release", "frontend", "ui", "icons3d");
 
 function collectFiles(dir, extFilter) {
   const results = [];
@@ -52,7 +56,7 @@ describe("OpenLumind V3 Design System & Tokens (Phase 1-B)", () => {
 
   it("styles/index.css 按确定顺序加载 tailwindcss、tokens.css 与全部 9 个 workbench/*.css", () => {
     const indexCss = readFileSync(join(STYLES_DIR, "index.css"), "utf8");
-    assert.match(indexCss, /@import\s+["']tailwindcss["'];/);
+    assert.match(indexCss, /@import\s+["']tailwindcss["']\s+source\(["']\.\.\/["']\);/);
     assert.match(indexCss, /@import\s+["']\.\/tokens\.css["'];/);
     const expectedModules = [
       "palette.css",
@@ -116,23 +120,24 @@ describe("OpenLumind V3 Design System & Tokens (Phase 1-B)", () => {
     }
   });
 
-  it("icons3d.ts 覆盖全部 30 枚 3D WebP 图标且源文件全部存在", () => {
-    const icons3dSource = readFileSync(join(SHARED_ICONS_DIR, "icons3d.ts"), "utf8");
-    assert.match(
-      icons3dSource,
-      /import\.meta\.glob<string>\(\s*["']\.\.\/\.\.\/\.\.\/\.\.\/release\/frontend\/ui\/icons3d\/\*\.webp["']/,
-    );
-    const webpFiles = readdirSync(RELEASE_ICONS3D_DIR)
-      .filter((f) => f.endsWith(".webp"))
-      .sort();
-    assert.equal(webpFiles.length, 30, `expected 30 source webp files, got ${webpFiles.length}`);
-    for (const file of webpFiles) {
-      const stem = file.slice(0, -5);
-      assert.ok(
-        icons3dSource.includes(`"${stem}"`),
-        `icons3d.ts missing entry for ${stem}`,
-      );
+  // A file count alone cannot detect an unresolved icon registry or a silent fallback.
+  it("renders all thirty card glyphs offline, with Solar fallback and attribution", async () => {
+    const { CardIcon } = await import("../src-next/features/chat/cards/CardView.tsx");
+    const { ICON3D_NAMES } = await import("../src-next/shared/icons/index.ts");
+    const names = "battery bell book bulb calendar chart check clock cloud code compass danger database doc gear globe info lock microchip rain rocket search shield sparkle sun target thermometer trophy warning wrench".split(" ");
+    assert.deepEqual([...ICON3D_NAMES].sort(), names);
+    const render = name => renderToStaticMarkup(React.createElement(CardIcon, { name, size: 32, preferred: "info" }));
+    for (const name of names) {
+      const html = render(name);
+      assert.ok(html.includes(`data-ol-icon="${name}"`));
+      assert.match(html, /<svg/);
+      assert.doesNotMatch(html, /<img/);
     }
+    assert.match(render("unknown"), /data-solar="info-circle-linear"/);
+    const notices = join(SRC_NEXT, "public", "notices");
+    assert.match(readFileSync(join(notices, "Solar-LICENSE.txt"), "utf8"), /480 Design.*CC BY 4.0/);
+    assert.equal(readFileSync(join(notices, "Lucide-LICENSE.txt"), "utf8"),
+      readFileSync(join(APP_ROOT, "node_modules/lucide-react/LICENSE"), "utf8"));
   });
 
   it("solarPaths.tsx 与 solarIcons.tsx 完整提取 Solar SVG 图标并保留镜像规则", () => {

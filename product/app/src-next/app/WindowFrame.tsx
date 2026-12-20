@@ -13,7 +13,6 @@ import {
   type ThemeMode,
   type WorkspaceMenuState,
 } from "./menus";
-import avatar from "../../../release/frontend/superadmin-avatar.webp";
 
 export interface WindowNotification {
   readonly id: string;
@@ -679,11 +678,11 @@ export function WindowFrame({
               data-popup-trigger="quick"
               title={t("window.settings")}
               aria-label={t("window.settings")}
+              aria-haspopup="menu"
               aria-expanded={menu === "quick"}
               onClick={() => setMenu(menu === "quick" ? null : "quick")}
             >
-              {/* 原版收起侧栏/IDE 模式都用同一枚账号头像作为快捷设置入口。 */}
-              <img src={avatar} alt="" width={26} height={26} className="rounded-full" />
+              <SolarIcon name="personalize" size={24} />
             </button>
             {menu === "quick" && (
               <div

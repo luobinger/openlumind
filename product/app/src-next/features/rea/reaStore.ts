@@ -209,7 +209,7 @@ function buildReaServerEntry(opts: {
       MCP_TIMEOUT: "120000",
       MCP_TOOL_TIMEOUT: "300000",
     },
-    __michael: {
+    __openlumind: {
       desc: "REA 逆向与成品取证（全能力 hot-cold）",
       approve: opts.requireConfirmNonReadonly ? "annotation-gated" : "auto",
       managed_by: "openlumind-rea-module",
@@ -552,7 +552,7 @@ export function createReaStore(port: ReaIpcPort = createDefaultReaIpcPort()): Re
     return evaluateReaMcpApproval({
       toolName,
       annotations,
-      serverConfig: { __michael: { approve: approveMode } },
+      serverConfig: { __openlumind: { approve: approveMode } },
       globalMode: "auto",
     });
   }

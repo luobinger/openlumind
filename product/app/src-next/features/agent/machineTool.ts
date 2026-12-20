@@ -1,6 +1,5 @@
 /**
  * `machine` 工具路由器。
- * 承接 `patch_machine_probe.py`：
  * - 六个基础只读探测动作（overview/processes/ports/network/devices/software）+ self_status/self_capabilities
  *   直接路由至只读 IPC `machine_probe_command`；
  * - `self_updates` 走宿主自检报告处理器；

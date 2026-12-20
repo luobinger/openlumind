@@ -61,7 +61,7 @@ const SECURITY_SECTION_KEY_BY_TITLE: Readonly<Record<string, MessageKey>> = Obje
 const APPEARANCE_SECTION_KEY_BY_TITLE: Readonly<Record<string, MessageKey>> = Object.freeze({
   正文阅读: "appearance.section.reading",
   界面模式: "appearance.section.layout",
-  小戴: "appearance.section.xiaodai",
+  桌面伙伴: "appearance.section.companion",
   应用图标: "appearance.section.appIcon",
   软件皮肤: "appearance.section.skin",
 });

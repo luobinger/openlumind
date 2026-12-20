@@ -202,7 +202,7 @@ describe("Q 联测 · P 网关安全与 O Next 隔离", () => {
         return jsonResponse({ ok: true });
       },
     });
-    await nextClient.getMe();
+    await nextClient.listModels();
     assert.equal(new URL(nextCalls[0].url).origin, NEXT_GATEWAY_BASE_URL);
     assert.notEqual(new URL(nextCalls[0].url).origin, DEFAULT_GATEWAY_BASE_URL);
     assert.equal(nextCalls[0].redirect, "error", "本机网关请求必须禁用自动跟随重定向");
@@ -215,7 +215,7 @@ describe("Q 联测 · P 网关安全与 O Next 隔离", () => {
         return jsonResponse({ ok: true });
       },
     });
-    await releaseClient.getMe();
+    await releaseClient.listModels();
     assert.equal(new URL(releaseCalls[0].url).origin, DEFAULT_GATEWAY_BASE_URL);
 
     // Next 受管运行时：令牌只随 18787 同源请求发出；18787 上的本地 302 不得被跟随到 8787。
@@ -228,13 +228,13 @@ describe("Q 联测 · P 网关安全与 O Next 隔离", () => {
             headers: normalizeHeaders(init.headers),
             redirect: init.redirect,
           });
-          return redirectResponse(302, "http://127.0.0.1:8787/api/me");
+          return redirectResponse(302, "http://127.0.0.1:8787/api/models");
         },
       },
       NEXT_SCOPE,
     );
     await assert.rejects(
-      guarded.getMe(),
+      guarded.listModels(),
       (err) => err instanceof GatewaySecurityError && err.reason === "local_redirect_refused",
     );
     assert.equal(redirectCalls.length, 1, "本地重定向必须在第一次响应后停止，不得向 8787 发第二次请求");
@@ -522,7 +522,7 @@ describe("Q 联测 · B 正式门禁 pending 与 G2 首帧语言", () => {
     const enRoot = makeRoot();
     assert.equal(
       initLocale({
-        storage: makeStorage({ "lumind-ide-locale": "en-US" }),
+        storage: makeStorage({ "openlumind.locale": "en-US" }),
         root: enRoot,
       }),
       "en-US",

@@ -154,7 +154,7 @@ export const WIRED_TOOL_CONTRACTS: Readonly<Record<string, ToolContractEntry>> =
     status: "partial",
     planReadOnly: true,
     gaps: [
-      "只接本地宿主 POST /api/knowledge/search（真实 Python BM25 语料）：实际可用的来源只有 curated（手写/经验语料）与 official_docs（mrdayone 手册）；目录声明的 real_api 代码语料腿在本地宿主不存在，不下发也不承诺",
+      "只接本地宿主 POST /api/knowledge/search（真实 Python BM25 语料）：实际可用的来源只有 curated（手写/经验语料）与 official_docs（产品手册）；目录声明的 real_api 代码语料腿在本地宿主不存在，不下发也不承诺",
       "未接 corpus 参数；top_k 限制 1..20（默认 6）；不接受模型指定网关地址、身份或附加头",
     ],
   },

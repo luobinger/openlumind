@@ -62,7 +62,6 @@ export interface ChatMessageRecord {
   elapsedMs?: number;
   inputTokens?: number;
   outputTokens?: number;
-  costText?: string;
   feedback?: "up" | "down";
   /** Plan 模式交付的方案，等待用户明确选择是否交给 Agent 执行。 */
   planOffer?: boolean;

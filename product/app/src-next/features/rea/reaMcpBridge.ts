@@ -1,6 +1,6 @@
 /**
  * REA 最小 MCP 分级审批门控与同轮工具同步元数据（纯 TS，脱离 React）。
- * 承接 `design/decisions/ADR-006_optional-rea-mcp-module.md` 与 `patch_rea_mcp_hooks.py`。
+ * 承接 `design/decisions/ADR-006_optional-rea-mcp-module.md`。
  * 依赖边界：零外部重依赖，不依赖 React 或其他 `features/*`。
  */
 
@@ -23,7 +23,7 @@ export interface ReaToolDefinition {
 }
 
 export interface ReaServerApprovalConfig {
-  readonly __michael?: {
+  readonly __openlumind?: {
     readonly approve?: "annotation-gated" | "auto" | string;
     readonly desc?: string;
     readonly managed_by?: string;
@@ -70,14 +70,14 @@ export function shouldAutoApproveAnnotationGated(annotations: McpToolAnnotations
 
 /**
  * 计算某条 MCP 工具在装配时的 `autoApprove` 布尔值。
- * 仅当服务端配置显式声明 `__michael.approve === "annotation-gated"` 时接管，其余保留 fallback。
+ * 仅当服务端配置显式声明 `__openlumind.approve === "annotation-gated"` 时接管，其余保留 fallback。
  */
 export function computeToolAutoApprove(
   serverConfig: ReaServerApprovalConfig | null | undefined,
   toolDef: ReaToolDefinition | null | undefined,
   fallbackAutoApprove: boolean,
 ): boolean {
-  const mode = serverConfig?.__michael?.approve;
+  const mode = serverConfig?.__openlumind?.approve;
   if (mode !== "annotation-gated") {
     return Boolean(fallbackAutoApprove);
   }
@@ -98,7 +98,7 @@ export function evaluateReaMcpApproval(input: {
 }): ReaApprovalDecision {
   const toolName = String(input.toolName || "").trim();
   const annotations = input.annotations ?? null;
-  const approveMode = input.serverConfig?.__michael?.approve ?? "annotation-gated";
+  const approveMode = input.serverConfig?.__openlumind?.approve ?? "annotation-gated";
 
   if (!annotations || typeof annotations !== "object") {
     return {
@@ -197,7 +197,7 @@ export function createTurnToolSyncState(): ReaRunToolSyncTarget {
 }
 
 /**
- * 对应 `patch_rea_mcp_hooks.py` 中的同轮工具同步钩子：
+ * 同轮工具同步钩子：
  * 当 `discover_tools` 成功解锁冷工具后，绕过 10s 冷却地板并将新 `mcp__rea__*`
  * 工具同步进当前轮的 `mcpToolMap`、`toolRegistry` 与 `toolSchemas`。
  */

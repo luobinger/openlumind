@@ -62,3 +62,42 @@ export function resolveGatewayAutoProbeTarget(scope: unknown = globalThis): stri
 
   return null;
 }
+
+// Health has a public, token-free contract. A 200 HTML fallback (e.g. a dev
+// server on the wrong port) is not evidence of a running local gateway.
+export function createGatewayProbe(
+  target: string | null,
+  publish: (online: boolean, baseUrl: string) => void,
+  request: typeof fetch = globalThis.fetch,
+) {
+  let current: AbortController | undefined;
+  let disposed = false;
+  return {
+    async check(): Promise<void> {
+      if (disposed || !target || !request) return;
+      current?.abort();
+      const controller = new AbortController();
+      current = controller;
+      const timer = setTimeout(() => controller.abort(), 1500);
+      let online = false;
+      try {
+        const response = await request(target, {
+          method: "GET", signal: controller.signal, redirect: "error", credentials: "omit", cache: "no-store",
+        });
+        const report = response.status === 200 ? await response.json() : null;
+        online = report?.status === "ok" && report.gateway === "local-brain";
+      } catch {
+        // Network errors, timeouts and non-JSON replies all mean unconfirmed health.
+      } finally {
+        clearTimeout(timer);
+      }
+      if (current !== controller || disposed) return;
+      current = undefined;
+      publish(online && !controller.signal.aborted, target.replace(/\/health$/, ""));
+    },
+    dispose() {
+      disposed = true;
+      current?.abort();
+    },
+  };
+}

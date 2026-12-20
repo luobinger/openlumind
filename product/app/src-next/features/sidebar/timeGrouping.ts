@@ -1,8 +1,5 @@
 /**
  * 侧栏「近期对话」时间分段归类与折叠态持久化（纯 TS，脱离 React）。
- *
- * 100% 对齐 `product/release/frontend/ui/sidebar.js` 的分组规则与
- * `ol_sidebar_time_collapsed_v1` localStorage 存储格式。
  */
 
 import {
@@ -49,7 +46,7 @@ export interface TimeGroup<T extends SidebarSessionItem = SidebarSessionItem> {
 }
 
 /**
- * 精确对齐 `ui/sidebar.js` 的 `classifyAge` 规则。
+ * 紧凑相对时间与中英文日期标签都应落入对应时间段。
  */
 export function classifySessionAge(ageText?: string | null): TimeBucketKey {
   const text = String(ageText ?? "").trim().toLowerCase();
@@ -139,7 +136,7 @@ export function groupSessionsByTime<T extends SidebarSessionItem>(
 const VALID_BUCKETS = new Set<string>(TIME_BUCKET_ORDER);
 
 /**
- * 从 `ol_sidebar_time_collapsed_v1` 读取已折叠的时间分段集合。
+ * 从 `SIDEBAR_TIME_COLLAPSED_KEY` 读取已折叠的时间分段集合。
  */
 export function readCollapsedTimeBuckets(storage?: StorageLike | null): Set<TimeBucketKey> {
   const adapter = createStorageAdapter(storage);
@@ -154,7 +151,7 @@ export function readCollapsedTimeBuckets(storage?: StorageLike | null): Set<Time
 }
 
 /**
- * 将折叠的时间分段集合写回 `ol_sidebar_time_collapsed_v1`（JSON string[]）。
+ * 将折叠的时间分段集合写回 `SIDEBAR_TIME_COLLAPSED_KEY`（JSON string[]）。
  */
 export function writeCollapsedTimeBuckets(
   buckets: Iterable<TimeBucketKey>,
@@ -166,7 +163,7 @@ export function writeCollapsedTimeBuckets(
 }
 
 /**
- * 切换单个时间分段的折叠状态并持久化到 `ol_sidebar_time_collapsed_v1`。
+ * 切换单个时间分段的折叠状态并持久化到 `SIDEBAR_TIME_COLLAPSED_KEY`。
  */
 export function toggleCollapsedTimeBucket(
   bucket: TimeBucketKey,

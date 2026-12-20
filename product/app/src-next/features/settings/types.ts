@@ -100,7 +100,7 @@ export interface SettingsAppMetadata {
  */
 export interface GeneralSettingsPort {
   readonly preferences?: Pick<ReturnType<typeof import("./generalPreferences").createGeneralPreferences>,
-    "subscribe" | "getSnapshot" | "update">;
+    "subscribe" | "getSnapshot" | "update"> & { flush?(): Promise<void> };
   readonly readUiLanguage?: () => Promise<unknown>;
   readonly saveUiLanguage?: (language: UiLanguage) => Promise<unknown>;
   readonly getProxyStatus?: () => Promise<ProxyStatus>;

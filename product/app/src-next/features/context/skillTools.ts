@@ -1,7 +1,7 @@
 /**
  * Wave3 技能读存真实执行路径：`skill` / `read_skill` 与 `saveskill` / `save_skill`。
  *
- * 现行协议（对齐旧前端与 `skills-global.test.mjs`）：
+ * 现行协议：
  * - read_skill：先查用户技能库 `skills_dir`（路径与 frontmatter 原名匹配，用户技能优先），
  *   未命中再通过 `GatewayClient.getSkill` 问网关内置库（`/api/skills/{name}`）；
  *   正文上限 24k 字符，头部带 `<技能目录>` 资源基准，避免模型拿工作区根去猜相对路径。

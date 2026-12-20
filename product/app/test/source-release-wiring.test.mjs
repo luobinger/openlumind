@@ -67,7 +67,7 @@ test("src-next 关键入口不引用旧快照、旧预览产物或官方云地�
     const content = stripComments(readFileSync(new URL(rel, root), "utf8"));
     assert.doesNotMatch(
       content,
-      /frontend-baseline|dist-src|code\.mrday\.one|product\/sources/,
+      /frontend-baseline|dist-src|code\.[\w.-]+\.one\b|product\/sources/,
       `${rel} 出现旧快照或云地址回退引用`,
     );
   }

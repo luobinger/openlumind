@@ -121,7 +121,6 @@ export interface GatewayModelItem {
   owned_by?: string;
   context_window?: number;
   display_name?: string;
-  billing_mode?: string;
   local_id?: string;
   [key: string]: unknown;
 }
@@ -327,33 +326,6 @@ export interface MseEnvelopeAdapter {
   }>;
   unsealResponse?(response: Response): Promise<Response>;
   unsealSseEvent?(rawData: string): Promise<string>;
-}
-
-export interface GatewayAccountMeResponse {
-  id?: string;
-  email?: string;
-  name?: string;
-  displayName?: string;
-  first_name?: string;
-  last_name?: string;
-  language?: string;
-  role?: string;
-  plan?: string;
-  member?: boolean;
-  premium?: boolean;
-  premium_unlocked?: boolean;
-  admin?: boolean;
-  isAdmin?: boolean;
-  is_super_admin?: boolean;
-  superAdmin?: boolean;
-  avatar?: string | null;
-  local?: boolean;
-  michael_compression?: {
-    tier?: string;
-    max_input_tokens?: number;
-    [key: string]: unknown;
-  };
-  [key: string]: unknown;
 }
 
 export interface GatewayCustomModelItem {

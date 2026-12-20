@@ -11,7 +11,6 @@ const APP_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const SETTINGS_DIR = join(APP_ROOT, "src-next", "features", "settings");
 
 const {
-  LEGACY_STORAGE_KEYS,
   MemoryStorage,
   SETTINGS_GROUPS_KEY,
   SETTINGS_NAV_COLLAPSED_KEY,
@@ -129,14 +128,9 @@ describe("SettingsPage Pure Logic & Registry (Phase 1-D)", () => {
     assert.deepEqual(none.autoExpandedGroups, []);
   });
 
-  test("ol_settings_groups_v1 与 ol_settings_nav_collapsed_v1 兼容读写与损坏数据兜底", () => {
-    assert.equal(SETTINGS_GROUPS_KEY, "ol_settings_groups_v1");
-    assert.equal(SETTINGS_NAV_COLLAPSED_KEY, "ol_settings_nav_collapsed_v1");
-    assert.equal(LEGACY_STORAGE_KEYS.settingsGroups, "ol_settings_groups_v1");
-    assert.equal(
-      LEGACY_STORAGE_KEYS.settingsNavCollapsed,
-      "ol_settings_nav_collapsed_v1",
-    );
+  test("openlumind.settings.groups.v1 与 openlumind.settings.navCollapsed.v1 兼容读写与损坏数据兜底", () => {
+    assert.equal(SETTINGS_GROUPS_KEY, "openlumind.settings.groups.v1");
+    assert.equal(SETTINGS_NAV_COLLAPSED_KEY, "openlumind.settings.navCollapsed.v1");
 
     const storage = new MemoryStorage({
       [SETTINGS_GROUPS_KEY]: "{broken-json",
@@ -339,7 +333,7 @@ describe("SettingsPage Pure Logic & Registry (Phase 1-D)", () => {
     }
   });
 
-  test("静态与元数据守卫: 0 Mr. Day One、0 #1a73e8、AboutTab 动态版本、0 跨 feature 导入", () => {
+  test("静态与元数据守卫: 无前身品牌、0 #1a73e8、AboutTab 动态版本、0 跨 feature 导入", () => {
     const files = collectSettingsFiles(SETTINGS_DIR);
     assert.ok(files.length >= 6, `expected >= 6 files in features/settings, got ${files.length}`);
 
@@ -348,7 +342,7 @@ describe("SettingsPage Pure Logic & Registry (Phase 1-D)", () => {
       assert.equal(
         /Mr\.?\s*Day\s*One/i.test(content),
         false,
-        `${file} must not mention Mr. Day One`,
+        `${file} must not mention a predecessor brand`,
       );
       assert.equal(
         /#1a73e8/i.test(content),

@@ -3,7 +3,6 @@
  * Reconstructs renderable multi-turn messages & tool call groups from raw
  * `conversation_transcript_window` events when rendered snapshots are absent.
  *
- * Aligns with `ol_replay.js` and `patch_replay.py` without DOM coupling.
  * Dependency boundary: features/chat/engine -> no external feature imports.
  */
 

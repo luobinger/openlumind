@@ -1,6 +1,5 @@
 /**
  * 模型发现与远端拉取逻辑（脱离 React）。
- * 承接 `ol_model_discovery.js`：
  * - 本机模型发现（Ollama / LM Studio 等，经 GatewayClient 或 core/ipc security domain）
  * - 远端 BYO 模型列表拉取（经 GatewayClient.relayFetchModels）
  * - 安全红线：拉取前必调用 assertNoSecretInUrl()，严禁将 API Key 拼入 URL；401/403 原样透传可读中文鉴权错误。

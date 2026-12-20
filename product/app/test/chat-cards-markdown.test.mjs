@@ -19,13 +19,17 @@ const SRC_NEXT = join(APP_ROOT, "src-next");
 
 /**
  * 将 `src-next` 相关 TS/TSX 模块编译到临时目录，以便在纯 Node 环境下直接执行测试。
- * 对依赖 Vite `import.meta.glob` 的 `shared/icons` 提供轻量运行态替身。
+ * 同时加载实际图标注册表，避免替身掩盖组件接线错误。
  */
 async function loadChatModules() {
   const compileDir = mkdtempSync(join(tmpdir(), "ol-chat-cards-md-"));
   symlinkSync(join(APP_ROOT, "node_modules"), join(compileDir, "node_modules"));
   const tsFiles = [
     "shared/disposable.ts",
+    "shared/icons/index.ts",
+    "shared/icons/solarIcons.tsx",
+    "shared/icons/solarPaths.tsx",
+    "shared/icons/icons3d.tsx",
     "shared/ErrorBoundary.tsx",
     "core/registry/registry.ts",
     "core/registry/contributions.ts",
@@ -67,20 +71,6 @@ async function loadChatModules() {
     mkdirSync(dirname(outPath), { recursive: true });
     writeFileSync(outPath, rewritten, "utf8");
   }
-
-  // 为 Vite `import.meta.glob` 资产模块提供 Node 测试替身
-  const iconsShimPath = join(compileDir, "shared/icons/index.mjs");
-  mkdirSync(dirname(iconsShimPath), { recursive: true });
-  writeFileSync(
-    iconsShimPath,
-    `export const SOLAR_SHAPES = { "info-circle-linear": null, "magic-stick-2-linear": null, "bell-linear": null, "bug-linear": null, "shield-check-linear": null, "documents-linear": null, "check-circle-linear": null, "history-linear": null, "book-linear": null, "bill-list-linear": null };
-export const SOLAR_ICON_MAPPING = {};
-export function SolarIcon() { return null; }
-export function hasIcon3d(name) { return name === "bulb" || name === "rocket"; }
-export function getIcon3dUrl(name) { return "/assets/" + name + ".webp"; }
-`,
-    "utf8",
-  );
 
   const registryMod = await import(
     pathToFileURL(join(compileDir, "core/registry/index.mjs")).href

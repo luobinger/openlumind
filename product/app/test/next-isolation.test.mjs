@@ -144,7 +144,7 @@ describe("Next runtime profile and gateway trust", () => {
         return jsonResponse({ ok: true });
       },
     });
-    await client.getMe();
+    await client.listModels();
     assert.equal(new URL(calls[0].url).origin, "http://127.0.0.1:18787");
     assert.equal(calls[0].headers["x-openlumind-token"], undefined);
 
@@ -154,7 +154,7 @@ describe("Next runtime profile and gateway trust", () => {
         return jsonResponse({});
       },
     });
-    await direct.getMe();
+    await direct.listModels();
     assert.equal(new URL(calls[1].url).origin, "http://127.0.0.1:18787");
     assert.equal(calls[1].headers["x-openlumind-token"], undefined);
 
@@ -218,7 +218,7 @@ describe("Next runtime profile and gateway trust", () => {
         return jsonResponse({ id: "next-local" });
       },
     });
-    await client.getMe();
+    await client.listModels();
     assert.equal(new URL(calls[0].url).origin, "http://127.0.0.1:18787");
     assert.equal(calls[0].headers["x-openlumind-token"], "tok-next");
 
@@ -231,7 +231,7 @@ describe("Next runtime profile and gateway trust", () => {
         return jsonResponse({});
       },
     });
-    await redirected.getMe();
+    await redirected.listModels();
     assert.equal(new URL(redirectedCalls[0].url).origin, "http://127.0.0.1:18787");
 
     const remoteCalls = [];
@@ -242,7 +242,7 @@ describe("Next runtime profile and gateway trust", () => {
         return jsonResponse({});
       },
     });
-    await remote.getMe();
+    await remote.listModels();
     assert.equal(new URL(remoteCalls[0].url).origin, "http://127.0.0.1:18787");
     assert.equal(remoteCalls[0].headers["x-openlumind-token"], "tok-next");
   });
@@ -331,7 +331,7 @@ describe("Next runtime profile and gateway trust", () => {
         return jsonResponse({});
       },
     });
-    await client.getMe();
+    await client.listModels();
     assert.equal(new URL(calls[0].url).origin, "http://127.0.0.1:8787");
     assert.equal(calls[0].headers["x-openlumind-token"], "tok-release");
   });

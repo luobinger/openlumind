@@ -13,8 +13,7 @@ export {
 } from "./solarIcons";
 export {
   ICON3D_NAMES,
-  ICON3D_URLS,
-  getIcon3dUrl,
+  Icon3d,
   hasIcon3d,
   type Icon3dName,
 } from "./icons3d";

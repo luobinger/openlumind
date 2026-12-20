@@ -38,7 +38,6 @@ import {
   type SidebarSessionItem,
   type TimeBucketKey,
 } from "./timeGrouping";
-import avatarUrl from "../../../../release/frontend/superadmin-avatar.webp";
 
 export interface SidebarProps {
   /** 近期对话列表 */
@@ -70,22 +69,14 @@ export interface SidebarProps {
   onRetry?: () => void;
   /** 底部设置入口回调（直达设置，不经过界面模式页） */
   onOpenSettings?: () => void;
-  /** 账户弹层里的快捷键入口 */
+  /** 本机设置弹层里的快捷键入口 */
   onOpenShortcuts?: () => void;
-  /** 账户弹层里的快捷设置（与顶栏共用同一份真实控件） */
+  /** 本机设置弹层里的快捷设置（与顶栏共用同一份真实控件） */
   quickSettings?: ReactNode;
   /** 是否正在加载会话列表 */
   loading?: boolean;
   /** 加载或检索错误信息 */
   error?: string | null;
-  /** 底部账号显示名 */
-  accountLabel?: string;
-  /** 账号副标题（如「已登录 · 本地超级管理员」），写入按钮 title 与 aria-label */
-  accountHint?: string;
-  /** 账号方案标记（如 Ultra）；空串不渲染 */
-  accountPlan?: string;
-  /** 本地管理员使用应用内头像，而不是首字母圆片 */
-  showLocalAvatar?: boolean;
   /** 可选：应用事件总线，用于在选中对话时发射 `session:selected` */
   eventBus?: TypedEventBus<AppEventMap>;
   /** 可选：自定义存储适配器（默认使用浏览器 localStorage） */
@@ -94,7 +85,7 @@ export interface SidebarProps {
   locale?: SidebarLocale;
   /** 默认分组方式；对话侧栏默认最近，IDE 历史面板默认文件夹 */
   defaultGrouping?: SidebarGrouping;
-  /** history：嵌在 IDE 助手历史弹层里，不渲染底部账户栏 */
+  /** history：嵌在 IDE 助手历史弹层里，不渲染底部设置栏 */
   variant?: "sidebar" | "history";
   className?: string;
 }
@@ -156,10 +147,6 @@ function SidebarContent({
   quickSettings,
   loading = false,
   error = null,
-  accountLabel = "openlumind",
-  accountHint = "",
-  accountPlan = "",
-  showLocalAvatar = false,
   eventBus,
   storage,
   locale: localeProp,
@@ -185,11 +172,11 @@ function SidebarContent({
   const [contextMenu, setContextMenu] = useState<SessionContextMenuState | null>(null);
   const [groupMenuOpen, setGroupMenuOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [accountOpen, setAccountOpen] = useState(false);
+  const [quickOpen, setQuickOpen] = useState(false);
   const groupMenuRef = useRef<HTMLDivElement | null>(null);
   const groupButtonRef = useRef<HTMLButtonElement | null>(null);
-  const accountRef = useRef<HTMLDivElement | null>(null);
-  const accountButtonRef = useRef<HTMLButtonElement | null>(null);
+  const quickRef = useRef<HTMLDivElement | null>(null);
+  const quickButtonRef = useRef<HTMLButtonElement | null>(null);
   const historyButtonRef = useRef<HTMLButtonElement | null>(null);
   const pendingGroupFocus = useRef(false);
   const initialQueryRef = useRef(initialQuery);
@@ -217,7 +204,7 @@ function SidebarContent({
   }, [groupMenuOpen]);
 
   useEffect(() => {
-    if (!groupMenuOpen && !accountOpen && !historyOpen) {
+    if (!groupMenuOpen && !quickOpen && !historyOpen) {
       return;
     }
     const handleOutside = (event: PointerEvent) => {
@@ -225,8 +212,8 @@ function SidebarContent({
       if (groupMenuOpen && !groupMenuRef.current?.contains(target)) {
         setGroupMenuOpen(false);
       }
-      if (accountOpen && !accountRef.current?.contains(target)) {
-        setAccountOpen(false);
+      if (quickOpen && !quickRef.current?.contains(target)) {
+        setQuickOpen(false);
       }
     };
     const handleEscape = (event: globalThis.KeyboardEvent) => {
@@ -245,10 +232,10 @@ function SidebarContent({
         groupButtonRef.current?.focus({ preventScroll: true });
         return;
       }
-      if (accountOpen) {
+      if (quickOpen) {
         event.preventDefault();
-        setAccountOpen(false);
-        accountButtonRef.current?.focus({ preventScroll: true });
+        setQuickOpen(false);
+        quickButtonRef.current?.focus({ preventScroll: true });
       }
     };
     document.addEventListener("pointerdown", handleOutside);
@@ -257,7 +244,7 @@ function SidebarContent({
       document.removeEventListener("pointerdown", handleOutside);
       document.removeEventListener("keydown", handleEscape);
     };
-  }, [accountOpen, groupMenuOpen, historyOpen]);
+  }, [quickOpen, groupMenuOpen, historyOpen]);
 
   const closeContextMenu = useCallback(() => {
     setContextMenu(null);
@@ -467,8 +454,6 @@ function SidebarContent({
   }, [contextMenu, onDeleteSession, onForkSession, onRenameSession]);
 
   const hasRowActions = Boolean(onRenameSession || onForkSession || onDeleteSession);
-  const avatarInitial = (accountLabel.trim()[0] ?? "O").toUpperCase();
-  const accountTitle = accountHint ? `${accountLabel}\n${accountHint}` : accountLabel;
   const sectionLabel =
     grouping === "folder"
       ? t("sidebar.section.folders")
@@ -876,60 +861,41 @@ function SidebarContent({
 
       {!isHistory ? (
         <div className="desk-foot">
-          <div className="desk-account" ref={accountRef}>
+          <div className="desk-quick" ref={quickRef}>
             <button
               type="button"
-              ref={accountButtonRef}
-              className="desk-account__me"
+              ref={quickButtonRef}
+              className="desk-quick__trigger"
               aria-haspopup="menu"
-              aria-expanded={accountOpen}
-              title={accountTitle}
-              aria-label={accountTitle}
-              onClick={() => setAccountOpen((prev) => !prev)}
+              aria-expanded={quickOpen}
+              title={t("window.quickSettings")}
+              aria-label={t("window.quickSettings")}
+              onClick={() => setQuickOpen((prev) => !prev)}
             >
-              <span
-                className={cn(
-                  "desk-account__avatar",
-                  showLocalAvatar && "is-filled has-img",
-                )}
-                aria-hidden="true"
-              >
-                {showLocalAvatar ? (
-                  <img src={avatarUrl} alt="" referrerPolicy="no-referrer" />
-                ) : (
-                  avatarInitial
-                )}
-              </span>
-              <span className="desk-account__name" translate="no">
-                {accountLabel}
-              </span>
-              {accountPlan ? (
-                <span className="desk-account__plan" translate="no">
-                  {accountPlan}
-                </span>
-              ) : null}
-              <SolarIcon name="caret" size={14} className="desk-account__caret" />
+              <SolarIcon name="personalize" size={22} className="shrink-0" />
+              <span className="desk-quick__label">{t("window.quickSettings")}</span>
+              <SolarIcon name="caret" size={14} className="desk-quick__caret" />
             </button>
             <button
               type="button"
-              className="desk-account__gear"
+              className="desk-quick__gear"
               title={t("sidebar.settings")}
               aria-label={t("sidebar.settings")}
               onClick={() => {
-                setAccountOpen(false);
+                setQuickOpen(false);
                 onOpenSettings?.();
               }}
             >
               <SolarIcon name="gear" size={19} className="ic" />
             </button>
-            {accountOpen ? (
+            {quickOpen ? (
               <div
-                className="wb-popup wb-quick desk-account-menu"
+                className="wb-popup wb-quick desk-quick-menu"
                 role="menu"
-                aria-label={t("sidebar.accountMenuAria")}
+                aria-label={t("window.quickSettings")}
                 onClick={(event) => {
                   if ((event.target as Element).closest("[data-dismiss]")) {
-                    setAccountOpen(false);
+                    setQuickOpen(false);
                   }
                 }}
               >
@@ -938,7 +904,7 @@ function SidebarContent({
                   <button
                     type="button"
                     data-dismiss
-                    className="desk-account-menu__item"
+                    className="desk-quick-menu__item"
                     onClick={onOpenShortcuts}
                   >
                     <SolarIcon name="command" size={15} />

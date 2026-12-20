@@ -129,8 +129,8 @@ describe("P1-7 Next settings Appearance and Editor localization", () => {
       "界面缩放",
       "开场动画",
       "重看开场",
-      "显示小戴",
-      "小戴工坊",
+      "显示桌面伙伴",
+      "桌面伙伴工坊",
       "天气",
       "提醒",
       "软件图标",
@@ -140,7 +140,7 @@ describe("P1-7 Next settings Appearance and Editor localization", () => {
     ]);
     assert.deepEqual(
       zhAppearance.sections.map(({ title }) => title),
-      ["正文阅读", "界面模式", "小戴", "应用图标", "软件皮肤", ""],
+      ["正文阅读", "界面模式", "桌面伙伴", "应用图标", "软件皮肤", ""],
     );
     assert.deepEqual(zhEditor.rows, [
       "字体",
@@ -209,7 +209,7 @@ describe("P1-7 Next settings Appearance and Editor localization", () => {
       [
         translateFor("en-US", "appearance.section.reading"),
         translateFor("en-US", "appearance.section.layout"),
-        translateFor("en-US", "appearance.section.xiaodai"),
+        translateFor("en-US", "appearance.section.companion"),
         translateFor("en-US", "appearance.section.appIcon"),
         translateFor("en-US", "appearance.section.skin"),
         "",
@@ -731,7 +731,7 @@ describe("P1-7 Next settings Appearance and Editor localization", () => {
       [
         "appearance.section.reading",
         "appearance.section.layout",
-        "appearance.section.xiaodai",
+        "appearance.section.companion",
         "appearance.section.appIcon",
         "appearance.section.skin",
       ],

@@ -15,8 +15,9 @@ import {
   loadMonacoNls as loadMonacoNlsForLocale,
   type LoadMonacoNlsOptions,
 } from "../shared/i18n/nlsPack";
+import { UI_ZOOM_KEY } from "../core/storage/preferenceKeys";
 
-export const UI_ZOOM_STORAGE_KEY = "michael-ide.ui-zoom" as const;
+export const UI_ZOOM_STORAGE_KEY = UI_ZOOM_KEY;
 export const UI_ZOOM_MIN = 0.5;
 export const UI_ZOOM_MAX = 2;
 
@@ -34,7 +35,7 @@ export interface RootStyleTarget {
 export type { InitLocaleOptions, LocaleDocumentRoot, LocaleStorageLike, UiLocale };
 
 /**
- * Synchronously reads `michael-ide.ui-zoom` and applies it to both `style.zoom`
+ * Synchronously reads the saved zoom and applies it to both `style.zoom`
  * and `--ui-zoom` before the first React commit so macOS traffic-light spacing
  * (`calc(84px / var(--ui-zoom))`) never shifts on frame 1.
  */

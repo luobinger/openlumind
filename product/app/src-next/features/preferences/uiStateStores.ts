@@ -1,6 +1,6 @@
 /**
  * 侧栏时间分段折叠与设置分组/左栏折叠持久化 helper。
- * 100% 兼容既有 localStorage 键名与 JSON 格式（ui/sidebar.js、ui/settings.js）。
+ * 设置和侧栏共用同一份存储键定义。
  */
 
 import {

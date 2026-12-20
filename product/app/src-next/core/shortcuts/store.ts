@@ -1,7 +1,6 @@
 /**
  * 快捷键持久化与订阅状态。
- * 桌面端读写原版 `settings.json` 的 `keybindings` 字段；浏览器隔离预览沿用原版的
- * `michael-ide.browser-store.settings.` 前缀，保证已有用户改键与重启行为不漂移。
+ * Web 与桌面分别使用浏览器存储和独立的桌面存储文件，共用同一动作契约。
  */
 
 import { isTauriRuntime, openDesktopStore, type DesktopStoreHandle } from "../ipc";
@@ -55,7 +54,7 @@ function errorMessage(error: unknown): string {
 
 function parseStoredBrowserValue(raw: string | null): unknown {
   if (raw === null) {
-    return {};
+    return undefined;
   }
   return JSON.parse(raw);
 }
@@ -99,17 +98,30 @@ export function createBrowserShortcutPersistence(
   };
 }
 
-export function createDesktopShortcutPersistence(): ShortcutPersistence {
+function sameBindings(raw: unknown, expected: Record<string, string>) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
+  const stored = sanitizeShortcutOverrides(raw);
+  return Object.keys(raw).length === Object.keys(expected).length &&
+    Object.entries(expected).every(([key, action]) => stored[key] === action);
+}
+
+export function createDesktopShortcutPersistence(
+  open: typeof openDesktopStore = openDesktopStore,
+): ShortcutPersistence {
   let storePromise: Promise<DesktopStoreHandle | null> | null = null;
   const openStore = (): Promise<DesktopStoreHandle | null> => {
     if (!storePromise) {
-      storePromise = openDesktopStore("settings.json");
+      storePromise = open("openlumind-shortcuts.json", { autoSave: false }).catch(error => {
+        storePromise = null;
+        throw error;
+      });
     }
     return storePromise;
   };
   const requireStore = async (): Promise<DesktopStoreHandle> => {
     const store = await openStore();
     if (!store) {
+      storePromise = null;
       throw new Error("桌面端设置存储不可用");
     }
     return store;
@@ -123,8 +135,19 @@ export function createDesktopShortcutPersistence(): ShortcutPersistence {
     },
     async save(overrides) {
       const store = await requireStore();
+      const previous = await store.get(KEYBINDINGS_STORE_KEY);
       await store.set(KEYBINDINGS_STORE_KEY, overrides);
-      await store.save();
+      try {
+        await store.save();
+      } catch (error) {
+        // Plugin set() changes its cache before save(). Undo only this pending
+        // value; otherwise a retry can mistake the dirty cache for a saved key.
+        if (sameBindings(await store.get(KEYBINDINGS_STORE_KEY), sanitizeShortcutOverrides(overrides))) {
+          if (previous === undefined) await store.delete(KEYBINDINGS_STORE_KEY);
+          else await store.set(KEYBINDINGS_STORE_KEY, previous);
+        }
+        throw error;
+      }
     },
     async clear() {
       const store = await requireStore();
@@ -215,6 +238,25 @@ export class ShortcutBindingStore {
       await this.persistence.save(serializeShortcutOverrides(next));
       return next;
     });
+  }
+
+  // Serialize import with live rebinds. An empty map is still an explicit choice;
+  // only an absent entry may be filled, including in the native plugin store.
+  importIfAbsent(overrides: Record<string, string>) {
+    const operation = this.writes.then(async () => {
+      await this.ensureHydrated();
+      const current = await this.persistence.load();
+      if (current !== undefined) return sameBindings(current, overrides) ? "same" : "conflict";
+      await this.persistence.save(overrides);
+      const restored = await this.persistence.load();
+      if (!sameBindings(restored, overrides)) {
+        throw new Error("Shortcut write failed");
+      }
+      this.applyLoaded(restored);
+      return "written";
+    });
+    this.writes = operation.catch(() => undefined);
+    return operation;
   }
 
   resetAll() {

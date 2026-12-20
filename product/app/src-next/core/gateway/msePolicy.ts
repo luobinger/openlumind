@@ -7,15 +7,11 @@
 import { GATEWAY_ROUTES } from "./routes";
 import type { CryptoPubkeyResponse, MseEnvelopeAdapter } from "./types";
 
-/**
- * Exact paths that must remain plaintext (never MSE-sealed), aligned with
- * `product/release/frontend/patch_mse_exempt.py`.
- */
+/** Local gateway routes that do not accept a sealed request. */
 export const MSE_EXEMPT_EXACT_PATHS: ReadonlySet<string> = new Set([
   GATEWAY_ROUTES.IDE_ASSEMBLE,
   GATEWAY_ROUTES.V1_MODELS,
   GATEWAY_ROUTES.API_MODELS,
-  GATEWAY_ROUTES.API_ME,
 ]);
 
 export const MSE_EXEMPT_PREFIXES: readonly string[] = ["/api/crypto/"];

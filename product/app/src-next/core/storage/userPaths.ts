@@ -1,12 +1,5 @@
-/**
- * 用户状态目录路径契约（承接 ol_user_paths.js 与 patch_user_paths.py）。
- *
- * 硬边界：用户级状态目录一律绑定至 `.openlumind`，严禁回退 `.mrdayone`；
- * 仅项目级配置作用域显式请求 `project` / `project_settings` 时才使用 `.mrdayone/settings.json`。
- */
-
+/** User state is local. Project settings are relative to the directory resolved by the host. */
 export const USER_STATE_DIR = ".openlumind" as const;
-export const PROJECT_STATE_DIR = ".mrdayone" as const;
 
 export type SettingsScope = "user_settings" | "project_settings" | "project";
 
@@ -16,10 +9,13 @@ export function normalizePosixPath(input: string): string {
     .replace(/\/+$/, "");
 }
 
-export function settingsRelativePath(scope: SettingsScope | string = "user_settings"): string {
-  const dir =
-    scope === "project_settings" || scope === "project" ? PROJECT_STATE_DIR : USER_STATE_DIR;
-  return `${dir}/settings.json`;
+export function settingsRelativePath(scope: SettingsScope = "user_settings", projectDir?: string): string {
+  if (scope === "user_settings") return `${USER_STATE_DIR}/settings.json`;
+  // Never infer a project directory or silently fall back to a user-scoped file.
+  if (!projectDir || !/^\.[a-z0-9][a-z0-9._-]*$/i.test(projectDir)) {
+    throw new Error("Project settings require a host-provided directory name");
+  }
+  return `${projectDir}/settings.json`;
 }
 
 export function npmInstallPrefix(isWindows: boolean): string {

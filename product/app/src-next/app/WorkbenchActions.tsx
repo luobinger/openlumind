@@ -6,12 +6,13 @@ import {
   type AssistantHeaderProps,
 } from "@/features/chat";
 import { getAllMenuItems, localizeMenuItemLabel, type MenuActionId } from "./menus";
+import { localizeAppearanceOption } from "@/features/settings/settingsLocale";
 import type { AppearanceSettingsPort } from "@/features/settings/types";
 
 export function QuickSettings({ port, open }: {
   port: AppearanceSettingsPort; open: (id: string) => void;
 }) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const { themeMode, reading } = port.snapshot;
   return <>
     <div className="wb-controls">
@@ -28,7 +29,7 @@ export function QuickSettings({ port, open }: {
           <button aria-label={t("quick.increaseFontSize")} disabled={reading.size >= 20} onClick={() => port.onUpdate({ size: (reading.size + 1) as typeof reading.size })}>+</button>
         </div>
       </div>
-      <button data-dismiss onClick={() => open("reading")}>{t("quick.readingSettings")}<span>{reading.font}</span></button>
+      <button data-dismiss onClick={() => open("reading")}>{t("quick.readingSettings")}<span>{localizeAppearanceOption(reading.font, locale)}</span></button>
     </div>
     <button data-dismiss onClick={() => open("memory")}><SolarIcon name="bookmark" />{t("quick.memoryRules")}</button>
     <button data-dismiss onClick={() => open("models")}><SolarIcon name="cpu" />{t("quick.models")}</button>

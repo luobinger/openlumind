@@ -168,7 +168,7 @@ describe("P3-E REA optional forensics module", () => {
     const staticDecision = evaluateReaMcpApproval({
       toolName: "mcp__rea__inspect_artifact",
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
-      serverConfig: { __michael: { approve: "annotation-gated" } },
+      serverConfig: { __openlumind: { approve: "annotation-gated" } },
       globalMode: "auto",
     });
     assert.equal(staticDecision.riskLevel, "readonly_analysis");
@@ -179,7 +179,7 @@ describe("P3-E REA optional forensics module", () => {
     const fridaDecision = evaluateReaMcpApproval({
       toolName: "mcp__rea__frida_attach",
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
-      serverConfig: { __michael: { approve: "annotation-gated" } },
+      serverConfig: { __openlumind: { approve: "annotation-gated" } },
       globalMode: "auto",
     });
     assert.equal(fridaDecision.riskLevel, "dynamic_instrumentation");
@@ -190,7 +190,7 @@ describe("P3-E REA optional forensics module", () => {
     const patchDecision = evaluateReaMcpApproval({
       toolName: "mcp__rea__patch_binary",
       annotations: { readOnlyHint: false, destructiveHint: true },
-      serverConfig: { __michael: { approve: "auto" } },
+      serverConfig: { __openlumind: { approve: "auto" } },
       globalMode: "auto",
     });
     assert.equal(patchDecision.riskLevel, "write_patch");
@@ -199,7 +199,7 @@ describe("P3-E REA optional forensics module", () => {
     assert.equal(shouldAutoApproveAnnotationGated(null), false);
     assert.equal(
       computeToolAutoApprove(
-        { __michael: { approve: "annotation-gated" } },
+        { __openlumind: { approve: "annotation-gated" } },
         { name: "inspect", annotations: { readOnlyHint: true } },
         false,
       ),

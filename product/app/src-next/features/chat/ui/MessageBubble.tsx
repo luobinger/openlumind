@@ -184,7 +184,6 @@ export function MessageBubble({
           elapsedMs: message.elapsedMs,
           inputTokens: message.inputTokens,
           outputTokens: message.outputTokens,
-          costText: message.costText,
         })
       : null;
 
@@ -487,9 +486,6 @@ export function MessageBubble({
                   <span>{metaSummary.tokensLabel}</span>
                 </span>
               ) : null}
-              <span className="ol-msg-meta-item" title="预估费用">
-                {metaSummary.costLabel}
-              </span>
             </div>
           ) : null}
 

@@ -144,7 +144,7 @@ export function ReadingShowcase({ className }: ReadingShowcaseProps) {
               </div>
               <div className="flex justify-between border-b border-[var(--ol-line)] py-1">
                 <dt className="text-[var(--ol-muted)]">时间折叠存储键</dt>
-                <dd className="m-0 font-mono text-[var(--ol-ink)]">ol_sidebar_time_collapsed_v1</dd>
+                <dd className="m-0 font-mono text-[var(--ol-ink)]">openlumind.sidebar.timeCollapsed.v1</dd>
               </div>
             </dl>
           </section>

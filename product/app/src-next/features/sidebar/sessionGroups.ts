@@ -1,14 +1,7 @@
-/**
- * 会话侧栏的分组、排序、时间显示与历史兼容存储。
- *
- * 分组规则对齐原版 `michael-ide.desk-group` / `michael-ide.desk-sort`：
- * - folder：按会话 project 分文件夹；最近打开过的空工作区也保留入口；
- * - open：只看未关闭会话；原版在 localStorage 里写 `none`，读取时两者都认；
- * - recent：沿用 `groupSessionsByTime` 的时间分组（仅兼容旧值 chat/recent）。
- * 原版默认是 folder；缺键时不能回退成 recent，否则首屏分组标题会和原版对不上。
- */
-
+// 分组、排序与会话时间展示。缺键时按文件夹分组，不因列表为空改变用户选择。
 import {
+  SIDEBAR_GROUP_KEY,
+  SIDEBAR_SORT_KEY,
   createStorageAdapter,
   type StorageLike,
   type StorageWriteResult,
@@ -19,8 +12,7 @@ import {
   type SidebarSessionItem,
 } from "./timeGrouping";
 
-export const SIDEBAR_GROUP_KEY = "michael-ide.desk-group";
-export const SIDEBAR_SORT_KEY = "michael-ide.desk-sort";
+export { SIDEBAR_GROUP_KEY, SIDEBAR_SORT_KEY };
 
 export type SidebarGrouping = "folder" | "recent" | "open";
 export type SidebarSort = "recent" | "name";
@@ -197,28 +189,14 @@ export function readSidebarGrouping(
   fallback: SidebarGrouping = "folder",
 ): SidebarGrouping {
   const raw = createStorageAdapter(storage).getString(SIDEBAR_GROUP_KEY)?.trim();
-  if (raw === "folder" || raw === "recent") {
-    return raw;
-  }
-  if (raw === "open" || raw === "none") {
-    return "open";
-  }
-  // 旧版聊天面板存过 chat；它等价于按时间查看最近对话。
-  if (raw === "chat") {
-    return "recent";
-  }
-  return fallback;
+  return raw === "folder" || raw === "open" || raw === "recent" ? raw : fallback;
 }
 
 export function writeSidebarGrouping(
   grouping: SidebarGrouping,
   storage?: StorageLike | null,
 ): StorageWriteResult {
-  // 原版把「已打开的会话」写成 none；保持同一键值语义，切回原版时分组不会丢。
-  return createStorageAdapter(storage).setString(
-    SIDEBAR_GROUP_KEY,
-    grouping === "open" ? "none" : grouping,
-  );
+  return createStorageAdapter(storage).setString(SIDEBAR_GROUP_KEY, grouping);
 }
 
 export function readSidebarSort(

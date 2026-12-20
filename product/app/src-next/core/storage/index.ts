@@ -5,14 +5,16 @@
 
 export {
   FOLLOW_SYSTEM_THEME_KEY,
-  LEGACY_STORAGE_KEYS,
+  MODE_KEY,
+  SIDEBAR_GROUP_KEY,
+  SIDEBAR_SORT_KEY,
   READING_PREFERENCES_KEY,
   SETTINGS_GROUPS_KEY,
   SETTINGS_NAV_COLLAPSED_KEY,
   SIDEBAR_TIME_COLLAPSED_KEY,
   UI_THEME_KEY,
   UI_ZOOM_KEY,
-} from "./legacyKeys";
+} from "./preferenceKeys";
 
 export {
   MemoryStorage,
@@ -32,7 +34,6 @@ export {
 } from "./safeStorage";
 
 export {
-  PROJECT_STATE_DIR,
   USER_STATE_DIR,
   normalizePosixPath,
   npmInstallPrefix,

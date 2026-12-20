@@ -2,7 +2,6 @@
  * Snapshot reliability, checkpoint race protection, incomplete-archive guard,
  * and stream-draft slimming manager.
  *
- * Aligns with `patch_snapshot_reliability.py` and `ol_chat_storage.js`.
  * Dependency boundary: core/storage -> shared/disposable only.
  */
 

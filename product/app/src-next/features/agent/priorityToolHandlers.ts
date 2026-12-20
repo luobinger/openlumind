@@ -225,7 +225,7 @@ export async function handleMcpServerConfigTool(
       const args = Array.isArray(entry.args) ? entry.args.map((item) => String(item ?? "")) : [];
       const command = typeof entry.command === "string" ? entry.command : "";
       const how = url || [command, ...args].filter(Boolean).join(" ");
-      const meta = asPlainRecord(entry.__openlumind) ?? asPlainRecord(entry.__michael) ?? {};
+      const meta = asPlainRecord(entry.__openlumind) ?? {};
       const marks = [off.has(name.toLowerCase()) ? "已停用" : "已启用"];
       if (String(meta.approve ?? "").toLowerCase() === "ask") marks.push("每次调用先问用户");
       if (String(meta.addedBy ?? "") === "agent") marks.push("由 Agent 添加");

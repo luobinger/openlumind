@@ -474,7 +474,8 @@ describe("static architecture & security guards for features/models and features
       join(APP_ROOT, "src-next", "features", "chat", "ui", "ChatStreamView.tsx"),
       "utf8",
     );
-    assert.match(chatStreamSrc, /flex items-center justify-center gap-2\.5[\s\S]*openlumind，接下来做什么？/);
+    assert.match(chatStreamSrc.replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, ""), /flex items-center justify-center gap-2\.5[\s\S]*t\("chat\.opening"\)/);
+    assert.match(zhMessages, /"chat\.opening":\s*"接下来做什么？"/);
     assert.equal(/#[0-9a-fA-F]{3,8}\b/.test(chatStreamSrc), false);
   });
 });

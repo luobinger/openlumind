@@ -1,7 +1,7 @@
 /**
  * Credential & secret scanner for persistent memory/skill writes.
  *
- * Aligns with `ol_context_wave3.js` (`detectSecretCategory`) and expands coverage
+ * Includes detection
  * for Google API keys (`AIza...`), JWTs, URLs with embedded passwords, and AWS keys.
  * Dependency boundary: features/context -> no external feature imports.
  */

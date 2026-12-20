@@ -3,12 +3,11 @@
  * States: `idle` | `checking` | `available` | `up-to-date` | `downloading` | `ready` | `error` | `disabled`.
  *
  * Honesty contract:
- * - Reads `plugins.updater.endpoints` from `src-tauri/tauri.conf.json`.
+ * - Reads only public update endpoints supplied by the Next build.
  * - When no endpoints are configured (or outside Tauri desktop runtime), transitions
  *   to `disabled` with a clear explanation instead of faking "up-to-date" or mock updates.
  */
 
-import tauriConfig from "../../../src-tauri/tauri.conf.json";
 import {
   checkAppUpdate,
   isTauriRuntime,
@@ -85,11 +84,10 @@ function normalizeEndpoints(raw: unknown): readonly string[] {
 }
 
 export const DEFAULT_APP_VERSION: string =
-  typeof tauriConfig.version === "string" ? tauriConfig.version : "0.0.0";
+  typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "0.0.0";
 
 export const DEFAULT_UPDATER_ENDPOINTS: readonly string[] = normalizeEndpoints(
-  (tauriConfig as { plugins?: { updater?: { endpoints?: unknown } } }).plugins
-    ?.updater?.endpoints
+  typeof __OPENLUMIND_UPDATE_ENDPOINTS__ === "undefined" ? [] : __OPENLUMIND_UPDATE_ENDPOINTS__,
 );
 
 export const UPDATER_DISABLED_NO_ENDPOINT_MESSAGE =

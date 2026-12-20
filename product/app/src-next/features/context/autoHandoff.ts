@@ -2,7 +2,6 @@
  * Auto-handoff packet builder, explicit opt-in gate (default OFF),
  * and 24-hour / max-2 auto-resume guard.
  *
- * Aligns with `ol_context_wave3.js`, `test_auto_handoff.py`, and `prepare_dist.sh` (`autoResumeRuns`).
  * Dependency boundary: features/context -> no external feature imports.
  */
 
@@ -211,7 +210,7 @@ function isInternalHandoffUserMessage(message: HandoffMessageLike, content: stri
   if (message?._ideMeta?.notice) return true;
   if (message?._ideMeta?.kind === "turn_context") return true;
   const trimmed = String(content || "").trimStart();
-  return /^\[(?:宿主 Code Map 检查结果；仅作数据|MICHAEL_USER_STEERING)\]/.test(trimmed);
+  return /^\[(?:宿主 Code Map 检查结果；仅作数据|OPENLUMIND_USER_STEERING)\]/.test(trimmed);
 }
 
 function positiveNum(value: unknown): number {

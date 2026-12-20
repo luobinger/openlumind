@@ -205,12 +205,6 @@ function KernelApp() {
     kernel.searchStore.getSnapshot,
   );
 
-  const accountProfile = useSyncExternalStore(
-    kernel.subscribeAccount,
-    kernel.getAccountProfile,
-    kernel.getAccountProfile,
-  );
-
   const approvalQueue = useSyncExternalStore(
     kernel.approvalQueue.subscribe,
     kernel.approvalQueue.getQueue,
@@ -628,7 +622,7 @@ function KernelApp() {
           <LazyModelsSettingsView
             store={kernel.modelStore}
             gatewayClient={kernel.gatewayClient}
-            onRefreshModels={kernel.refreshAccountAndModels}
+            onRefreshModels={kernel.refreshModels}
           />
         </Suspense>
       ),
@@ -654,7 +648,7 @@ function KernelApp() {
       kernel.modelStore,
       kernel.proxyStore,
       kernel.reaStore,
-      kernel.refreshAccountAndModels,
+      kernel.refreshModels,
       kernel.sshStore,
       t,
     ],
@@ -716,19 +710,6 @@ function KernelApp() {
     sessionsSnapshot.jumpTarget && sessionsSnapshot.jumpTarget.sessionId === chatMeta.sessionId
       ? sessionsSnapshot.jumpTarget
       : null;
-
-  const accountLabel =
-    accountProfile?.displayName ||
-    accountProfile?.email ||
-    (kernel.isTauriRuntime ? t("app.notLoggedIn") : t("app.previewMode"));
-  const accountPlan = accountProfile?.plan?.trim() || undefined;
-  const accountHint = accountProfile
-    ? accountProfile.isLocal && accountProfile.isAdmin
-      ? t("app.loggedInLocalAdmin")
-      : accountProfile.isAuthenticated
-        ? t("app.loggedIn")
-        : ""
-    : "";
 
   const activeGitBranch = gitSnapshot.isRepo ? gitSnapshot.branch || null : null;
 
@@ -858,10 +839,6 @@ function KernelApp() {
     loading: sessionsSnapshot.loading || sessionsSnapshot.searching,
     initialQuery: sessionsSnapshot.searchQuery,
     error: sessionsSnapshot.error,
-    accountLabel,
-    accountHint,
-    accountPlan,
-    showLocalAvatar: accountProfile?.isLocal && accountProfile.isAdmin,
     onSelectSession: handleSelectSessionWithTab,
     onNewSession: handleNewSession,
     onNewSessionInFolder: handleNewSessionInFolder,
@@ -908,7 +885,7 @@ function KernelApp() {
 
   return (
     <ErrorBoundary scope="app-root">
-      <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--ol-bg)] text-[var(--ol-ink)]">
+      <div className="flex h-full w-full flex-col overflow-hidden bg-[var(--ol-bg)] text-[var(--ol-ink)]">
         <ErrorBoundary scope="window-frame">
           <WindowFrame
             mode={activeMode}
@@ -1175,7 +1152,7 @@ function KernelApp() {
               onOpenChange={setModelDialogOpen}
               store={kernel.modelStore}
               gatewayClient={kernel.gatewayClient}
-              onRefreshModels={kernel.refreshAccountAndModels}
+              onRefreshModels={kernel.refreshModels}
             />
           </Suspense>
         )}

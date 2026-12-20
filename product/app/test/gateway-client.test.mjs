@@ -61,14 +61,13 @@ describe("gateway pure unit tests", () => {
     }
   });
 
-  test("msePolicy exempts /api/crypto/*, /api/ide/assemble, /v1/models, /api/models, /api/me", async () => {
+  test("msePolicy exempts /api/crypto/*, /api/ide/assemble, /v1/models, /api/models", async () => {
     for (const path of [
       "/api/crypto/pubkey",
       "/api/crypto/session",
       "/api/ide/assemble",
       "/v1/models",
       "/api/models",
-      "/api/me",
       "http://127.0.0.1:8787/api/ide/assemble?foo=bar",
     ]) {
       assert.equal(isMseExemptPath(path), true, `expected ${path} to be MSE-exempt`);

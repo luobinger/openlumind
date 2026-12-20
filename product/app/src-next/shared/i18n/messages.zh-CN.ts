@@ -56,7 +56,7 @@ export const zhCN = {
   "settings.tab.memory.title": "个性化",
   "settings.tab.memory.description": "项目记忆、全局规则、回答方式与自适应偏好。",
   "settings.tab.routing.title": "智能路由",
-  "settings.tab.routing.description": "按任务、模式或成本切换模型的路由策略。",
+  "settings.tab.routing.description": "按任务或模式切换模型的路由策略。",
   "settings.tab.models.title": "模型管理",
   "settings.tab.models.description": "模型注册表、自定义上游、上下文窗口与本机模型发现。",
   "settings.tab.extensions.title": "插件",
@@ -96,7 +96,7 @@ export const zhCN = {
   "general.language.hostSyncFailed": "同步语言设置到宿主失败：{message}",
   "general.country.label": "国家/地区",
   "general.country.hint":
-    "会在个人资料里显示国旗，并作为 AI 与数据工具的区域偏好。ui_geo_country 可读取真实地区，但当前没有可保存的地区偏好与个人资料展示链路。",
+    "供 AI 与数据工具使用的区域偏好。ui_geo_country 可读取真实地区，但当前无法保存地区偏好。",
   "general.notifications.label": "后台系统通知",
   "general.notifications.hint": "桌面窗口失焦时，回复耗时超过 10 秒或出现待审批操作会发送真实系统通知。",
   "general.notifications.enabled": "已启用后台系统通知。",
@@ -118,6 +118,11 @@ export const zhCN = {
   "general.team.label": "智能体团队",
   "general.team.hint":
     "开启后，OpenLumind 可将任务拆分给多个子智能体并行处理。next 有子智能体运行时，但尚无原版团队编排、成员角色表与团队视图联动设置。",
+  "general.import.label": "导入本机偏好",
+  "general.import.hint": "选择本地存储或快捷键的 JSON 副本（最多 512 KiB）。仅补充语言、外观、布局、分组、排序和快捷键，不改已有值或对话。",
+  "general.import.button": "选择副本",
+  "general.import.result": "已导入 {written} 项，保留 {conflicts} 项本机选择。重新打开应用后全部生效。",
+  "general.import.error": "导入未完成。请检查副本格式、大小和存储权限，再选同一副本续导。",
   "general.reset.label": "恢复默认",
   "general.reset.hint":
     "外观和编辑器的选项回到初始值，AI 相关的开关不受影响。当前恢复已接入的语言、缩放、通知、主题与阅读默认值；快捷键与未接入项不受影响。",
@@ -128,7 +133,7 @@ export const zhCN = {
   "search.general.language.hint":
     "默认简体中文；选择后会作为界面、AI 回复和数据工具的全局语言偏好。简体中文 English 语言 language locale",
   "search.general.country.hint":
-    "会在个人资料里显示国旗，并作为 AI 与数据工具的区域偏好。国家 地区 区域 country region geo",
+    "供 AI 与数据工具使用的区域偏好。国家 地区 区域 country region geo",
   "search.general.notifications.hint":
     "桌面窗口失焦时，回复耗时超过 10 秒或出现待审批操作会发送真实系统通知。通知 notification",
   "search.general.closeToBackground.hint":
@@ -149,7 +154,7 @@ export const zhCN = {
     "用缩略图选择软件的浅色或深色外观，点击后会立即应用到整个 IDE。",
   "appearance.section.reading": "正文阅读",
   "appearance.section.layout": "界面模式",
-  "appearance.section.xiaodai": "小戴",
+  "appearance.section.companion": "桌面伙伴",
   "appearance.section.appIcon": "应用图标",
   "appearance.section.skin": "软件皮肤",
   "appearance.theme.light": "浅色",
@@ -179,14 +184,14 @@ export const zhCN = {
   "appearance.openingAnimation.hint": "暂不支持首次启动时播放动画。",
   "appearance.replayIntro.label": "重看开场",
   "appearance.replayIntro.hint": "暂不支持重播布局引导和开场动画。",
-  "appearance.xiaodai.show.label": "显示小戴",
-  "appearance.xiaodai.show.hint": "当前版本没有桌面宠物。",
-  "appearance.xiaodai.workshop.label": "小戴工坊",
-  "appearance.xiaodai.workshop.hint": "暂不支持切换角色和独立桌面显示。",
-  "appearance.xiaodai.weather.label": "天气",
-  "appearance.xiaodai.weather.hint": "暂不支持天气联动。",
-  "appearance.xiaodai.reminders.label": "提醒",
-  "appearance.xiaodai.reminders.hint": "暂不支持自定义提醒动作。",
+  "appearance.companion.show.label": "显示桌面伙伴",
+  "appearance.companion.show.hint": "当前版本没有桌面宠物。",
+  "appearance.companion.workshop.label": "桌面伙伴工坊",
+  "appearance.companion.workshop.hint": "暂不支持切换角色和独立桌面显示。",
+  "appearance.companion.weather.label": "天气",
+  "appearance.companion.weather.hint": "暂不支持天气联动。",
+  "appearance.companion.reminders.label": "提醒",
+  "appearance.companion.reminders.hint": "暂不支持自定义提醒动作。",
   "appearance.appIcon.label": "软件图标",
   "appearance.appIcon.hint": "当前使用 OpenLumind 图标，暂不支持自定义。",
   "appearance.skin.label": "自定义软件皮肤",
@@ -262,10 +267,10 @@ export const zhCN = {
   "search.appearance.uiZoom.hint": "整体放大或缩小所有界面内容，随选择立即生效。缩放 zoom 界面缩放 放大 缩小 界面",
   "search.appearance.openingAnimation.hint": "暂不支持首次启动时播放动画。开场动画 开场 首次启动 动画",
   "search.appearance.replayIntro.hint": "暂不支持重播布局引导和开场动画。重看开场 重播 布局引导 播放 开场",
-  "search.appearance.showXiaodai.hint": "当前版本没有桌面宠物。小戴 吉祥物 桌面宠物 显示小戴",
-  "search.appearance.xiaodaiWorkshop.hint": "暂不支持切换角色和独立桌面显示。小戴工坊 小戴 像素 工坊 角色",
-  "search.appearance.weather.hint": "暂不支持天气联动。天气 小戴 换装 温度 提醒",
-  "search.appearance.reminders.hint": "暂不支持自定义提醒动作。提醒 小戴 带伞 保暖 熬夜",
+  "search.appearance.showCompanion.hint": "当前版本没有桌面宠物。桌面伙伴 吉祥物 桌面宠物 显示桌面伙伴",
+  "search.appearance.companionWorkshop.hint": "暂不支持切换角色和独立桌面显示。桌面伙伴工坊 桌面伙伴 像素 工坊 角色",
+  "search.appearance.weather.hint": "暂不支持天气联动。天气 桌面伙伴 换装 温度 提醒",
+  "search.appearance.reminders.hint": "暂不支持自定义提醒动作。提醒 桌面伙伴 带伞 保暖 熬夜",
   "search.appearance.appIcon.hint": "当前使用 OpenLumind 图标，暂不支持自定义。软件图标 应用图标 上传图标 logo 浏览器标签图标 图标",
   "search.appearance.skin.hint": "暂不支持自定义背景图和透明度。软件皮肤 皮肤 背景图 透明度 自定义软件皮肤",
 
@@ -334,7 +339,7 @@ export const zhCN = {
   "search.editor.bracketPairColorization.hint": "当前使用 Monaco 默认值。开启 括号配对着色 括号配对 着色",
   "search.editor.autosave.hint": "当前为手动保存（⌘S）与冲突保护；缺少自动保存间隔与失焦保存端口。手动保存 自动保存 保存",
   "search.editor.rewriteIdentifiers.hint": "缺少 edit_rewrite 策略开关与编辑器写回确认端口。把只和关键字差一个字母的词改掉。自动改写 标识符 拼写 关键字",
-  "search.editor.translateIdentifiers.hint": "缺少显式启用开关、预览与回滚端口。让模型把中文标识符翻成英文名，每次都算一次模型费用。自动保存 翻译 中文标识符 AI 模型",
+  "search.editor.translateIdentifiers.hint": "缺少显式启用开关、预览与回滚端口。让模型把中文标识符翻成英文名，每次都会调用模型。自动保存 翻译 中文标识符 AI 模型",
   "search.editor.inlineCompletion.hint": "缺少 inline completion 服务与隐私档位联动。停止打字后，把光标附近的代码发给模型，补出灰色的建议。灰字补全 补全 建议 模型",
   "search.editor.terminalFontSize.hint": "TerminalPanel 创建 xterm 时的真实值。13 px 终端字号 字号",
   "search.editor.terminalLineHeight.hint": "TerminalPanel 创建 xterm 时的真实值。1.4 终端行高 行高",
@@ -578,9 +583,9 @@ export const zhCN = {
   "security.machineProfile.label": "把这台电脑的状况告诉 AI",
   "security.machineProfile.hint":
     "机型、内存、电量、装了哪些浏览器和软件、连着的设备；说到桌面和下载时带上文件名。缺少机器画像采集与注入开关。",
-  "security.accountProfile.label": "把我登录着的账号告诉 AI",
-  "security.accountProfile.hint":
-    "gh、git、云和部署命令行、shell 里的密钥变量名、存过的 SSH 服务器和数据库。缺少账号画像采集与注入开关。",
+  "security.serviceAccess.label": "向 AI 说明第三方服务授权情况",
+  "security.serviceAccess.hint":
+    "gh、git、云和部署命令行、shell 里的密钥变量名、存过的 SSH 服务器和数据库。当前没有采集和发送这些信息的开关。",
   "security.rawConversation.label": "对话里的内容不打码",
   "security.rawConversation.hint":
     "打开后你在对话里贴的密钥原样交给模型。未实现对话原文放行开关；当前默认始终打码。",
@@ -646,8 +651,8 @@ export const zhCN = {
     "公司名、客户名这类词先换成代号再发给模型。发出前替换的敏感词 敏感词 打码 占位符 云端模型",
   "search.security.machineProfile.hint":
     "机型、内存、电量、装了哪些浏览器和软件、连着的设备；说到桌面和下载时带上文件名。电脑状况 设备信息 系统信息 模型",
-  "search.security.accountProfile.hint":
-    "gh、git、云和部署命令行、shell 里的密钥变量名、存过的 SSH 服务器和数据库。账号 登录 密钥 令牌 SSH 模型",
+  "search.security.serviceAccess.hint":
+    "gh、git、云和部署命令行、shell 里的密钥变量名、存过的 SSH 服务器和数据库。第三方服务授权 密钥 令牌 SSH 模型",
   "search.security.rawConversation.hint":
     "打开后你在对话里贴的密钥原样交给模型。对话 内容 打码 密钥 模型",
   "search.security.vaultStored.hint":
@@ -757,6 +762,7 @@ export const zhCN = {
   "window.noNotifications": "没有通知。",
   "window.noNotificationsShort": "暂无通知",
   "window.settings": "设置",
+  "chat.opening": "接下来做什么？",
   "window.quickSettings": "快捷设置",
   "window.modeSwitchAria": "对话或代码",
   "window.modeChat": "对话",
@@ -848,7 +854,6 @@ export const zhCN = {
   "sidebar.menu.recentActivity": "最近活动",
   "sidebar.menu.name": "名称",
   "sidebar.settings": "设置",
-  "sidebar.accountMenuAria": "账户与快捷设置",
   "sidebar.shortcuts": "快捷键",
   "sidebar.actionsMenuAria": "会话操作菜单",
   "sidebar.close": "关闭",
@@ -941,10 +946,6 @@ export const zhCN = {
   "app.terminalStartFailed": "终端启动失败：{error}",
   "app.terminalNotReady": "终端会话尚未就绪",
   "app.runFileFailed": "运行文件失败：{error}",
-  "app.notLoggedIn": "未登录",
-  "app.previewMode": "预览模式",
-  "app.loggedInLocalAdmin": "已登录 · 本地超级管理员",
-  "app.loggedIn": "已登录",
   "app.chooseExtensionZip": "选择扩展安装包 (.zip)",
   "app.extensionZipLabel": "扩展安装包 (.zip)",
   "app.chooseSqlite": "选择 SQLite 数据库文件",

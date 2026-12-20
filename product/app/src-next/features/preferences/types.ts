@@ -1,5 +1,5 @@
 /**
- * V3 阅读排版与界面主题强类型定义（100% 对齐 ui/preferences.js 与 ui/reading.css）。
+ * V3 阅读排版与界面主题强类型定义。
  */
 
 export const READING_FONTS = ["系统黑体", "宋体", "楷体"] as const;

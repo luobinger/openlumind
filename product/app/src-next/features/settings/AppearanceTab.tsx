@@ -2,7 +2,7 @@
  * 外观与阅读排版页签：
  * - 原版同构的浅色 / 深色缩略图卡；
  * - 真实的布局、跟随系统、界面缩放与阅读参数；
- * - 小戴 / 应用图标 / 软件皮肤只列缺口，不放置无效开关。
+ * - 桌面伙伴 / 应用图标 / 软件皮肤只列缺口，不放置无效开关。
  */
 
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
@@ -473,15 +473,15 @@ export function AppearanceTab({
           ),
         },
         {
-          title: t("appearance.section.xiaodai"),
+          title: t("appearance.section.companion"),
           count: 4,
           defaultCollapsed: true,
           children: (
             <SettingsGapList items={[
-              { title: t("appearance.xiaodai.show.label"), detail: t("appearance.xiaodai.show.hint") },
-              { title: t("appearance.xiaodai.workshop.label"), detail: t("appearance.xiaodai.workshop.hint") },
-              { title: t("appearance.xiaodai.weather.label"), detail: t("appearance.xiaodai.weather.hint") },
-              { title: t("appearance.xiaodai.reminders.label"), detail: t("appearance.xiaodai.reminders.hint") },
+              { title: t("appearance.companion.show.label"), detail: t("appearance.companion.show.hint") },
+              { title: t("appearance.companion.workshop.label"), detail: t("appearance.companion.workshop.hint") },
+              { title: t("appearance.companion.weather.label"), detail: t("appearance.companion.weather.hint") },
+              { title: t("appearance.companion.reminders.label"), detail: t("appearance.companion.reminders.hint") },
             ]} />
           ),
         },

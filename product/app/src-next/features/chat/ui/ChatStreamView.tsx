@@ -3,6 +3,7 @@ import type {
   CardRendererContribution,
   ContributionRegistry,
 } from "../../../core/registry";
+import { useI18n } from "../../../shared/i18n";
 import { ErrorBoundary } from "../../../shared/ErrorBoundary";
 import { SolarIcon } from "../../../shared/icons";
 import { Badge, cn } from "../../../shared/ui";
@@ -111,6 +112,7 @@ function ChatStreamViewInner({
   showDemoButton = false,
   className,
 }: ChatStreamViewProps) {
+  const { t } = useI18n();
   const snapshot = useChatStore(store);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [autoFollow, setAutoFollow] = useState(true);
@@ -256,7 +258,7 @@ function ChatStreamViewInner({
 
       {isEmpty ? (
         <div className="wb-opening flex items-center justify-center gap-2.5">
-          <h1 className="chat-opening__title">openlumind，接下来做什么？</h1>
+          <h1 className="chat-opening__title">{t("chat.opening")}</h1>
         </div>
       ) : (
           <div

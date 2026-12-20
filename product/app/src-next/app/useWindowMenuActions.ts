@@ -249,7 +249,7 @@ export function useWindowMenuActions(options: UseWindowMenuActionsOptions) {
           handleToggleTheme();
           break;
         case "tools.refreshModels":
-          void kernel.refreshAccountAndModels().catch(error => setSessionError(String(error)));
+          void kernel.refreshModels().catch(error => setSessionError(String(error)));
           break;
         case "tools.runActiveFile":
           handleRunActiveFile();

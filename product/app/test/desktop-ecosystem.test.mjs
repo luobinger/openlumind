@@ -492,6 +492,11 @@ describe("core/desktop updater state machine", () => {
       readFileSync(join(APP_ROOT, "src-tauri", "tauri.conf.json"), "utf8")
     );
     const confEndpoints = rawConf.plugins?.updater?.endpoints ?? [];
+    const { loadConfigFromFile } = await import("vite");
+    const build = await loadConfigFromFile({ command: "build", mode: "production" }, join(APP_ROOT, "vite.next.config.ts"));
+    assert.deepEqual(JSON.parse(build.config.define.__OPENLUMIND_UPDATE_ENDPOINTS__), confEndpoints);
+    assert.equal(build.config.envDir, false);
+    assert.equal(build.config.server.proxy, undefined);
     assert.deepEqual(desktop.DEFAULT_UPDATER_ENDPOINTS, confEndpoints);
     assert.equal(desktop.DEFAULT_UPDATER_ENDPOINTS.length, 0);
 
@@ -727,12 +732,12 @@ describe("桌面装配边界", () => {
     }
   });
 
-  test("通用设置按字段恢复，读回期间双击的选择优先，写入保留旧键并排除代理地址", async () => {
+  test("通用设置按字段恢复，读回期间双击的选择优先，写入使用独立键并排除代理地址", async () => {
     const {createGeneralPreferences} = await import("../src-next/features/settings/generalPreferences.ts");
     const {GENERAL_SETTINGS_KEY, readGeneralSettings} = await import("../src-next/features/settings/settingsPrefs.ts");
     const storage = new MemoryStorage({[GENERAL_SETTINGS_KEY]:JSON.stringify({
       notificationsEnabled:false, proxyUrl:"http://localhost:8765", language:"en-US",
-    }), "michael-ide.ui-zoom":"1.1"});
+    }), "openlumind.ui-zoom":"1.1"});
     const initial = createMockNativeStore();
     let open;
     const adapter = desktop.createDesktopPreferencesStore({
@@ -755,7 +760,7 @@ describe("桌面装配边界", () => {
     assert.equal(prefs.getSnapshot().notificationsEnabled,false);
     assert.equal(applied.at(-1),false);
     assert.equal(updates,3);
-    assert.equal(storage.getItem("michael-ide.ui-zoom"),"1.25");
+    assert.equal(storage.getItem("openlumind.ui-zoom"),"1.25");
     assert.equal(readGeneralSettings(storage).proxyUrl,"http://localhost:8765");
     assert.equal(initial.data.get(GENERAL_SETTINGS_KEY).notificationsEnabled,false);
     assert.equal("proxyUrl" in initial.data.get(GENERAL_SETTINGS_KEY),false);
