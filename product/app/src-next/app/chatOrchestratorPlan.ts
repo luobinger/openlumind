@@ -20,7 +20,8 @@ const READ_TOOLS = new Set([
   "search", "search_in_project", "grep_search", "semantic_search", "knowledge_search",
   "web_search", "web_fetch", "read_archive_entry", "read_table_file", "tabular",
   "read_document", "read_file_bytes", "read_log_tail", "current_time", "think",
-  "load_guide", "read_skill", "guide", "search_tools", "update_plan", "plan", "exit_plan_mode",
+  // search_tools 会变更后续调用窗口，不能沿用 Agent 的候选清单作为 Plan 的只读查询。
+  "load_guide", "read_skill", "guide", "update_plan", "plan", "exit_plan_mode",
   // 跟踪任务的只读查询可在 Plan 中核对现有任务；task_create/task_update 仍是写操作，不在其中。
   "task_get", "task_list",
 ]);

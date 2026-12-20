@@ -8,6 +8,7 @@
  */
 
 import type { GatewayHeaderOptions } from "../core/gateway";
+import { loadableHint } from "../features/agent/toolSearch";
 import {
   buildToolRequestPlan,
   type DynamicMcpToolSpec,
@@ -49,6 +50,7 @@ export interface ModelTurnRequestInput {
   readonly voiceStyle: VoiceStyle;
   readonly workspaceRoot: string;
   readonly toolContext: ToolContextSnapshot;
+  readonly activatedMcpTools?: ReadonlySet<string>;
 }
 
 export interface ModelTurnRequest {
@@ -68,6 +70,7 @@ export function createModelTurnRequest(params: ModelTurnRequestInput): ModelTurn
     wallAutoAdvisor: toolSettings.wallAutoAdvisor,
     interactiveQuestionHost: params.interactiveQuestionHost === true,
     dynamicMcpTools,
+    activatedMcpTools: params.activatedMcpTools,
   });
 
   const headers: GatewayHeaderOptions = {
@@ -79,6 +82,7 @@ export function createModelTurnRequest(params: ModelTurnRequestInput): ModelTurn
     mode: gatewayMode,
     modelId: params.resolvedModel,
     tools: toolPlan.staticTools.join(","),
+    loadable: loadableHint(toolPlan.loadableTools) || undefined,
   };
 
   const body: Record<string, unknown> = {

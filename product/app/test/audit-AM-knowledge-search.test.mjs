@@ -231,11 +231,11 @@ test("AM contract: knowledge_search is partial/read-only, advertised only in age
   );
   assert.equal(report.partial.includes("knowledge_search"), true);
   assert.equal(report.missing.includes("knowledge_search"), false);
-  // 不接 lookup / search_tools。
+  // 本地语料查询不等于 lookup，不能借工具检索加载缺失项。
   assert.equal(report.missing.includes("lookup"), true);
-  assert.equal(report.missing.includes("search_tools"), true);
+  assert.equal(report.partial.includes("search_tools"), true);
   assert.equal(WIRED_TOOL_CONTRACTS.lookup, undefined);
-  assert.equal(WIRED_TOOL_CONTRACTS.search_tools, undefined);
+  assert.equal(WIRED_TOOL_CONTRACTS.search_tools.requires, "loadable");
 
   const agentPlan = buildToolRequestPlan({ gatewayMode: "agent" });
   const planPlan = buildToolRequestPlan({ gatewayMode: "plan" });
@@ -244,7 +244,8 @@ test("AM contract: knowledge_search is partial/read-only, advertised only in age
   assert.ok(planPlan.staticTools.includes("knowledge_search"), "Plan 只读应静态下发");
   assert.deepEqual(askPlan.staticTools, [], "Ask/chat 零工具");
   assert.equal(advertisedStaticToolNames({ gatewayMode: "subagent" }).includes("knowledge_search"), false);
-  assert.deepEqual(agentPlan.loadableTools, [], "search_tools 未接，loadable 保持为空");
+  assert.deepEqual(agentPlan.loadableTools, [], "没有超窗服务时保持空名单");
+  assert.equal(agentPlan.staticTools.includes("search_tools"), false);
 
   const schemaOf = (plan) => plan.bodyTools.find((tool) => tool.function?.name === "knowledge_search");
   const agentSchema = schemaOf(agentPlan);

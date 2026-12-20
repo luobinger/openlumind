@@ -573,7 +573,14 @@ test("E2 contract: full 92-entry catalog report is recomputable with complete/pa
   // 训练/目录里明确未接通的高频工具不得出现在下发计划（ask_user 无交互宿主时也不下发）。
   const agentPlan = buildToolRequestPlan({ gatewayMode: "agent" });
   const agentSet = new Set(agentPlan.staticTools);
-  for (const missing of ["gh", "search_tools", "http_request", "workflow"]) {
+  assert.equal(agentSet.has("search_tools"), false, "无按需候选时不下发检索入口");
+  assert.ok(report.partial.includes("search_tools"), "仅接通主 Agent 超窗动态 MCP 的按需检索");
+  // 只比有无 MCP 的两份计划，抓不到同时从两份首包移走常用静态工具。
+  const core = [...report.complete, ...report.partial]
+    .filter(name => !["ask_user", "exit_plan_mode", "search_tools"].includes(name)).sort();
+  assert.deepEqual(agentPlan.staticTools, core);
+  assert.deepEqual(agentPlan.loadableTools, []);
+  for (const missing of ["gh", "http_request", "workflow"]) {
     assert.equal(agentSet.has(missing), false, `缺失工具 ${missing} 不应下发`);
     assert.ok(report.missing.includes(missing), `${missing} 应归入缺失`);
   }
@@ -626,6 +633,17 @@ test("AV63 task permissions match the advertised scope even before desktop dispa
       if (!allowed) assert.equal(decision.code, gatewayMode === "plan" ? "PLAN_MODE_READ_ONLY" :
         ["chat", "ask"].includes(gatewayMode) ? "ASK_MODE_NO_TOOLS" : "MODE_TOOL_DISABLED");
     }
+  }
+});
+
+// enter_plan_mode 后，同批调用看到的仍可能是上一份 Agent 清单；已声明不等于当前模式仍有权调用。
+test("BC63: an Agent MCP snapshot cannot grant dynamic tools to Plan, Ask or subagents", () => {
+  const type = FIXTURE_DYNAMIC_TOOLS[0].publicName;
+  for (const gatewayMode of ["agent", "ui", "plan", "ask", "chat", "subagent", "reviewer", "explorer"]) {
+    const context = { gatewayMode, dynamicMcpTools: FIXTURE_DYNAMIC_TOOLS };
+    const allowed = gatewayMode === "agent" || gatewayMode === "ui";
+    assert.equal(buildToolRequestPlan(context).dynamicTools.some(t => t.publicName === type), allowed, gatewayMode);
+    assert.equal(checkToolCapability({ type, msg: "x" }, context).allowed, allowed, gatewayMode);
   }
 });
 

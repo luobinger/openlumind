@@ -22,6 +22,7 @@ import { staticToolSchema } from "./toolSchemas";
 import { validateAgentTaskArgs } from "./agentTaskStore";
 import { parseAskUserArgs } from "./askUserTool";
 import { validateKnowledgeSearchArgs } from "./knowledgeSearchTool";
+import { mcpSchema, selectMcpWindow, searchToolsSchema, type DynamicMcpToolSpec } from "./toolSearch";
 import {
   AGENT_TASK_TOOL_NAMES,
   LSP_READ_ACTIONS,
@@ -53,8 +54,8 @@ export interface ToolContractEntry {
   readonly actions?: readonly string[];
   /** 该工具是否有 Plan 只读白名单放行的动作（与 chatOrchestratorPlan 的判定一致）。 */
   readonly planReadOnly?: boolean;
-  /** 运行期门控；advisor 受设置控制，interactiveHost 仅在真实交互宿主接好时下发。 */
-  readonly requires?: "advisor" | "interactiveHost";
+  /** 运行期门控；交互宿主和按需工具均不能从静态目录推断。 */
+  readonly requires?: "advisor" | "interactiveHost" | "loadable";
   readonly gaps: readonly string[];
 }
 
@@ -222,6 +223,15 @@ export const WIRED_TOOL_CONTRACTS: Readonly<Record<string, ToolContractEntry>> =
     planReadOnly: true,
     gaps: ["glob/output_mode/context/head_limit/offset 未映射；mode=semantic 不支持"],
   },
+  search_tools: {
+    name: "search_tools",
+    status: "partial",
+    requires: "loadable",
+    gaps: [
+      "仅主 Agent 对已连接且未冻结、超出首包窗口的动态 MCP 按名称或关键词检索；下一轮按当前权限重新装配，不授予调用权限",
+      "Next 静态工具没有可复用的延迟名单，保留原首包；网关的 <loadable_tools> 仅提示静态目录，动态名称由本地声明提示",
+    ],
+  },
   task_create: {
     name: "task_create",
     status: "partial",
@@ -283,13 +293,7 @@ export const WIRED_TOOL_CONTRACTS: Readonly<Record<string, ToolContractEntry>> =
 /** 目录中缺失的条目说明（报告用）。 */
 export const MISSING_TOOL_GAP = "Next 桌面分发器未接通该目录项，请求不下发且能力门禁拒绝";
 
-export interface DynamicMcpToolSpec {
-  readonly publicName: string;
-  readonly server: string;
-  readonly tool: string;
-  readonly description: string;
-  readonly parameters: Record<string, unknown>;
-}
+export type { DynamicMcpToolSpec } from "./toolSearch";
 
 export interface DynamicMcpSourceTool {
   readonly name: string;
@@ -397,6 +401,8 @@ export interface ToolRequestOptions {
   /** 真实交互宿主（问题卡队列）已接入；未接入时不下发 ask_user，也不执行它。 */
   readonly interactiveQuestionHost?: boolean;
   readonly dynamicMcpTools?: readonly DynamicMcpToolSpec[];
+  /** 主循环在本次用户请求内显式激活的公开名；始终与当前宿主清单取交集。 */
+  readonly activatedMcpTools?: ReadonlySet<string>;
 }
 
 export interface ToolRequestPlan {
@@ -415,12 +421,18 @@ function advisorAdvertised(options: ToolRequestOptions): boolean {
 /** 当前模式/设置下可下发的静态目录工具名（去重、稳定排序）。 */
 export function advertisedStaticToolNames(options: ToolRequestOptions = {}): string[] {
   const mode = String(options.gatewayMode ?? "agent").trim().toLowerCase();
+  const { loadableTools } = selectMcpWindow(mode, options.dynamicMcpTools ?? [], options.activatedMcpTools);
+  return staticNames(mode, options, loadableTools.length > 0);
+}
+
+function staticNames(mode: string, options: ToolRequestOptions, hasLoadable: boolean): string[] {
   const names = new Set<string>();
   for (const entry of Object.values(WIRED_TOOL_CONTRACTS)) {
     if (entry.name === "enter_plan_mode" && mode !== "agent") continue;
     if (entry.name === "exit_plan_mode" && mode !== "plan") continue;
     if (entry.requires === "advisor" && !advisorAdvertised(options)) continue;
     if (entry.requires === "interactiveHost" && options.interactiveQuestionHost !== true) continue;
+    if (entry.requires === "loadable" && !hasLoadable) continue;
     if (mode === "plan") {
       if (entry.planReadOnly === true) names.add(entry.name);
       continue;
@@ -438,32 +450,24 @@ export function advertisedStaticToolNames(options: ToolRequestOptions = {}): str
  * 组装一次模型请求要携带的工具：
  * - `staticTools` 走 `x-ide-tools`（网关按模式过滤并补齐未自带 schema 的工具）；
  * - `bodyTools` 同时携带受限静态 schema 和动态 MCP，不改变网关协议；
- * - 当前没有延迟加载（search_tools 未接通），`loadableTools` 恒为空。
+ * - `loadableTools` 只含主 Agent 本轮尚未装入的 MCP 公开名；静态常用工具保持不变。
  */
 export function buildToolRequestPlan(options: ToolRequestOptions = {}): ToolRequestPlan {
   const gatewayMode = String(options.gatewayMode ?? "agent").trim().toLowerCase() || "agent";
-  const staticTools = advertisedStaticToolNames({ ...options, gatewayMode });
-  const dynamicAllowed = gatewayMode === "agent" || gatewayMode === "ui";
-  const dynamicTools = dynamicAllowed ? [...(options.dynamicMcpTools ?? [])] : [];
-  const dynamicToolSchemas = dynamicTools.map((tool) => ({
-    type: "function",
-    function: {
-      name: tool.publicName,
-      description: tool.description,
-      parameters: tool.parameters,
-    },
-  }));
+  const { dynamicTools, loadableTools } = selectMcpWindow(gatewayMode, options.dynamicMcpTools ?? [], options.activatedMcpTools);
+  const staticTools = staticNames(gatewayMode, options, loadableTools.length > 0);
+  const dynamicToolSchemas = dynamicTools.map(mcpSchema);
   const bodyTools: Record<string, unknown>[] = [...dynamicToolSchemas];
   for (const name of staticTools) {
     const entry = WIRED_TOOL_CONTRACTS[name]!;
-    const schema = staticToolSchema(name, entry.actions, gatewayMode);
+    const schema = name === "search_tools" ? searchToolsSchema(loadableTools) : staticToolSchema(name, entry.actions, gatewayMode);
     if (schema) bodyTools.push(schema);
     // 只有完整接线且没有模式差异的工具可以由网关按名补齐。
     else if (entry.status === "partial" || entry.actions || name === "read_skill") {
       throw new Error("Missing schema for " + name);
     }
   }
-  return { gatewayMode, staticTools, dynamicTools, dynamicToolSchemas, bodyTools, loadableTools: [] };
+  return { gatewayMode, staticTools, dynamicTools, dynamicToolSchemas, bodyTools, loadableTools };
 }
 
 export interface ToolContractReportRow {
@@ -529,7 +533,7 @@ export function buildToolContractReport(catalogNames: readonly string[]): ToolCo
       wired: true,
       actions: entry.actions ?? [],
       planReadOnly: entry.planReadOnly === true,
-      advertisedInAgent: name !== "exit_plan_mode" && entry.requires !== "interactiveHost",
+      advertisedInAgent: name !== "exit_plan_mode" && entry.requires !== "interactiveHost" && entry.requires !== "loadable",
       advertisedInPlan: entry.planReadOnly === true,
       gaps: entry.gaps,
     });
@@ -556,8 +560,10 @@ export interface ToolCapabilityContext {
   readonly gatewayMode?: string;
   /** 真实交互宿主已接入时才允许 ask_user；未接入直接拒绝，不排队等待。 */
   readonly interactiveQuestionHost?: boolean;
-  /** 宿主当前可用的动态 MCP 工具清单；给出时 mcp__* 必须命中清单。 */
+  /** 本次请求已声明、执行前仍可用的动态 MCP 清单。 */
   readonly dynamicMcpTools?: readonly DynamicMcpToolSpec[];
+  /** 仅主循环持有与请求配对的延迟集合，不能用模型参数代替。 */
+  readonly hasLoadableTools?: boolean;
 }
 
 export type ToolCapabilityDecision =
@@ -585,7 +591,7 @@ const IMPLEMENTED_TOOL_NAMES: ReadonlySet<string> = new Set([
   // 命令 / 网络 / 子代理 / 机器探针
   "cmd", "bash", "pwsh", "run_cmd", "run_command", "shell", "exec_command", "task_run_capture",
   "web_search", "web_fetch", "run_subagent", "subagent", "machine",
-  "agent_artifact_probe",
+  "agent_artifact_probe", "search_tools",
   // 新增优先接通项
   "terminal", "fs", "mcp_server", "git", "lsp", "update_plan", "enter_plan_mode", "exit_plan_mode",
   ...AGENT_TASK_TOOL_NAMES,
@@ -920,6 +926,11 @@ export function checkToolCapability(
     return deny("INVALID_TOOL_ARGUMENTS", `工具 ${type} 的 action 与 op 冲突。未执行。`);
   }
   if (parseDynamicMcpToolName(type)) {
+    // 同批切换到 Plan 时，上一请求的已激活清单还在；旧快照不能代替当前模式授权。
+    const mode = context.gatewayMode ?? "agent";
+    if (mode === "plan") return deny("PLAN_MODE_READ_ONLY", "Plan 不允许调用动态 MCP 工具。未执行。");
+    if (mode === "chat" || mode === "ask") return deny("ASK_MODE_NO_TOOLS", "Ask 模式不执行工具。未执行。");
+    if (mode !== "agent" && mode !== "ui") return deny("MODE_TOOL_DISABLED", "当前模式不可调用动态 MCP 工具。未执行。");
     const available = context.dynamicMcpTools;
     if (!available) {
       return deny(
@@ -941,6 +952,15 @@ export function checkToolCapability(
       "UNSUPPORTED_TOOL",
       `工具 "${type}" 尚未在 Next 桌面端接通，未执行；不要声称已执行或成功。`,
     );
+  }
+  if (type === "search_tools") {
+    if (context.gatewayMode !== "agent" || !context.hasLoadableTools) {
+      return deny("TOOL_SEARCH_UNAVAILABLE", "仅主 Agent 有可加载工具时可检索，未加载。");
+    }
+    if (Object.keys(call).some(key => key !== "type" && key !== "query")) {
+      return deny("UNSUPPORTED_TOOL_ARGUMENT", "search_tools 只接受 query，未加载。");
+    }
+    return nonEmptyString(call.query) ? ALLOWED : deny("INVALID_TOOL_ARGUMENTS", "search_tools 需要非空字符串 query，未加载。");
   }
   if (type === "terminal") return checkTerminal(normalized);
   if (type === "fs") return checkFs(normalized);
@@ -977,8 +997,8 @@ export function checkToolCapability(
 }
 
 /**
- * 供分发器使用：把动态 MCP 调用名解析成 server/tool（优先宿主提供的反查表，
- * 其次按公开名规则直接解析）。模型自带的 server/tool 字段永远不参与。
+ * 反查器返回空表示宿主已撤销该工具，不能再按公开名猜测映射。
+ * 仅未装配反查器的旧调用方保留直接解析；模型自带的 server/tool 永远不参与。
  */
 export function resolveDynamicMcpCall(
   call: Record<string, unknown>,
@@ -986,8 +1006,7 @@ export function resolveDynamicMcpCall(
 ): { server: string; tool: string; args: Record<string, unknown> } | null {
   const type = String(call?.type ?? "").trim();
   if (!type.startsWith("mcp__")) return null;
-  const mapped = resolver ? resolver(type) : null;
-  const parsed = mapped ?? parseDynamicMcpToolName(type);
+  const parsed = resolver ? resolver(type) : parseDynamicMcpToolName(type);
   if (!parsed) return null;
   const server = String(parsed.server ?? "").trim();
   const tool = String(parsed.tool ?? "").trim();

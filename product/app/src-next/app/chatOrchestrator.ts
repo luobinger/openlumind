@@ -5,6 +5,7 @@
  */
 
 import { InteractiveQuestionScope } from "./interactiveQuestionScope";
+import { TurnToolSearch } from "./turnToolSearch";
 import { replaySessionHistory, SessionTranscript, transcriptMode, TranscriptWriteError } from "./sessionHistory";
 import type { AppEventMap, TypedEventBus } from "../core/events";
 import {
@@ -398,6 +399,8 @@ export class ChatOrchestrator implements Disposable {
   }
 
   private async streamModelTurn(params: {
+    toolSearch: TurnToolSearch;
+    run: Wave3RunLike;
     executionMode: ChatExecutionMode;
     history: readonly ToolLoopMessage[];
     initialUserContent?: ChatMessageContent;
@@ -412,11 +415,15 @@ export class ChatOrchestrator implements Disposable {
 
     const store = this.store;
     const stylePrompt = buildVoiceStylePrompt(this.voiceStyle);
-    const messages = formatToolLoopMessages(params.history, stylePrompt, params.initialUserContent);
     const toolContext = snapshotToolContext(this.toolSettingsProvider, this.mcpToolsProvider);
+    const activatedMcpTools = params.toolSearch.advance(params.executionMode, toolContext.dynamicMcpTools, params.history);
+    const history = params.toolSearch.forReplay(params.history);
+    params.run.messages = formatToolLoopMessages(history, undefined, params.initialUserContent);
+    const messages = formatToolLoopMessages(history, stylePrompt, params.initialUserContent);
     const request = createModelTurnRequest({
       executionMode: params.executionMode,
       hasToolDispatch: Boolean(this.toolDispatch),
+      activatedMcpTools,
       interactiveQuestionHost: this.interactiveQuestionHost && params.executionMode === "agent",
       resolvedModel,
       messages,
@@ -426,6 +433,7 @@ export class ChatOrchestrator implements Disposable {
       workspaceRoot: this.workspaceRoot,
       toolContext,
     });
+    params.toolSearch.bind(request.toolPlan, toolContext.dynamicMcpTools);
 
     const stream = createStreamTurnAccumulator();
     const planGuard = createPlanStreamGuard(params.executionMode);
@@ -534,6 +542,7 @@ export class ChatOrchestrator implements Disposable {
     this.emitMeta();
 
     const controls = createPlanControls();
+    const toolSearch = new TurnToolSearch();
     const modelUserContent = buildChatContentParts(trimmed, params.attachments);
     const loopPrompt = trimmed || "请分析附加的文件或图片。";
 
@@ -583,6 +592,12 @@ export class ChatOrchestrator implements Disposable {
       return (mode === "plan" ? authorizePlanToolCall(planCall) : null) ?? controls.deny(call);
     };
 
+    const capabilityGate = (call: AgentToolCall) => checkToolCapability(call, {
+      gatewayMode: resolveGatewayMode(refreshMode(), Boolean(this.toolDispatch)),
+      interactiveQuestionHost: this.interactiveQuestionHost,
+      ...(call.type === "search_tools" || call.type.startsWith("mcp__")
+        ? toolSearch.capability(this.mcpToolsProvider?.() ?? []) : {}),
+    });
     const beforeTool = (call: AgentToolCall, signal: AbortSignal) => {
       const refusal = approval.beforeDispatch(signal);
       if (refusal) return refusal;
@@ -624,19 +639,15 @@ export class ChatOrchestrator implements Disposable {
         requestApproval: this.requestApproval,
         finalPlan: controls.finalPlan,
         authorizeTool: (call) => modeDenial(call) ?? this.wave3Host.authorizeTool(call, { session, run: wave3Run }),
-        capabilityGate: (call) =>
-          checkToolCapability(call as Record<string, unknown>, {
-            gatewayMode: resolveGatewayMode(refreshMode(), Boolean(this.toolDispatch)),
-            interactiveQuestionHost: this.interactiveQuestionHost,
-            dynamicMcpTools: this.mcpToolsProvider?.() ?? [],
-          }),
+        capabilityGate,
         model: async ({ history, signal }) => {
           if (signal.aborted || this.turnGeneration !== generation) {
             return { text: "", calls: [] };
           }
-          wave3Run.messages = formatToolLoopMessages(history, undefined, modelUserContent);
           const requestedMode = refreshMode();
           const response = await this.streamModelTurn({
+            toolSearch,
+            run: wave3Run,
             executionMode: requestedMode,
             history,
             initialUserContent: modelUserContent,
@@ -678,6 +689,15 @@ export class ChatOrchestrator implements Disposable {
                 }
                 const refusal = beforeTool(call, signal);
                 if (refusal) return refusal;
+                // 审批和 PreToolUse 都可能跨越服务禁用、冻结或模式收紧。
+                if (call.type === "search_tools" || call.type.startsWith("mcp__")) {
+                  const decision = capabilityGate(call);
+                  if (!decision.allowed) return { ok: false, status: "denied", attempted: false,
+                    content: decision.message, failure: { attempted: false, code: decision.code } };
+                  if (call.type === "search_tools") {
+                    return toolSearch.search(String(call.query), callId, this.mcpToolsProvider?.() ?? []);
+                  }
+                }
                 if (call.type === "enter_plan_mode") {
                   executionMode = "plan";
                   wave3Run.mode = session.mode = "plan";

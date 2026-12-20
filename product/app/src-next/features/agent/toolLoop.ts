@@ -847,13 +847,14 @@ export async function runToolLoop(
             message: "规划工具含未声明的控制字段，未执行。",
           };
         }
-        if (call.type === "load_guide" && capability?.allowed !== false) {
-          const extra = Object.keys(rawCall.args).filter((key) => key !== "id");
+        if ((call.type === "load_guide" || call.type === "search_tools") && capability?.allowed !== false) {
+          const field = call.type === "load_guide" ? "id" : "query";
+          const extra = Object.keys(rawCall.args).filter((key) => key !== field);
           if (extra.length) {
             capability = {
               allowed: false,
               code: "UNSUPPORTED_TOOL_ARGUMENT",
-              message: `load_guide 只接受 id 参数，收到多余参数：${extra.join(", ")}。未执行。`,
+              message: `${call.type} 只接受 ${field} 参数，收到多余参数：${extra.join(", ")}。未执行。`,
             };
           }
         }
@@ -1057,8 +1058,8 @@ export async function runToolLoop(
         const targets = mutationTargets(call);
         const check = inspectReceipt(call, rawReply, deps.root);
         let ok = !starting && rawReply?.ok !== false && !rawReply?.failure && !check?.reason;
-        // 通用工具允许省略状态，load_guide 只有明确受理才能触发下一轮附加。
-        if (call.type === "load_guide") {
+        // 通用工具允许省略状态；会影响下一轮装配的检索和指南必须明确受理。
+        if (call.type === "load_guide" || call.type === "search_tools") {
           ok = ok && rawReply?.ok === true && rawReply.status === "executed" &&
             rawReply.attempted === true && !rawReply.cancelled;
         }

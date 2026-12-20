@@ -1118,6 +1118,9 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
           // 动态 MCP 工具名 mcp__<server>__<tool>：按公开名解析（清洗过的名字走宿主反查），
           // 把模型给的工具参数整体作为 MCP tool input 交给现有 handleMcpTool/callFull。
           const dynamicMcp = resolveDynamicMcpCall(raw, options.resolveMcpToolName);
+          if (!dynamicMcp && toolName.startsWith("mcp__")) {
+            return helpers.fail("MCP_TOOL_UNAVAILABLE", "[MCP_TOOL_UNAVAILABLE] 当前宿主无法确认该动态工具，未执行。", { attempted: false });
+          }
           if (dynamicMcp) {
             return await handleMcpTool(options.ipcPorts.mcp, {
               ...helpers,

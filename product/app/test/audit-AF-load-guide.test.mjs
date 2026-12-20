@@ -18,6 +18,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { register } from "tsx/esm/api";
 import { assertToolContractBreakdown } from "./helpers/toolContract.mjs";
+import { assertWireReceipts, taskSkillFixture } from "./helpers/agentTurn.mjs";
 
 register();
 
@@ -1075,30 +1076,12 @@ test("AS63 read_skill 与 load_guide 同批，三协议下一轮保留公开名�
   assertWireReceipts(prepareThreeWires(requests[1].body, requests[1]), batch, result.receipts);
 });
 
-function assertWireReceipts(prepared, batch, receipts) {
-  const replies = receipts.map(r => [r.operationId, r.content]);
-  for (const [wire, { messages }] of Object.entries(prepared)) {
-    const blocks = messages.flatMap(m => Array.isArray(m.content) ? m.content : []);
-    const calls = wire === "chat" ? messages.flatMap(m => m.tool_calls ?? []).map(c => [c.id, c.function.name, JSON.parse(c.function.arguments)])
-      : wire === "responses" ? messages.filter(m => m.type === "function_call").map(c => [c.call_id, c.name, JSON.parse(c.arguments)])
-      : blocks.filter(b => b.type === "tool_use").map(b => [b.id, b.name, b.input]);
-    const outputs = wire === "chat" ? messages.filter(m => m.role === "tool").map(m => [m.tool_call_id, m.content])
-      : wire === "responses" ? messages.filter(m => m.type === "function_call_output").map(m => [m.call_id, m.output])
-      : blocks.filter(b => b.type === "tool_result").map(b => [b.tool_use_id, b.content]);
-    assert.deepEqual(calls, batch, wire);
-    assert.deepEqual(outputs, replies, wire);
-  }
-}
-
 // 单测各自的 Agent / Plan 声明，抓不到同一批里旧权限跨过 enter、或回放时把两套参数串到一起。
 test("AV63 三协议同批技能与跟踪任务：enter 前持久化、之后只读，逐号配对成功和拒绝回执", async t => {
-  const { agentTaskScopeKey, createStorageAgentTaskPort } = await import("../src-next/features/agent/agentTaskStore.ts");
   const sessionId = "av63-batch";
-  const key = agentTaskScopeKey(sessionId);
-  const tasks = ["A", "B"].map(id => ({ id, subject: id, description: "", createdAt: 1, updatedAt: 1, status: "pending" }));
-  const storage = new MemoryStorage({ [key]: JSON.stringify({ version: 1, tasks }) });
+  const host = await taskSkillFixture(sessionId);
   const fixture = createPorts();
-  fixture.ports.agentTasks = createStorageAgentTaskPort(() => storage);
+  fixture.ports.agentTasks = host.agentTasks;
   const skill = { name: "docx", args: "原文 $& $ARGUMENTS" };
   const create = { subject: "校核", description: "", activeForm: "校核中", metadata: { stage: 1 } };
   const update = { taskId: "A", addBlocks: ["B"], activeForm: "复核中", owner: "甲", metadata: { tags: ["液压"] } };
@@ -1108,21 +1091,17 @@ test("AV63 三协议同批技能与跟踪任务：enter 前持久化、之后只
     ["skill-no", "read_skill", { ...skill, args: "拒绝" }], ["create-no", "task_create", create],
     ["update-no", "task_update", { taskId: "A", owner: "乙", metadata: {} }], ["get", "task_get", { taskId: "A" }],
   ];
-  const reads = [], events = [];
+  const events = [];
   const { result, requests, prompts, dispatchCalls } = await runScenario(t, {
     fixture, sessionId, turns: [batch, { text: "只读调查完成" }], decide: () => true,
     sessionsPersist: { async appendTranscriptEvent(_, event) { events.push(event); } },
-    invoke: async command => {
-      if (command === "skills_dir") return "/mem/skills";
-      if (command === "read_dir") return [{ name: "docx" }];
-      if (command === "read_text_file") { reads.push(command); return "正文[$ARGUMENTS]"; }
-      return { enabled: false };
-    },
+    invoke: host.invoke,
   });
   assert.equal(result.outcome, "success");
   assert.deepEqual(requests.map(r => r.headers["x-ide-mode"]), ["agent", "plan"]);
   assert.ok(events.some(e => e._ideMeta?.kind === "plan_read_only"));
-  assert.deepEqual(reads, ["read_text_file"]);
+  assert.deepEqual(host.reads, ["read_text_file"]);
+  assert.equal(host.writes.length, 2);
   assert.deepEqual(prompts.map(p => p.call.type), ["task_create", "task_update"]);
   assert.deepEqual(dispatchCalls.map(c => c.type), ["task_create", "task_update", "task_get"]);
   assert.deepEqual(result.receipts.map(r => r.operationId), batch.map(([id]) => id));
@@ -1134,7 +1113,7 @@ test("AV63 三协议同批技能与跟踪任务：enter 前持久化、之后只
     assert.deepEqual([r.status, r.attempted, r.failure?.code],
       ["denied", false, id === "scope" ? "UNSUPPORTED_TOOL_ARGUMENT" : "PLAN_MODE_READ_ONLY"], id);
   }
-  const saved = JSON.parse(storage.getItem(key));
+  const saved = host.saved();
   assert.deepEqual([saved.version, saved.format, saved.tasks.length], [3, "agent-tasks/fields", 3]);
   const [first, , created] = saved.tasks;
   assert.deepEqual([first.blocks, first.owner, first.activeForm, first.metadata],
