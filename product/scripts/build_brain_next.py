@@ -404,6 +404,7 @@ def freeze(files: dict[str, bytes], manifest: bytes, work_dir: Path, output_dir:
     binary = output_dir / NAME
     key = freeze_key(manifest)
     actual = cached_binary(receipt, key, binary)
+    reused = actual is not None
     if actual is None:
         print("freezer=build", flush=True)
         with tempfile.TemporaryDirectory(dir=work_dir) as clean:
@@ -441,6 +442,24 @@ def freeze(files: dict[str, bytes], manifest: bytes, work_dir: Path, output_dir:
             with tempfile.NamedTemporaryFile(mode="w", dir=work_dir, delete=False) as tmp:
                 json.dump({"inputs": key, "binary": actual, "track": "next"}, tmp)
             os.replace(tmp.name, receipt)
+    manifest_obj = json.loads(manifest)
+    provenance = {
+        "schema": 1,
+        "track": "next",
+        "builder": "product/scripts/build_brain_next.py",
+        "binary_name": NAME,
+        "binary_sha256": actual,
+        "resource_version": manifest_obj["version"],
+        "stats": manifest_obj["stats"],
+        "cache_reused": reused,
+        "freeze_key_verified": key is not None,
+    }
+    prov_path = work_dir / "next-brain-provenance.json"
+    with tempfile.NamedTemporaryFile(mode="w", dir=work_dir, delete=False) as tmp:
+        json.dump(provenance, tmp, sort_keys=True, indent=2)
+        tmp.write("\n")
+    os.replace(tmp.name, prov_path)
+    print(f"provenance={prov_path}")
     print(f"binary={binary} sha256={actual}")
 
 
