@@ -19,7 +19,7 @@ source_of_truth: design/status/current.json
 
 | 类别 | 内容 | 口径 |
 | :--- | :--- | :--- |
-| **AD / AC 历史** | AD `7ecc22c6` 收口第二批 AC `5a530d00` 文档；第一批 S `a03db25c`、第二批 Z `8edf499b` | 保留在[第二批 AC 当日日志](session_log_2026-12-20_第二批本地整合AC交接与文档收口.md)（活跃）、[第一批 S 当日日志](../archive/sessions/session_log_2026-12-20_第一批本地整合S交接与文档收口.md)（已归档）与 `current.json` 历史快照；**不代表第三至第四批现状** |
+| **AD / AC 历史** | AD `7ecc22c6` 收口第二批 AC `5a530d00` 文档；第一批 S `a03db25c`、第二批 Z `8edf499b` | 保留在[第二批 AC 当日日志](../archive/sessions/session_log_2026-12-20_第二批本地整合AC交接与文档收口.md)（已归档）、[第一批 S 当日日志](../archive/sessions/session_log_2026-12-20_第一批本地整合S交接与文档收口.md)（已归档）与 `current.json` 历史快照；**不代表第三至第四批现状** |
 | **AP 交付回报（任务输入）** | AP 组回报：前端 5020 项 5017 通过 / 0 失败 / 3 跳过（`dist-src`、隔离 HOME 的 eslint、需显式 A 轨 CLI 只读资源）；两态离线各 105 文件 / 1061 Python + 19 Node；Rust server 1173 通过 / 2 忽略；`src-tauri --lib` 1015 通过 / 27 忽略；`automation-framework` 95 通过 / 13 忽略；Web 预览通过；旧 AJ 三项在 AP 报告已通过 | **AP 交付回报，原 worktree 已回收，不宣称能查原日志**；与 AQ 独立实跑分列，不累计进 AQ 总数或旧总数 |
 | **负责人独立抽验（AP 原树）** | 负责人抽验 AP 原树 AO63、AL、AM、project-lint 共 59 过，含真实 eslint | 负责人抽验记录，非 AQ 实跑；不重复累加 |
 | **AQ 独立实跑（最终树）** | 见 §3：两项新测试与变异反证、`verify:next`、`npm test`、离线门禁、静态 IPC、工具契约、生成契约、架构、正式门禁与文档清单核对 | 本组实测；与 AP 报告、历史批次分开列 |

@@ -543,18 +543,228 @@
       "AP delivery report original worktree reclaimed; original logs not checked; AP report and lead spot check separated from AQ runs, not accumulated into totals; historical records and original audit not rewritten"
     ]
   },
+  "p1_6_p2_9_fifth_batch_local_integration_av63": {
+    "verified_at": "2026-12-20",
+    "stage": "fifth_batch_local_integration_candidate_handoff",
+    "status": "local_isolated_candidate_pending_formal_acceptance",
+    "source_record": "AV63 工单全量/并集与负责人独立最终导出为任务输入外部回报，AZ 在本树 AV63 最终代码独立实跑；两者分列、不累计。本组仅改交接文档、current.json、索引与 MANIFEST，未改产品实现、依赖、测试、规则、验收标记或任何在途组。",
+    "baseline": {
+      "ref": "feat/frontend-pure-source",
+      "commit": "2e35dbbd6558ebc17b1c72c92157a9852b54f5e7",
+      "short": "2e35dbbd",
+      "tree": "47f2428d9d53a134df7e37ba80a379951b3db193"
+    },
+    "as63": {
+      "refs": [
+        "audit-AS63-18300490",
+        "audit-AU-AS63"
+      ],
+      "commit": "245346790054c235e1b8b27cedb81fb9c6e36e59",
+      "short": "24534679",
+      "tree": "7ae5972fcca11d049113ff0409072a65a617f4c1",
+      "parent": "5c79d7f0",
+      "summary": "对齐 read_skill 契约、权限与工具回放；保持 Plan 只读边界与 Agent 可选参数声明"
+    },
+    "at": {
+      "ref": "audit-AT-91a91dbb",
+      "commit": "264ec501a661587a71d71f59c4aff04366c26cbd",
+      "short": "264ec501",
+      "tree": "afe298ec7dbe4dec6d3d96e91cd45682277a8e5e",
+      "parent": "91a91dbb5fb87780bcfc8024dcbc1ab1f6b2cb1a",
+      "summary": "接通跟踪任务 activeForm/owner/metadata 字段与存储/校验路径"
+    },
+    "candidate": {
+      "ref": "audit-AV63-joint",
+      "commit": "b412d6ac91366578df3bf8c35e9bc6e7569d2b03",
+      "short": "b412d6ac",
+      "tree": "e1076ee44d3895e44e97f5d1a5e8f01aa67e5294",
+      "parents": [
+        "245346790054c235e1b8b27cedb81fb9c6e36e59",
+        "264ec501a661587a71d71f59c4aff04366c26cbd"
+      ],
+      "merge_base": "91a91dbb5fb87780bcfc8024dcbc1ab1f6b2cb1a",
+      "merged_to_feat_dev_main": false,
+      "pushed": false,
+      "installed": false,
+      "formal_gate": "pending",
+      "local_handoff_branch": "audit-AZ-b412d6ac",
+      "note": "本地隔离候选，未合回 feat/dev/main、未推送、未打包或安装，不能上线；实际安装保持回滚版本 83258131…"
+    },
+    "commit_window": {
+      "window": "91a91dbb..b412d6ac",
+      "commits": "4 non-merge + 2 merges",
+      "files": 24,
+      "insertions": 1802,
+      "deletions": 193,
+      "scope": "product/app/src-next/ (13 files) + product/app/test/ (11 files)",
+      "untouched": "package.json / package-lock.json / pnpm-lock.yaml / Cargo.lock / product/scripts / product/recon / next_acceptance.txt 0 diff; no product implementation, dependency, test, rule or acceptance marker changes by AZ"
+    },
+    "az_measurements": {
+      "run_offline": {
+        "state_a_clean_no_dist": "exit 0; 105 files; 1061/1061 Python + 19 Node = 1080/1080; floor files>=105, assertions>=1080; ALL GREEN",
+        "state_b_placeholder_dist": "exit 0; 105 files; 1080/1080; consistent with state A; temporary placeholder removed, no existing content overwritten",
+        "consistent": true,
+        "failed": 0,
+        "real_upstream": "skipped by default: SKIP real upstream (set MDO_REAL_TEST=1)",
+        "logs": "product/scripts/prompt_v3_oracle/target/audit-AZ-logs/run_offline_stateA_clean.log; run_offline_stateB_placeholder_dist.log; test_protocol_real_direct.log",
+        "note": "临时 HOME 与 TMPDIR 隔离，临时路径不含 .venv；门槛未改"
+      },
+      "test_runtime": {
+        "total": 7,
+        "next": "1/1",
+        "historical_archive": "5/5",
+        "legacy_runtime": "1/1",
+        "note": "historical-archive 与 legacy-runtime 为历史/旧运行时子套件，不计为 Next 能力"
+      },
+      "targeted_regression": {
+        "files": 10,
+        "tests": 167,
+        "passed": 167,
+        "failed": 0,
+        "skipped": 0,
+        "duration_ms": 5705,
+        "files_listed": [
+          "audit-AA63-task-windows",
+          "audit-AF-load-guide",
+          "audit-AL-ask-user",
+          "audit-AO63-plan-ask",
+          "audit-E2-tool-contract",
+          "audit-E63-tool-schemas",
+          "audit-N-approval-context-integration",
+          "audit-R-integration",
+          "audit-X-task-tools",
+          "context-wave3-tools"
+        ],
+        "first_failure_evidence": "初次定向回归因环境缺 playwright-core 出现 7 项失败（160 pass / 7 fail / 0 skipped），日志 targeted_regression.log 保留；补正依赖口径后 AA63 单跑 7/7，再跑 10 文件 167/167；未改测试或门槛",
+        "logs": "targeted_regression.log; targeted_regression_aa63.log; targeted_regression_all_with_browser.log"
+      },
+      "next_acceptance_gate": {
+        "command": "bash product/scripts/next_acceptance_gate.sh az-check",
+        "rc": 6,
+        "marker": "pending",
+        "note": "在任何副作用前拒绝；未改 next_acceptance.txt"
+      },
+      "tool_contract": {
+        "catalog": 92,
+        "complete": 15,
+        "partial": 17,
+        "missing": 60,
+        "complete_list": [
+          "advisor",
+          "edit_file",
+          "enter_plan_mode",
+          "exit_plan_mode",
+          "find_files",
+          "load_guide",
+          "machine",
+          "multi_edit",
+          "read_skill",
+          "save_skill",
+          "task_get",
+          "task_list",
+          "task_update",
+          "web_search",
+          "write_file"
+        ],
+        "partial_list": [
+          "ask_user",
+          "bash",
+          "browser",
+          "fs",
+          "git",
+          "knowledge_search",
+          "list_dir",
+          "lsp",
+          "mcp_server",
+          "pwsh",
+          "read_file",
+          "run_subagent",
+          "search",
+          "task_create",
+          "terminal",
+          "update_plan",
+          "web_fetch"
+        ],
+        "duplicates": [],
+        "declaredNotInCatalog": [],
+        "advertised_without_interactive_host": "Agent 30 (12 complete + 18 partial, incl advisor) / Plan 17 (7 complete + 10 partial) / Ask 0",
+        "advertised_with_interactive_host": "Agent 31 (adds ask_user) / Plan 17 / Ask 0",
+        "loadable": 0,
+        "delta_vs_ap": "read_skill and task_update became complete; task_create remains partial with only scope gap (no existing business semantics, needs product decision; scope rejected by capability gate); P0-3 not closed",
+        "log": "tool_contract_report.json"
+      },
+      "static_business_ipc": {
+        "calls": 238,
+        "total": 556,
+        "percent": 42.8,
+        "remaining": 318,
+        "unresolved": [
+          "app/bootstrap.ts:478:13",
+          "features/context/defaultWave3Deps.ts:156:7"
+        ],
+        "diff": {},
+        "plugin_and_native": "6 plugin packages, 18 methods + native events listed separately",
+        "note": "verify:ipc 556/556 is generated contract, not business calls; static calls are not runtime/real-device coverage",
+        "log": "audit_next_ipc.json"
+      },
+      "full_suite_not_rerun": "本次仅改交接文档与机器状态，前端产品未变，未重复全量 npm test / verify:next；无 Web 改动，未启动浏览器或占用用户 Chrome"
+    },
+    "av63_delivery_report": {
+      "source": "任务输入外部回报，与 AZ 本树实跑分列、不累计",
+      "task_full": {
+        "total": 5050,
+        "passed": 5048,
+        "failed": 0,
+        "skipped": 2,
+        "skipped_reasons": [
+          "缺 dist-src",
+          "A-track 资源"
+        ]
+      },
+      "union": "219/219",
+      "lead_final_export": {
+        "files": 11,
+        "includes": "task 206/206",
+        "note": "与并集重叠，不得加总"
+      },
+      "offline_history": [
+        {
+          "note": "此前 AV63 离线临时路径含 .venv",
+          "result": "1078/1080"
+        },
+        {
+          "note": "换路径后",
+          "result": "1080/1080"
+        }
+      ]
+    },
+    "implemented_groups": {
+      "AS63_AU": "read_skill contract, permissions and tool replay alignment; Plan read-only and Agent optional args preserved (24534679)",
+      "AT": "task activeForm/owner/metadata wired through schema/store/validation (264ec501)",
+      "AV63": "merge of AS63/AU and AT keeping AS63 skill and mode boundaries (b412d6ac); tool contract read_skill/task_update complete, task_create still partial (scope only)"
+    },
+    "not_verified_or_remaining": [
+      "P0-3 not closed: task_create still partial, scope not wired (no existing business semantics, needs product decision); task_update complete but P0-3 overall not closed",
+      "Tool contract 17 partial / 60 missing; search_tools not wired (loadable=0); browser partial actions; ask_user/knowledge_search restricted partial support",
+      "Real models not verified: no external/real model or proxy E2E in AZ; AV63 full/union/lead export are not real model or desktop E2E",
+      "Real WKWebView cross-process locks, storage visibility, persistence/restart and old macOS private window limitation not verified; real desktop full chain (file pickers, drag/drop, notifications, TCC/Keychain, LSP, MCP OAuth, SSH, mitmproxy, marketplace, update endpoint, UI-7, Plan real execution, Phase 3 real device) not verified",
+      "Local isolated candidate not merged to feat/dev/main, not pushed, not packaged/installed/cutover; formal gate pending rc=6; actual install remains 83258131…",
+      "Language only core UI zh-CN/en-US; offline historical-archive 5/5 and legacy-runtime 1/1 not Next capability; pnpm frozen lock used, npm ci not verified (plugin-store 2.4.3/2.4.4 lock difference retained); do not accumulate reports or runs"
+    ]
+  },
   "rollback_backup": "~/Applications/OpenLumind.app.bak-20261219-080104",
-  "latest_session_log": "design/status/session_log_2026-12-20_第三至第四批本地整合AP交接与文档收口.md",
-  "latest_session_title": "2026-12-20 第三至第四批本地整合 AP 候选交接文档与机器状态复核（68607622，基线 2e35dbbd；经 AD 7ecc22c6 → AH 5a603f9c → AO63 c1a7dee2 → AP 68607622；本地隔离未合并/未推送/未安装）",
+  "latest_session_log": "design/status/session_log_2026-12-20_第五批本地整合AV63交接与文档收口.md",
+  "latest_session_title": "2026-12-20 第五批本地整合 AV63 候选交接文档与机器状态复核（b412d6ac，基线 2e35dbbd；AS63/AU 24534679、AT 264ec501 合入 AV63 b412d6ac；本地隔离未合并/未推送/未安装）",
   "source_branch": "feat/frontend-pure-source",
   "installed_source_commit": "10dc9af1025af6bbdc33310288fc751cb2b60bef",
   "previous_installed_source_commit": "8a793bd369740296f8fd03effe92f15a55fb9f0b",
-  "latest_code_commit": "feat/frontend-pure-source @ 2e35dbbd（基线未变）；AD 交接 audit-AD-1797714906 @ 7ecc22c6 → 第三批 audit-AH-1797717053 @ 5a603f9c → 第四批 audit-AO63-55942572 @ c1a7dee2 → AP 本地候选 audit-AP-5a603f9c @ 68607622（树 07515ea3…）；均未合回 feat/dev/main、未推送、未安装",
+  "latest_code_commit": "feat/frontend-pure-source @ 2e35dbbd（基线未变）；AS63/AU audit-AS63-18300490 / audit-AU-AS63 @ 24534679 → AT audit-AT-91a91dbb @ 264ec501 → AV63 本地候选 audit-AV63-joint @ b412d6ac（树 e1076ee4…）；本地交接分支 audit-AZ-b412d6ac；均未合回 feat/dev/main、未推送、未安装",
   "active_worktree_branch": "feat/frontend-pure-source",
   "active_worktree_base_commit": "2e35dbbd",
   "source_base_commit": "802732af",
-  "status_closeout_commit": "第三至第四批本地整合 AP 候选交接收口：AD 7ecc22c6 → AH 5a603f9c → AO63 c1a7dee2 → AP 68607622（树 07515ea3…）为本地隔离候选，未合回/未推送/未安装；AQ 独立实跑 verify:next 通过（verify:ipc 556/556 生成契约、verify:arch 315 文件 0 违规、verify-next-build OK）、npm test 5022 项 5020 通过/0 失败/2 跳过（新增 2 项 AQ 联测，含真实 eslint；跳过 dist-src 与 A-track）、离线无 dist 105 文件 1061 Python + 19 Node = 1080/1080、静态业务 IPC 238/556（剩余 318，2 unresolved 排除，较 AD/AH/AO63 0 变化）、工具契约 92 = 13 完整/19 部分/60 缺失（无宿主 Agent 30 / 有宿主 31、Plan 17、Ask 0，loadable=0）、正式门禁 pending rc=6；AP 交付回报与负责人抽验分列不累计；P0-3、真实模型、WKWebView 跨进程/持久化/隔离/桌面全链路未销账；实际安装保持 83258131…",
-  "head_policy": "feat/frontend-pure-source 基线仍为 2e35dbbd；第三至第四批本地整合候选在隔离分支 audit-AP-5a603f9c @ 68607622（树 07515ea3…，经 AD 7ecc22c6 → AH 5a603f9c → AO63 c1a7dee2），未合回 feat/dev/main、未推送、未安装，正式门禁 pending，不能上线。AQ 本树独立实跑：git 链 AD→AH→AO63→AP 祖先关系成立，AD→AP 10 非合并 + 5 合并、61 文件 +8376/-342，锁文件/脚本/recon/验收标记 0 差异；verify:ipc 556/556 是生成契约（77 模块、556 wrappers、0 环、0 drift），不是业务调用数；静态业务 IPC 238/556（42.8%，剩余 318，2 unresolved 排除；相对 AD/AH/AO63 0 新增/0 移除），插件 6 包 18 方法 + 原生事件单列；工具契约 92 = 完整 13 + 部分 19 + 缺失 60，interactiveQuestionHost=false 时 Agent 30（12 完整+18 部分，含 advisor）/ Plan 17（7 完整+10 部分）/ Ask 0，interactiveQuestionHost=true 时 Agent 31（增 ask_user）/ Plan 17 / Ask 0，loadable=0；verify:arch 315 文件 0 违规；正式门禁 pending 拒绝 rc=6。AQ 独立实跑：verify:next 通过；npm test 5022 项 5020 通过 / 0 失败 / 2 跳过（dist-src、显式只读 A-track CLI；真实 eslint 已跑；AQ 新增 2 项包含其中）；离线无 dist 105 文件 / 1061 Python + 19 Node = 1080/1080 ALL GREEN（AQ 离线构建 v3oracle 夹具）；AM 整文件 23/23，变异 A/B 分别转红后还原；不将 AP 报告、专项或复跑累计进总数。AP 交付回报（原 worktree 已回收，不宣称能查原日志）：前端 5020 项 5017 过/0 败/3 跳（dist-src、隔离 HOME 的 eslint、需显式 A 轨 CLI 只读资源），两态离线各 105 文件/1061 Python + 19 Node，Rust server 1173 过/2 忽略，src-tauri --lib 1015 过/27 忽略，automation-framework 95 过/13 忽略，Web 预览通过，旧 AJ 三项已通过；负责人独立抽验 AP 原树 AO63、AL、AM、project-lint 共 59 过（含真实 eslint），均非 AQ 实跑。第三至第四批实现：任务依赖闭环（AE63/AG63）、load_guide 同轮明确受理（AF/AI63）、Plan 同批收紧（AK63）与回执前持久化（AN63）、ask_user 受限标准问答（AL/AO63）、提示词去重（AJ）、本地 knowledge_search 受限检索（AM/AP 契约叠加）；未销账：P0-3 跟踪任务仍部分（activeForm/metadata/scope/owner 等未接线），工具契约 19 部分/60 缺失，ask_user/knowledge_search 为部分支持（仅标准 questions + 真实交互宿主 Agent；知识仅本地 curated/official_docs，无 real_api），search_tools 未接 loadable=0，真实模型、WKWebView 跨进程/存储可见性、真实持久化恢复、隔离与桌面全链路未验收。实际安装保持 83258131…（回滚点 ~/Applications/OpenLumind.app.bak-20261219-080104），未打包/重装/切流；旧链已退役（归档 23 patch + 14 ol_*.js）。main 冻结，本地 dev 与跟踪 origin/dev 同为 b46392ec（含切流提交，不含 2e35dbbd），本地跟踪 origin/feat 为 901acaec，未联网 fetch 不代表远端实时；12-18 授权不延续，本轮未合并/推送。",
+  "status_closeout_commit": "第五批本地整合 AV63 候选交接收口：AS63/AU 24534679 + AT 264ec501 → AV63 b412d6ac（树 e1076ee4…）为本地隔离候选，未合回/未推送/未安装；AZ 本树独立实跑两态离线各 105 文件 / 1061 Python + 19 Node = 1080/1080、定向 167/167、test_runtime 7/7（历史子套件不计 Next）、真实上游跳过、静态业务 IPC 238/556（剩余 318，2 unresolved 排除，diff 空）、工具契约 92 = 15 完整/17 部分/60 缺失（无宿主 Agent 30 / 有宿主 31、Plan 17、Ask 0，loadable=0）、正式门禁 pending rc=6；AV63 工单全量 5050 中 5048/0/2、并集 219/219、负责人导出十一文件含 task 206/206（重叠不累计）为外部回报，与 AZ 实跑分列；P0-3 未销账、task_create.scope 未接、真实模型/WKWebView/真机未验收；实际安装保持 83258131…",
+  "previous_head_policy_third_fourth_batch_ap": "feat/frontend-pure-source 基线仍为 2e35dbbd；第三至第四批本地整合候选在隔离分支 audit-AP-5a603f9c @ 68607622（树 07515ea3…，经 AD 7ecc22c6 → AH 5a603f9c → AO63 c1a7dee2），未合回 feat/dev/main、未推送、未安装，正式门禁 pending，不能上线。AQ 本树独立实跑：git 链 AD→AH→AO63→AP 祖先关系成立，AD→AP 10 非合并 + 5 合并、61 文件 +8376/-342，锁文件/脚本/recon/验收标记 0 差异；verify:ipc 556/556 是生成契约（77 模块、556 wrappers、0 环、0 drift），不是业务调用数；静态业务 IPC 238/556（42.8%，剩余 318，2 unresolved 排除；相对 AD/AH/AO63 0 新增/0 移除），插件 6 包 18 方法 + 原生事件单列；工具契约 92 = 完整 13 + 部分 19 + 缺失 60，interactiveQuestionHost=false 时 Agent 30（12 完整+18 部分，含 advisor）/ Plan 17（7 完整+10 部分）/ Ask 0，interactiveQuestionHost=true 时 Agent 31（增 ask_user）/ Plan 17 / Ask 0，loadable=0；verify:arch 315 文件 0 违规；正式门禁 pending 拒绝 rc=6。AQ 独立实跑：verify:next 通过；npm test 5022 项 5020 通过 / 0 失败 / 2 跳过（dist-src、显式只读 A-track CLI；真实 eslint 已跑；AQ 新增 2 项包含其中）；离线无 dist 105 文件 / 1061 Python + 19 Node = 1080/1080 ALL GREEN（AQ 离线构建 v3oracle 夹具）；AM 整文件 23/23，变异 A/B 分别转红后还原；不将 AP 报告、专项或复跑累计进总数。AP 交付回报（原 worktree 已回收，不宣称能查原日志）：前端 5020 项 5017 过/0 败/3 跳（dist-src、隔离 HOME 的 eslint、需显式 A 轨 CLI 只读资源），两态离线各 105 文件/1061 Python + 19 Node，Rust server 1173 过/2 忽略，src-tauri --lib 1015 过/27 忽略，automation-framework 95 过/13 忽略，Web 预览通过，旧 AJ 三项已通过；负责人独立抽验 AP 原树 AO63、AL、AM、project-lint 共 59 过（含真实 eslint），均非 AQ 实跑。第三至第四批实现：任务依赖闭环（AE63/AG63）、load_guide 同轮明确受理（AF/AI63）、Plan 同批收紧（AK63）与回执前持久化（AN63）、ask_user 受限标准问答（AL/AO63）、提示词去重（AJ）、本地 knowledge_search 受限检索（AM/AP 契约叠加）；未销账：P0-3 跟踪任务仍部分（activeForm/metadata/scope/owner 等未接线），工具契约 19 部分/60 缺失，ask_user/knowledge_search 为部分支持（仅标准 questions + 真实交互宿主 Agent；知识仅本地 curated/official_docs，无 real_api），search_tools 未接 loadable=0，真实模型、WKWebView 跨进程/存储可见性、真实持久化恢复、隔离与桌面全链路未验收。实际安装保持 83258131…（回滚点 ~/Applications/OpenLumind.app.bak-20261219-080104），未打包/重装/切流；旧链已退役（归档 23 patch + 14 ol_*.js）。main 冻结，本地 dev 与跟踪 origin/dev 同为 b46392ec（含切流提交，不含 2e35dbbd），本地跟踪 origin/feat 为 901acaec，未联网 fetch 不代表远端实时；12-18 授权不延续，本轮未合并/推送。",
+  "head_policy": "feat/frontend-pure-source 基线仍为 2e35dbbd；第五批本地整合候选在隔离分支 audit-AV63-joint @ b412d6ac（树 e1076ee4…，父 24534679 与 264ec501，合并基 91a91dbb；AS63/AU 24534679 对齐 read_skill 契约/权限/回放，AT 264ec501 接通跟踪任务 activeForm/owner/metadata），本地交接分支 audit-AZ-b412d6ac；未合回 feat/dev/main、未推送、未打包/安装，正式门禁 pending，不能上线。AZ 本树独立实跑：两态离线（无 product/app/dist、临时占位 dist 后移除）各 105 文件 / 1061 Python + 19 Node = 1080/1080（门槛 105/1080，临时路径不含 .venv，隔离 HOME/TMPDIR），test_runtime 7/7（next 1/1；historical-archive 5/5、legacy-runtime 1/1 为历史/旧运行时子套件不计 Next）、真实上游默认跳过；定向回归 10 文件 167/167（初次缺 playwright-core 的 7 败证据保留，未改门槛）；静态业务 IPC 238/556（42.8%，剩余 318，2 unresolved 排除，diff 空；verify:ipc 556/556 仅为生成契约）；工具契约 92 = 15 完整 / 17 部分 / 60 缺失（无宿主 Agent 30 / 有宿主 31、Plan 17、Ask 0，loadable=0；read_skill、task_update 升为完整；task_create 仅缺 scope）；正式门禁 pending 拒绝 rc=6。AV63 外部回报与负责人导出分列不累计：工单全量 5050 中 5048 过 / 0 败 / 2 跳（缺 dist-src、A-track 资源），并集 219/219，负责人导出十一文件含 task 206/206（与并集重叠不得加总）；此前离线临时路径含 .venv 为 1078/1080，换路径后 1080/1080。本次仅改交接文档与机器状态，前端产品未变，未重复跑全量 npm test / verify:next。未销账：P0-3（task_create.scope 未接）、工具契约 17 部分/60 缺失、search_tools 未接 loadable=0、真实模型、WKWebView 跨进程/持久化/隔离与真机桌面全链路。实际安装保持回滚版本 83258131…（回滚点 ~/Applications/OpenLumind.app.bak-20261219-080104）；main 冻结，本地 dev 与跟踪 origin/dev 为 b46392ec，本地跟踪 origin/feat 为 901acaec，未联网 fetch 不代表远端实时；12-18 授权不延续，本轮未合并/推送。",
   "previous_head_policy_second_batch_ac": "feat/frontend-pure-source 基线仍为 2e35dbbd；第二批本地整合候选在隔离分支 audit-AC-1797714276 @ 5a530d00（树 5deaebc9…，经第一批 S audit-S-1797697120 @ a03db25c（树 daab614b…）、第二批 Z audit-Z-1797707243 @ 8edf499b（树 8d2f8e6b…）），未合回 feat/dev/main、未推送、未安装，正式门禁 pending，不能上线。AD 本树独立复算：verify:ipc 556/556 是生成契约（77 模块、556 wrappers、0 环、0 drift），不是业务调用数；静态业务 IPC 调用 238/556（42.8%，剩余 318，2 unresolved 排除），较 S 234 新增 session_registry_beat/session_registry_put/session_registry_remove/watchdog_beat 4 条、较基线 231 累计 +7 另含 git_stash/git_stash_list/git_stash_pop、0 移除；工具契约分级 92 = 完整 10 + 部分 17 + 缺失 65（Agent/Plan/Ask 默认静态下发 27/14/0，含部分实现边界，loadable=0），与审核时 tool-parity 13/92 不是同口径；verify:arch 309 文件 0 违规；正式门禁 pending 拒绝 rc=6。AC 交付记录（注明来源，非 AD 实跑）：verify:next 通过；npm test 341 个测试文件 / 4915 项 4913 通过 / 0 失败 / 2 既有跳过（五组专项 4+13+8+9+9=43 已包含不重复累加）；离线两态 105 文件 / 1061 Python + 19 Node = 1080 断言；Rust 沿用 Z 1014/0/27 ignored（AC 未重跑）；Chromium 同源双页面与 Web 390×800/1440×900 回归；真实 WKWebView 跨进程锁与存储可见性待验、旧 macOS 私密窗口跨重启限制不能漏。U63/V 会话恢复与崩溃保护、X/AA63 跟踪任务、W/W2/AB 懒加载与菜单已实现；P0-3 等未达项不销账（task_create/task_update 仍部分，chat_mirror_*/session_registry_awake/list 未从 Next 调用，工具契约 17 部分/65 缺失，search_tools 未接，真实桌面闭环未验收）。正式包保持回滚 83258131…dee4f，旧链已退役（归档 23 patch + 14 ol_*.js），暂不打包/重装/切流。main 冻结；本地 dev 与跟踪 origin/dev 同为 b46392ec（含切流提交，不含 2e35dbbd），本地跟踪 origin/feat 为 901acaec，未联网 fetch 不代表远端实时；12-18 授权不延续，本轮未合并/推送。",
   "previous_head_policy_first_batch_s": "feat/frontend-pure-source 基线仍为 2e35dbbd；第一批本地整合候选在隔离分支 audit-S-1797697120 @ a03db25c（树 daab614b…），未合回 feat/dev/main、未推送、未安装。候选静态业务 IPC 调用 234/556（较基线 231 新增 git_stash/git_stash_list/git_stash_pop，0 移除），工具契约分级 92 = 完整 8 + 部分 15 + 缺失 69（Agent 默认 23 / 关顾问 22，Plan 12，Ask 0），与审核时 tool-parity 13/92 不是同口径；正式门禁仍 pending。正式包保持回滚 83258131…dee4f，旧链已退役（归档 23 patch + 14 ol_*.js），暂不打包/重装/切流。main 冻结；本地 dev 与跟踪 origin/dev 同为 b46392ec（含切流提交，不含 2e35dbbd），本地跟踪 origin/feat 为 901acaec，未联网 fetch 不代表远端实时；12-18 授权不延续，本轮未合并/推送。",
   "previous_head_policy": "当时已装应用 ~/Applications/OpenLumind.app（2026-12-18 覆盖安装）已对齐 feat/skills-delivery-bundle @ 68650958（lumind-ide 3b22a8b6…、openlumind-brain 1c2c18d3…、openlumind-browser-host e95f1984…、automation-server c8ffe35c…，resource_version 70f1a1aa…，回滚点 OpenLumind.app.bak-20261218-120057）；在 e476272a 基础上合入记忆系统 M1/M2/M4 策略与批处理修复及凭据扫描/去重门槛（e450e885）和 M3 辅助请求协议转换（68650958）；回归门禁、真机 /health HTTP 200 与用户真机端到端验收确认正常运行；未推送；dev (7a0caad1) 与 main (6dc2a70e) 保持冻结。",
@@ -929,21 +1139,26 @@
       "ad_handoff": "7ecc22c6",
       "third_batch_ah": "5a603f9c",
       "fourth_batch_ao63": "c1a7dee2",
-      "candidate": "68607622",
-      "candidate_branch": "audit-AP-5a603f9c",
+      "third_fourth_batch_ap": "68607622",
+      "as63_au": "24534679",
+      "at": "264ec501",
+      "candidate": "b412d6ac",
+      "candidate_branch": "audit-AV63-joint",
       "dev": "b46392ec",
       "origin_dev_tracking": "b46392ec",
       "origin_feat_tracking": "901acaec",
       "main": "6dc2a70e",
       "origin_main_tracking": "6dc2a70e",
-      "note": "本地跟踪引用观测（未联网 fetch，不代表远端实时）：本地 dev 与跟踪 origin/dev 已含 Phase 4 切流提交 8a793bd3、3f952e9a，但不含 2e35dbbd（feat/frontend-pure-source 基线 HEAD 领先 dev 52 提交、领先跟踪 origin/feat 31 提交）；第一批 S a03db25c、第二批 Z 8edf499b、AC 5a530d00、AD 7ecc22c6、第三批 AH 5a603f9c、第四批 AO63 c1a7dee2 与 AP 68607622 均为本地隔离分支，未合回 feat/dev/main，不计入上述引用关系。"
+      "note": "本地跟踪引用观测（未联网 fetch，不代表远端实时）：本地 dev 与跟踪 origin/dev 已含 Phase 4 切流提交 8a793bd3、3f952e9a，但不含 2e35dbbd（feat/frontend-pure-source 基线 HEAD 领先 dev 52 提交、领先跟踪 origin/feat 31 提交）；第一批 S a03db25c、第二批 Z 8edf499b、AC 5a530d00、AD 7ecc22c6、AH 5a603f9c、AO63 c1a7dee2、AP 68607622、AS63/AU 24534679、AT 264ec501 与 AV63 b412d6ac 均为本地隔离分支/候选，未合回 feat/dev/main、未推送、未安装；local handoff branch 为 audit-AZ-b412d6ac。"
     }
   },
-  "source_delivery": "feat/frontend-pure-source 基线 @ 2e35dbbd 未合入 dev/main、未推送；第一批 S a03db25c（树 daab614b…）→ 第二批 Z 8edf499b（树 8d2f8e6b…）→ AC 5a530d00（树 5deaebc9…）→ AD 7ecc22c6 → AH 5a603f9c（树 dc0cb4c8…）→ AO63 c1a7dee2（树 d32ede33…）→ AP audit-AP-5a603f9c @ 68607622（树 07515ea3…）均为本地隔离候选，未合回 feat/dev/main、未推送、未安装，正式门禁 pending，不能上线。AP 相对基线：verify:ipc 556/556 是生成契约；静态业务 IPC 238/556（剩余 318，2 unresolved 排除；相对 AD/AH/AO63 0 新增/0 移除）；工具契约分级 13 完整/19 部分/60 缺失（无宿主 Agent 30 / 有宿主 31、Plan 17、Ask 0，loadable=0；与审核时 tool-parity 13/92 不同口径）；任务依赖闭环、load_guide、Plan 同批收紧与持久化、ask_user 受限标准问答、本地 knowledge_search 受限检索、提示词去重已实现，但 P0-3、真实模型、WKWebView 跨进程/持久化/隔离/桌面全链路未销账；Phase 1 i18n 部分落地（仅核心界面）、Phase 2 部分完成、Phase 3 未真机验收；旧链已退役归档，正式包保持切流后回滚，暂不打包/重装/切流。",
+  "previous_source_delivery_third_fourth_batch_ap": "feat/frontend-pure-source 基线 @ 2e35dbbd 未合入 dev/main、未推送；第一批 S a03db25c（树 daab614b…）→ 第二批 Z 8edf499b（树 8d2f8e6b…）→ AC 5a530d00（树 5deaebc9…）→ AD 7ecc22c6 → AH 5a603f9c（树 dc0cb4c8…）→ AO63 c1a7dee2（树 d32ede33…）→ AP audit-AP-5a603f9c @ 68607622（树 07515ea3…）均为本地隔离候选，未合回 feat/dev/main、未推送、未安装，正式门禁 pending，不能上线。AP 相对基线：verify:ipc 556/556 是生成契约；静态业务 IPC 238/556（剩余 318，2 unresolved 排除；相对 AD/AH/AO63 0 新增/0 移除）；工具契约分级 13 完整/19 部分/60 缺失（无宿主 Agent 30 / 有宿主 31、Plan 17、Ask 0，loadable=0；与审核时 tool-parity 13/92 不同口径）；任务依赖闭环、load_guide、Plan 同批收紧与持久化、ask_user 受限标准问答、本地 knowledge_search 受限检索、提示词去重已实现，但 P0-3、真实模型、WKWebView 跨进程/持久化/隔离/桌面全链路未销账；Phase 1 i18n 部分落地（仅核心界面）、Phase 2 部分完成、Phase 3 未真机验收；旧链已退役归档，正式包保持切流后回滚，暂不打包/重装/切流。",
+  "source_delivery": "feat/frontend-pure-source 基线 @ 2e35dbbd 未合入 dev/main、未推送；AS63/AU audit-AS63-18300490（同 audit-AU-AS63）@ 24534679（树 7ae5972f…）→ AT audit-AT-91a91dbb @ 264ec501（树 afe298ec…）→ AV63 audit-AV63-joint @ b412d6ac（树 e1076ee4…，父 24534679 与 264ec501，合并基 91a91dbb）为第五批本地隔离候选，本地交接分支 audit-AZ-b412d6ac；未合回 feat/dev/main、未推送、未打包/安装，正式门禁 pending，不能上线。提交窗口 91a91dbb..b412d6ac 共 4 非合并 + 2 合并、24 文件 +1802/-193，仅 product/app/src-next 与 product/app/test；锁文件/脚本/recon/验收标记 0 差异。AZ 实跑：两态离线 105 文件 / 1080、定向 167/167、工具契约 15/17/60、静态 IPC 238/556（剩余 318，2 unresolved 排除，diff 空）、正式门禁 rc=6。AV63 工单全量 5050 中 5048/0/2、并集 219/219、负责人导出十一文件含 task 206/206（重叠不累计）为外部回报，与 AZ 实跑分列。未销账：P0-3、task_create.scope、17 部分/60 缺失、search_tools 未接、真实模型、WKWebView 跨进程/持久化/隔离与真机桌面全链路；语言仅核心界面、离线历史子套件不计 Next、pnpm 冻结锁未验证 npm ci。实际安装未变，正式包保持回滚，暂不打包/重装/切流。",
   "previous_source_delivery_second_batch_ac": "feat/frontend-pure-source 基线 @ 2e35dbbd 未合入 dev/main、未推送；第一批 S audit-S-1797697120 @ a03db25c（树 daab614b…）→ 第二批 Z audit-Z-1797707243 @ 8edf499b（树 8d2f8e6b…）→ AC audit-AC-1797714276 @ 5a530d00（树 5deaebc9…）均为本地隔离候选，未合回 feat/dev/main、未推送、未安装，正式门禁 pending，不能上线。AC 相对基线：verify:ipc 556/556 是生成契约；静态业务 IPC 调用 238/556（剩余 318，2 unresolved 排除；较 S 234 +4、较基线 231 +7，0 移除）；工具契约分级 10 完整/17 部分/65 缺失（Agent/Plan/Ask 27/14/0，与审核时 tool-parity 13/92 不同口径）；U63/V 会话恢复与崩溃保护、X/AA63 跟踪任务、W/W2/AB 懒加载与菜单已实现但 P0-3 等未达项未销账；Phase 1 i18n 部分落地（仅核心界面）、Phase 2 部分完成、Phase 3 未真机验收；旧链已退役归档，正式包保持切流后回滚，暂不打包/重装/切流。",
   "previous_source_delivery_first_batch_s": "feat/frontend-pure-source 基线 @ 2e35dbbd 未合入 dev/main、未推送；第一批本地整合候选 audit-S-1797697120 @ a03db25c（树 daab614b…）为本地隔离候选，未合回 feat/dev/main、未推送、未安装，正式门禁 pending。候选相对基线：静态业务 IPC 调用 234/556（+git_stash/git_stash_list/git_stash_pop，0 移除），工具契约分级 8 完整/15 部分/69 缺失（与审核时 tool-parity 13/92 不同口径），Phase 1 i18n 部分落地（仅核心界面）、Phase 2 部分完成、Phase 3 未真机验收；旧链已退役归档，正式包保持切流后回滚，暂不打包/重装/切流。",
   "previous_source_delivery": "原 feat/skills-delivery-bundle 已于 2026-12-18 对齐 ~/Applications/OpenLumind.app（83258131…，含 10dc9af1 全部改动），经门槛验证后快进合入 dev 并推送至 origin/dev（390dee6e）；feat/skills-delivery-bundle 及临时 worktree/stash 已清理。",
-  "source_vs_installed": "已装包保持回滚 83258131…dee4f，实际安装未变，暂不打包/重装/切流。本地隔离候选 AP 68607622（树 07515ea3…，经 AD 7ecc22c6 → AH 5a603f9c → AO63 c1a7dee2，基线 2e35dbbd）未合回 feat/dev/main、未推送、未安装：verify:ipc 556/556 是生成契约；静态业务 IPC 238/556（剩余 318，2 unresolved 排除），工具契约 13 完整/19 部分/60 缺失（无宿主 Agent 30 / 有宿主 31、Plan 17、Ask 0，审核时 13/92 tool-parity 口径另计），不代表全产品覆盖；旧补丁链已归档退役（23 patch + 14 ol_*.js）；语言仅核心界面双语、Phase 2 部分完成、Phase 3 代码合入但未真机验收；P0-3 跟踪任务仍部分实现、工具契约 19 部分/60 缺失、chat_mirror_*/session_registry_awake/list 未从 Next 调用、真实 WKWebView 跨进程锁与存储可见性/持久化/隔离待验、真实模型与桌面端闭环未验收、正式门禁 pending，不能上线。",
+  "previous_source_vs_installed_third_fourth_batch_ap": "已装包保持回滚 83258131…dee4f，实际安装未变，暂不打包/重装/切流。本地隔离候选 AP 68607622（树 07515ea3…，经 AD 7ecc22c6 → AH 5a603f9c → AO63 c1a7dee2，基线 2e35dbbd）未合回 feat/dev/main、未推送、未安装：verify:ipc 556/556 是生成契约；静态业务 IPC 238/556（剩余 318，2 unresolved 排除），工具契约 13 完整/19 部分/60 缺失（无宿主 Agent 30 / 有宿主 31、Plan 17、Ask 0，审核时 13/92 tool-parity 口径另计），不代表全产品覆盖；旧补丁链已归档退役（23 patch + 14 ol_*.js）；语言仅核心界面双语、Phase 2 部分完成、Phase 3 代码合入但未真机验收；P0-3 跟踪任务仍部分实现、工具契约 19 部分/60 缺失、chat_mirror_*/session_registry_awake/list 未从 Next 调用、真实 WKWebView 跨进程锁与存储可见性/持久化/隔离待验、真实模型与桌面端闭环未验收、正式门禁 pending，不能上线。",
+  "source_vs_installed": "已装包保持回滚 83258131…dee4f，实际安装未变，暂不打包/重装/切流。第五批本地隔离候选 AV63 b412d6ac（树 e1076ee4…，父 24534679 与 264ec501，基线 2e35dbbd）未合回 feat/dev/main、未推送、未安装：verify:ipc 556/556 是生成契约；静态业务 IPC 238/556（剩余 318，2 unresolved 排除），工具契约 15 完整/17 部分/60 缺失（无宿主 Agent 30 / 有宿主 31、Plan 17、Ask 0，loadable=0），不代表全产品覆盖；已交付 AS63/AU（read_skill 对齐）、AT（跟踪任务 activeForm/owner/metadata）、AV63（合入并保留技能与模式边界）；未销账：P0-3（task_create 仅缺 scope 未接）、工具契约 17 部分/60 缺失、search_tools 未接 loadable=0、真实 WKWebView 跨进程锁与存储可见性/持久化/隔离待验、真实模型与真机桌面全链路未验收、正式门禁 pending，不能上线；AV63 工单/并集/负责人导出为外部回报，与 AZ 实跑分列不累计。",
   "previous_source_vs_installed_second_batch_ac": "已装包保持回滚 83258131…dee4f，暂不打包/重装。本地隔离候选 AC 5a530d00（树 5deaebc9…，经 S a03db25c、Z 8edf499b，基线 2e35dbbd）未合回 feat/dev/main、未推送、未安装：verify:ipc 556/556 是生成契约；静态业务 IPC 调用 238/556（剩余 318，2 unresolved 排除），工具契约 10 完整/17 部分/65 缺失（Agent/Plan/Ask 27/14/0，审核时 13/92 tool-parity 口径另计），不代表全产品覆盖；旧补丁链已归档退役（23 patch + 14 ol_*.js）；语言仅核心界面双语、Phase 2 部分完成、Phase 3 代码合入但未真机验收；P0-3 跟踪任务仍部分实现、chat_mirror_*/session_registry_awake/list 未从 Next 调用、真实 WKWebView 跨进程锁与存储可见性待验、真实桌面闭环未验收、正式门禁 pending，不能上线。",
   "previous_source_vs_installed_first_batch_s": "已装包保持回滚 83258131…dee4f，暂不打包/重装。本地隔离候选 a03db25c（基线 2e35dbbd，树 daab614b…）未合回 feat/dev/main、未推送、未安装：静态业务 IPC 调用 234/556，工具契约 8 完整/15 部分/69 缺失（审核时 13/92 tool-parity 口径另计），不代表全产品覆盖；旧补丁链已归档退役（23 patch + 14 ol_*.js）；语言仅核心界面双语、Phase 2 部分完成、Phase 3 代码合入但未真机验收；真实桌面闭环未验收、正式门禁 pending。",
   "previous_source_vs_installed": "源码领先已装包：~/Applications/OpenLumind.app 仍为 kettu/openlumindapp-2f7fa22 @ 2f7fa22（lumind-ide a89af631…）；feat/skills-delivery-bundle 领先已装包（含 239bd42c 图片成品验收修复与 8bb9d361 Phase 1 CSS 层次优化），隔离 worktree kettu/ui-phase2-transparency @ ec36f440 额外包含 Phase 2.1 macOS 原生窗口透明与 Sidebar 材质链路；主工作区既有 website/ 并发改版未纳入；dev 7a0caad1 / main 6dc2a70e 冻结且未推送。",
@@ -1280,6 +1495,139 @@
     "offline_recheck": "exit 0 ALL GREEN; 115 files; 703/703 Python + 19/19 Node = 722/722; floor 115/722; SSOT consistency and 0 broken links passed"
   },
   "latest_verified_measurements": {
+    "verified_at": "2026-12-20",
+    "scope": "第五批本地整合候选 audit-AV63-joint @ b412d6ac（树 e1076ee4…，父 24534679 与 264ec501），基线 feat/frontend-pure-source @ 2e35dbbd；周边 AS63/AU 24534679、AT 264ec501；本地隔离候选，未合回 feat/dev/main、未推送、未打包/安装，正式门禁 pending，不能上线。",
+    "source_ref": "AZ 组 2026-12-20 在本树 AV63 最终代码独立实跑 run_offline.sh 两态、test_runtime、test_protocol_real、定向 10 文件 167/167、next_acceptance_gate、audit-next-ipc、tool-contract-report；未重跑全量 npm test / verify:next（前端产品未变，无 Web 改动）。AV63 工单/并集/负责人导出为任务输入外部回报，分列不累计。",
+    "verify_next": {
+      "typecheck_errors": null,
+      "ipc": "556/556 (generated contract only, not business calls)",
+      "ipc_modules": 77,
+      "ipc_wrappers": 556,
+      "ipc_cycles": 0,
+      "ipc_drift": 0,
+      "architecture_files": null,
+      "violations": null,
+      "build": "not rerun in AZ",
+      "source": "本组仅复核 static IPC/tool contract/formal gate 与离线；verify:next 全量未重跑（前端产品未变）"
+    },
+    "npm_test": {
+      "test_files": null,
+      "total": null,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "skipped_reasons": [
+        "dist-src",
+        "A-track resources (AV63 external report)"
+      ],
+      "five_special_groups": "AZ 定向回归 10 文件 167/167（0 fail/0 skip），不累计进外部回报总数",
+      "source": "AV63 工单全量回报：5050 中 5048 过 / 0 失败 / 2 跳过；并集 219/219；负责人导出十一文件含 task 206/206（重叠不累计）。AZ 未重跑全量 npm test"
+    },
+    "run_offline": {
+      "state_a_clean_no_dist": "exit 0; 105 files; 1061/1061 Python + 19 Node = 1080/1080; floor 105/1080; ALL GREEN",
+      "state_b_placeholder_dist": "exit 0; 105 files; 1080/1080; identical to state A; ALL GREEN",
+      "consistent": true,
+      "failed": 0,
+      "real_upstream": "skipped by default (MDO_REAL_TEST=1 to enable)",
+      "test_runtime": "7/7: next 1/1; historical-archive 5/5; legacy-runtime 1/1 (historical/legacy not Next capability)",
+      "history": "AV63 prior offline temp path contained .venv: 1078/1080; after path fix: 1080/1080 (external history, separate from AZ runs)",
+      "source": "AZ 本树 AV63 最终代码实跑（隔离 HOME/TMPDIR，临时路径不含 .venv，未覆盖既有 dist，未改门槛）"
+    },
+    "next_acceptance_gate": {
+      "command": "bash product/scripts/next_acceptance_gate.sh az-check",
+      "rc": 6,
+      "marker": "pending",
+      "source": "AZ 实跑，在任何副作用前拒绝"
+    },
+    "tool_contract": {
+      "catalog": 92,
+      "complete": 15,
+      "partial": 17,
+      "missing": 60,
+      "complete_list": [
+        "advisor",
+        "edit_file",
+        "enter_plan_mode",
+        "exit_plan_mode",
+        "find_files",
+        "load_guide",
+        "machine",
+        "multi_edit",
+        "read_skill",
+        "save_skill",
+        "task_get",
+        "task_list",
+        "task_update",
+        "web_search",
+        "write_file"
+      ],
+      "partial_list": [
+        "ask_user",
+        "bash",
+        "browser",
+        "fs",
+        "git",
+        "knowledge_search",
+        "list_dir",
+        "lsp",
+        "mcp_server",
+        "pwsh",
+        "read_file",
+        "run_subagent",
+        "search",
+        "task_create",
+        "terminal",
+        "update_plan",
+        "web_fetch"
+      ],
+      "advertised_without_interactive_host": "Agent 30 (12 complete + 18 partial, incl advisor) / Plan 17 (7 complete + 10 partial) / Ask 0",
+      "advertised_with_interactive_host": "Agent 31 (adds ask_user) / Plan 17 / Ask 0",
+      "loadable": 0,
+      "duplicates": [],
+      "declaredNotInCatalog": [],
+      "delta_vs_ap": "read_skill and task_update became complete; task_create still partial with only scope gap; P0-3 not closed",
+      "source": "AZ 实跑 node scripts/tool-contract-report.mjs --json"
+    },
+    "static_business_ipc": {
+      "calls": 238,
+      "total": 556,
+      "percent": 42.8,
+      "remaining": 318,
+      "unresolved": [
+        "app/bootstrap.ts:478:13",
+        "features/context/defaultWave3Deps.ts:156:7"
+      ],
+      "diff": {},
+      "plugin_and_native": "6 plugin packages, 18 methods + native events separate",
+      "note": "verify:ipc 556/556 is generated contract, not business calls",
+      "source": "AZ 实跑 node scripts/audit-next-ipc.mjs --json"
+    },
+    "targeted_regression": {
+      "files": 10,
+      "tests": 167,
+      "passed": 167,
+      "failed": 0,
+      "skipped": 0,
+      "duration_ms": 5705,
+      "first_failure_evidence": "initial run missing playwright-core: 160 pass / 7 fail; log retained; fixed dependency env and reran AA63 7/7 then 10 files 167/167 without changing tests or floor",
+      "source": "AZ 实跑"
+    },
+    "av63_delivery_report": {
+      "task_full": "5050 total / 5048 passed / 0 failed / 2 skipped (dist-src, A-track resources)",
+      "union": "219/219",
+      "lead_export": "11 files incl task 206/206; overlaps union, do not sum",
+      "source": "任务输入外部回报，与 AZ 实跑分列、不累计"
+    },
+    "not_verified_or_remaining": [
+      "P0-3 not closed: task_create still partial, scope not wired (needs product decision); task_update complete",
+      "Tool contract 17 partial / 60 missing; search_tools not wired (loadable=0); browser partial actions; ask_user/knowledge_search restricted persistent support",
+      "Real models, real gateway/proxy E2E, WKWebView cross-process locks/storage visibility/persistence, old macOS private window limitation, and real desktop/device full chain not verified",
+      "Local isolated candidate not merged/pushed/packaged/installed/cutover; formal gate pending rc=6; actual install remains 83258131…",
+      "Language only core UI zh-CN/en-US; offline historical sub-suites not Next capability; pnpm frozen lock used, npm ci not verified"
+    ],
+    "note": "本组只复核并记录候选，未打包、未重装、未合并、未推送；未声明真实模型、桌面端、回滚、完整工具面或全部 P0/P1 通过。"
+  },
+  "previous_verified_measurements_second_batch_ac": {
     "verified_at": "2026-12-20",
     "scope": "第二批本地整合候选 audit-AC-1797714276 @ 5a530d00（树 5deaebc9…），基线 feat/frontend-pure-source @ 2e35dbbd（经第一批 S a03db25c、第二批 Z 8edf499b）；本地隔离候选，未合回 feat/dev/main、未推送、未安装，正式门禁 pending，不能上线。",
     "source_ref": "AD 组 2026-12-20 在本树独立复算 audit-next-ipc / tool-contract / verify:ipc / verify:arch / 正式门禁与文档清单；全量 npm test、离线、Rust 与 Chromium 回归引用 AC 交付记录（任务输入）并注明来源，非 AD 实跑",
