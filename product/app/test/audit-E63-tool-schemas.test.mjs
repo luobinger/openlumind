@@ -17,7 +17,7 @@ const { ChatOrchestrator } = await import("../src-next/app/chatOrchestrator.ts")
 const { GatewayClient } = await import("../src-next/core/gateway/index.ts");
 const { ChatStore } = await import("../src-next/features/chat/engine/index.ts");
 const { MemoryStorage } = await import("../src-next/core/storage/index.ts");
-const catalog = JSON.parse(readFileSync(new URL("../../server/prompts/tools_01431.json", import.meta.url)))
+const catalog = JSON.parse(readFileSync(new URL("../../local_brain_gateway/next_resources/prompts_v3/tools_01431.json", import.meta.url)))
   .map(t => t.function);
 const dynamicMcpTools = buildDynamicMcpTools([{ name: "fixture", enabled: true, tools: [
   { name: "demo", input_schema: { type: "object", properties: { action: { enum: ["custom"] } } } },

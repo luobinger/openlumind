@@ -56,8 +56,47 @@ def test_inject_v3_uses_144_and_policy():
 
 
 def test_v2_tool_map_still_142():
-    # default path must remain the 0908 catalog (142) — not regressed by S6
-    assert len(brain.TOOL_BY_NAME) == 142, len(brain.TOOL_BY_NAME)
+    # 默认入口（Next 独立资源）加载 next_resources/prompts_v3/tools.json (144)；
+    # 历史 0908 目录 (142) 仅经非分发兼容启动器显式加载，两入口不得混用。
+    import pathlib
+    import subprocess
+
+    gateway_dir = os.path.abspath(os.path.join(HERE, "..", "..", "local_brain_gateway"))
+    next_prompts = pathlib.Path(gateway_dir, "next_resources", "prompts_v3").resolve()
+    legacy_prompts = pathlib.Path(gateway_dir, "legacy_resources", "prompts").resolve()
+    compat_launcher = pathlib.Path(HERE, "..", "..", "legacy-compat", "gateway_profile.py").resolve()
+
+    assert pathlib.Path(brain.PROMPTS_DIR).resolve() == next_prompts, brain.PROMPTS_DIR
+    assert len(brain.TOOL_BY_NAME) == 144, len(brain.TOOL_BY_NAME)
+
+    base_env = {k: v for k, v in os.environ.items()
+                if k not in ("OPENLUMIND_PROFILE", "PROMPTS_DIR", "KNOWLEDGE_DIR", "OPENLUMIND_PROMPTS_V3_DIR")}
+    base_env["PYTHONDONTWRITEBYTECODE"] = "1"
+    compat = subprocess.run(
+        [sys.executable, str(compat_launcher), "--gateway-dir", gateway_dir, "--exec",
+         sys.executable, "-c",
+         "import pathlib, sys; sys.path.insert(0, sys.argv[1]); import brain; "
+         "assert pathlib.Path(brain.PROMPTS_DIR).resolve() == pathlib.Path(sys.argv[2]).resolve(), brain.PROMPTS_DIR; "
+         "assert len(brain.TOOL_BY_NAME) == 142, len(brain.TOOL_BY_NAME); "
+         "assert len(brain.TOOL_BY_NAME_V3) == 144, len(brain.TOOL_BY_NAME_V3); "
+         "assert len(brain.TOOL_BY_NAME_01431) == 92, len(brain.TOOL_BY_NAME_01431); "
+         "print('COMPAT-142-OK')",
+         gateway_dir, str(legacy_prompts)],
+        env=base_env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert compat.returncode == 0 and "COMPAT-142-OK" in compat.stdout, compat.stderr or compat.stdout
+
+    direct_legacy = subprocess.run(
+        [sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import brain", gateway_dir],
+        env=dict(base_env, OPENLUMIND_PROFILE="legacy"),
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert direct_legacy.returncode != 0 and "PROMPTS_DIR" in direct_legacy.stderr, direct_legacy.stderr
 
 
 def test_v3_default_on_with_escape():

@@ -69,7 +69,7 @@ const { readSecuritySettings, writeSecuritySettings } = await import(
 );
 
 const CATALOG = JSON.parse(
-  readFileSync(resolve(PRODUCT_DIR, "server/prompts/tools_01431.json"), "utf8"),
+  readFileSync(resolve(PRODUCT_DIR, "local_brain_gateway/next_resources/prompts_v3/tools_01431.json"), "utf8"),
 ).map((entry) => entry.function);
 const CATALOG_MAP = Object.fromEntries(CATALOG.map((fn) => [fn.name, fn]));
 const CATALOG_NAMES = CATALOG.map((fn) => fn.name);
