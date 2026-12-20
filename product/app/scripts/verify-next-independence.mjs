@@ -560,7 +560,6 @@ export function compileRules(rulesInput) {
     legacyDirectories,
     legacyFragments,
     legacyFragmentRegexes: legacyFragments.map((entry) => compileLegacyFragmentRegex(entry.lower)),
-    legacyDirectoryRegexes: legacyDirectories.map((entry) => compileLegacyFragmentRegex(entry.lower)),
     requiredCoverage: rules.requiredCoverage,
   };
 }
@@ -576,16 +575,54 @@ function compileLegacyFragmentRegex(fragmentLower) {
   return new RegExp(`(?<![a-z0-9_-])${escaped}(?![a-z0-9_-])`, "gi");
 }
 
-function pathContainsSegmentSequence(normalizedPath, sequenceLower) {
-  if (!normalizedPath || !sequenceLower) return false;
-  let index = normalizedPath.indexOf(sequenceLower);
+function findPathSegmentSequenceIndex(normalizedPath, sequenceLower, fromIndex = 0) {
+  if (!normalizedPath || !sequenceLower) return -1;
+  let index = normalizedPath.indexOf(sequenceLower, fromIndex);
   while (index >= 0) {
     const before = index === 0 ? "" : normalizedPath[index - 1];
     const after = normalizedPath[index + sequenceLower.length] ?? "";
-    if ((before === "" || before === "/") && (after === "" || after === "/")) return true;
+    if ((before === "" || before === "/") && (after === "" || after === "/")) return index;
     index = normalizedPath.indexOf(sequenceLower, index + 1);
   }
-  return false;
+  return -1;
+}
+
+const PATH_SEGMENT_CONTINUATION_RE = /[a-z0-9_.%-]/;
+
+function findDirectoryTextIndex(textLower, sequenceLower, fromIndex = 0) {
+  if (!textLower || !sequenceLower) return -1;
+  let index = textLower.indexOf(sequenceLower, fromIndex);
+  while (index >= 0) {
+    const before = index === 0 ? "" : textLower[index - 1];
+    const after = textLower[index + sequenceLower.length] ?? "";
+    const beforeOk = before === "" || !PATH_SEGMENT_CONTINUATION_RE.test(before);
+    const afterOk = after === "" || !PATH_SEGMENT_CONTINUATION_RE.test(after);
+    if (beforeOk && afterOk) return index;
+    index = textLower.indexOf(sequenceLower, index + 1);
+  }
+  return -1;
+}
+
+function pathContainsSegmentSequence(normalizedPath, sequenceLower) {
+  return findPathSegmentSequenceIndex(normalizedPath, sequenceLower) >= 0;
+}
+
+function countDirectoryTextMatches(textLower, sequenceLower) {
+  let count = 0;
+  let index = findDirectoryTextIndex(textLower, sequenceLower);
+  while (index >= 0) {
+    count += 1;
+    index = findDirectoryTextIndex(textLower, sequenceLower, index + sequenceLower.length);
+  }
+  return count;
+}
+
+function markPathSegmentSequenceSpans(normalizedPath, sequenceLower, mark) {
+  let index = findPathSegmentSequenceIndex(normalizedPath, sequenceLower);
+  while (index >= 0) {
+    mark(index, index + sequenceLower.length);
+    index = findPathSegmentSequenceIndex(normalizedPath, sequenceLower, index + sequenceLower.length);
+  }
 }
 
 export function isUnderLegacyDirectory(relPath, compiled) {
@@ -829,16 +866,8 @@ export function createMatcher(rulesInput) {
           if (range.end > range.start && range.start < end && range.end > start) marked[index] = true;
         }
       };
-      for (const regex of compiled.legacyDirectoryRegexes) {
-        regex.lastIndex = 0;
-        let match;
-        while ((match = regex.exec(lower)) !== null) {
-          if (!match[0]) {
-            regex.lastIndex += 1;
-            continue;
-          }
-          markSpan(match.index, match.index + match[0].length);
-        }
+      for (const entry of compiled.legacyDirectories) {
+        markPathSegmentSequenceSpans(lower, entry.lower, markSpan);
       }
       for (const regex of compiled.legacyFragmentRegexes) {
         regex.lastIndex = 0;
@@ -875,16 +904,8 @@ export function createMatcher(rulesInput) {
             if (range.end > range.start && range.start < end && range.end > start) marked[index] = true;
           }
         };
-        for (const regex of compiled.legacyDirectoryRegexes) {
-          regex.lastIndex = 0;
-          let match;
-          while ((match = regex.exec(decodedLowerJoined)) !== null) {
-            if (!match[0]) {
-              regex.lastIndex += 1;
-              continue;
-            }
-            markDecodedSpan(match.index, match.index + match[0].length);
-          }
+        for (const entry of compiled.legacyDirectories) {
+          markPathSegmentSequenceSpans(decodedLowerJoined, entry.lower, markDecodedSpan);
         }
         for (const regex of compiled.legacyFragmentRegexes) {
           regex.lastIndex = 0;
@@ -932,16 +953,25 @@ export function createMatcher(rulesInput) {
     },
     legacyFragmentMatches(text) {
       const normalized = toPosix(text).toLowerCase();
-      const matched = [];
-      for (let index = 0; index < compiled.legacyDirectories.length; index += 1) {
-        const regex = compiled.legacyDirectoryRegexes[index];
-        regex.lastIndex = 0;
-        if (regex.test(normalized)) matched.push(compiled.legacyDirectories[index].raw);
+      const variants = new Set([normalized]);
+      let decoded = normalized;
+      for (let round = 0; round < 2 && /%[0-9a-f]{2}/.test(decoded); round += 1) {
+        decoded = decodePercentOnce(decoded);
+        variants.add(decoded);
       }
-      for (let index = 0; index < compiled.legacyFragments.length; index += 1) {
-        const regex = compiled.legacyFragmentRegexes[index];
-        regex.lastIndex = 0;
-        if (regex.test(normalized)) matched.push(compiled.legacyFragments[index].raw);
+      const matched = [];
+      const addMatch = (raw) => {
+        if (!matched.includes(raw)) matched.push(raw);
+      };
+      for (const variant of variants) {
+        for (const entry of compiled.legacyDirectories) {
+          if (findDirectoryTextIndex(variant, entry.lower) >= 0) addMatch(entry.raw);
+        }
+        for (let index = 0; index < compiled.legacyFragments.length; index += 1) {
+          const regex = compiled.legacyFragmentRegexes[index];
+          regex.lastIndex = 0;
+          if (regex.test(variant)) addMatch(compiled.legacyFragments[index].raw);
+        }
       }
       return matched;
     },
@@ -1208,7 +1238,7 @@ function resolvePathCandidates(value, fileRel, context, options = {}) {
     }
     const lower = normalizedAbs.toLowerCase();
     for (const entry of context.compiled.legacyDirectories) {
-      if (boundaryFragmentMatch(lower, entry.lower)) return true;
+      if (pathContainsSegmentSequence(lower, entry.lower)) return true;
     }
     for (const entry of context.compiled.legacyFragments) {
       if (boundaryFragmentMatch(lower, entry.lower)) return true;
@@ -1783,9 +1813,8 @@ function countRegexMatches(regex, text) {
 function countLegacyMatches(text, compiled) {
   const lower = toPosix(String(text ?? "")).toLowerCase();
   const counts = new Map();
-  for (let index = 0; index < compiled.legacyDirectories.length; index += 1) {
-    const entry = compiled.legacyDirectories[index];
-    const count = countRegexMatches(compiled.legacyDirectoryRegexes[index], lower);
+  for (const entry of compiled.legacyDirectories) {
+    const count = countDirectoryTextMatches(lower, entry.lower);
     if (count > 0) counts.set(entry.raw, Math.max(counts.get(entry.raw) ?? 0, count));
   }
   for (let index = 0; index < compiled.legacyFragments.length; index += 1) {

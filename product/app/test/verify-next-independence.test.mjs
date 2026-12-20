@@ -440,6 +440,57 @@ test("matcher handles variants, boundaries and ordinary English false positives"
   assert.deepEqual(matcher.legacyFragmentMatches("a/zzlegacy-frag/b"), ["zzlegacy-frag"]);
 });
 
+test("directory rules stay segment-bounded and do not over-redact adjacent Next paths", (t) => {
+  const fixture = createFixture(t);
+  const rules = baseRules({
+    legacyDirectories: ["product/app/zzlegacy-src", "product/app/src"],
+    legacyDirectoryFragments: [],
+  });
+  const matcher = createMatcher(rules);
+  const compiled = compileRules(rules);
+
+  const neutralPaths = [
+    "product/app/src-next/App.tsx",
+    "product/app/src-next",
+    "product/app/src-tauri/binaries/app",
+    "product/app/src%2Dnext/App.tsx",
+  ];
+  for (const neutral of neutralPaths) {
+    assert.equal(matcher.legacyPath(neutral), false, neutral);
+    assert.deepEqual(matcher.legacyFragmentMatches(neutral), [], neutral);
+    assert.equal(matcher.redactPath(neutral), neutral, neutral);
+    assert.equal(isUnderLegacyDirectory(neutral, compiled), false, neutral);
+  }
+
+  assert.equal(matcher.legacyPath("product/app/src/legacy.ts"), true);
+  assert.deepEqual(matcher.legacyFragmentMatches("product/app/src/legacy.ts"), ["product/app/src"]);
+  assert.deepEqual(matcher.legacyFragmentMatches('see "product/app/src" here'), ["product/app/src"]);
+  assert.deepEqual(matcher.legacyFragmentMatches("product/app/src-next/App.tsx"), []);
+  assert.deepEqual(matcher.legacyFragmentMatches("product/app/src%2Findex.ts"), ["product/app/src"]);
+  assert.equal(matcher.redactPath("product/app/src/legacy.ts"), "<redacted>/legacy.ts");
+  assert.equal(matcher.redactPath("other/product/app/src/legacy.ts"), "other/<redacted>/legacy.ts");
+  assert.equal(matcher.redactPath("product/app/src%2Findex.ts"), "<redacted>");
+
+  writeRel(fixture.repo, "product/app/src-next/real.ts", "export const ok = true;\n");
+  writeRel(fixture.repo, "product/app/src-next/imports.ts", [
+    'import legacy from "/opt/product/app/src/legacy.js";',
+    'import safe from "/opt/product/app/src-next/safe.js";',
+  ].join("\n") + "\n");
+  writeRel(fixture.repo, "product/app/src/legacy.ts", "export const old = true;\n");
+  writeRel(fixture.repo, "design/status/HANDOFF.md", 'Current note: moved from "product/app/src" directory.\n');
+  writeRel(fixture.repo, "design/status/neutral.md", "Next lives in product/app/src-next and product/app/src-tauri.\n");
+  symlinkSync("./real.ts", join(fixture.repo, "product/app/src-next/link-safe"));
+  symlinkSync("../src", join(fixture.repo, "product/app/src-next/link-legacy-dir"));
+
+  const report = verifyNextIndependence({ rules, root: fixture.repo });
+  const buildFindings = report.blockingFindings.filter((finding) => finding.category === "build-input");
+  assert.deepEqual(buildFindings.map((finding) => finding.location), ["product/app/src-next/imports.ts:1"]);
+  assert.ok(report.blockingFindings.some((finding) => finding.location === "design/status/HANDOFF.md:1" && finding.category === "legacy-path"));
+  assert.equal(report.blockingFindings.some((finding) => finding.location.startsWith("design/status/neutral.md")), false);
+  assert.equal(report.blockingFindings.some((finding) => finding.location === "product/app/src-next/link-safe"), false);
+  assert.ok(report.blockingFindings.some((finding) => finding.category === "symlink" && finding.location === "product/app/src-next/link-legacy-dir"));
+});
+
 test("path classification separates active, frozen, history, attribution and dependency classes", (t) => {
   const fixture = createFixture(t);
   writeRel(fixture.repo, "product/app/package.json", JSON.stringify({
