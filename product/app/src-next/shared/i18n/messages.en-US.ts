@@ -29,7 +29,7 @@ export const enUS: Record<MessageKey, string> = {
   "settings.loadFailedDefault": "Failed to load settings module",
   "settings.untranslatedTitle": "This page is not translated into English yet",
   "settings.untranslatedBody":
-    "Only General, Agent, Privacy & Security, and the settings shell are translated so far. Other settings pages and some panels remain in Chinese instead of pretending to be supported.",
+    "Only General, Appearance, Editor, Agent, Privacy & Security, and the settings shell are translated so far. Other settings pages and some panels remain in Chinese instead of pretending to be supported.",
   "settings.wholePage": "Whole page",
   "sections.selectPlaceholder": "Select",
   "sections.itemsCount": "{count} items",
@@ -110,7 +110,7 @@ export const enUS: Record<MessageKey, string> = {
   "general.section.team": "Team",
   "general.language.label": "Software language",
   "general.language.hint":
-    "Simplified Chinese by default. Your choice applies immediately and becomes the global preference for AI replies and tool descriptions. Only Simplified Chinese and English are offered: English currently covers General settings, Agent, Privacy & Security, the settings shell, and the workbench core; other settings pages and some panels remain in Chinese.",
+    "Simplified Chinese by default. Your choice applies immediately and becomes the global preference for AI replies and tool descriptions. Only Simplified Chinese and English are offered: English currently covers General settings, Appearance, Editor, Agent, Privacy & Security, the settings shell, and the workbench core; other settings pages and some panels remain in Chinese.",
   "general.language.option.zh": "简体中文 (zh-CN)",
   "general.language.option.en": "English (en-US)",
   "general.language.saved":
@@ -167,6 +167,268 @@ export const enUS: Record<MessageKey, string> = {
     "When enabled, OpenLumind can split work across parallel subagents with multiple models. 团队 多智能体 子智能体 team",
   "search.general.reset.hint":
     "Resets appearance and editor options to defaults without touching AI model switches. 恢复默认设置 恢复默认 重置 语言 缩放 通知 主题 阅读 编辑器 外观",
+
+  // ---- Appearance settings ----
+  "appearance.description":
+    "Choose the app's light or dark appearance from the thumbnails; clicking applies it to the whole IDE immediately.",
+  "appearance.section.reading": "Reading typography",
+  "appearance.section.layout": "Interface mode",
+  "appearance.section.xiaodai": "XiaoDai",
+  "appearance.section.appIcon": "App icon",
+  "appearance.section.skin": "App skin",
+  "appearance.theme.light": "Light",
+  "appearance.theme.dark": "Dark",
+  "appearance.bodyFontSize.label": "Body font size",
+  "appearance.bodyFontSize.hint":
+    "Font size for chat body text and AI replies (14–20 px).",
+  "appearance.readingSettings.label": "Reading settings",
+  "appearance.readingSettings.hint":
+    "Body font, reading density, width, line height, paragraph spacing, palette, and code theme.",
+  "appearance.readingSettings.button": "Reading settings · {font} · {size} px",
+  "appearance.step.decrease": "Decrease {label}",
+  "appearance.step.increase": "Increase {label}",
+  "appearance.step.valueAria": "{label} (px)",
+  "appearance.layout.label": "Layout",
+  "appearance.layout.hint":
+    "Editor arranges files, editor, and assistant side by side; Agent centers the conversation and opens files and terminal on demand.",
+  "appearance.layout.option.ide.label": "Editor",
+  "appearance.layout.option.ide.description":
+    "Files, editor, and assistant side by side",
+  "appearance.layout.option.desktop.label": "Agent",
+  "appearance.layout.option.desktop.description":
+    "Conversation first; files and terminal open on demand",
+  "appearance.newLook.label": "New look",
+  "appearance.newLook.hint":
+    "This version uses the new workbench; switching to the previous version is not supported yet.",
+  "appearance.newLook.badge": "Fixed on",
+  "appearance.uiZoom.label": "Interface zoom",
+  "appearance.uiZoom.hint":
+    "Scales all interface content up or down and applies immediately when selected.",
+  "appearance.openingAnimation.label": "Opening animation",
+  "appearance.openingAnimation.hint":
+    "Playing an animation on first launch is not supported yet.",
+  "appearance.replayIntro.label": "Replay intro",
+  "appearance.replayIntro.hint":
+    "Replaying the layout tour and opening animation is not supported yet.",
+  "appearance.xiaodai.show.label": "Show XiaoDai",
+  "appearance.xiaodai.show.hint": "This version has no desktop pet.",
+  "appearance.xiaodai.workshop.label": "XiaoDai workshop",
+  "appearance.xiaodai.workshop.hint":
+    "Switching characters and independent desktop display are not supported yet.",
+  "appearance.xiaodai.weather.label": "Weather",
+  "appearance.xiaodai.weather.hint": "Weather linkage is not supported yet.",
+  "appearance.xiaodai.reminders.label": "Reminders",
+  "appearance.xiaodai.reminders.hint":
+    "Custom reminder actions are not supported yet.",
+  "appearance.appIcon.label": "App icon",
+  "appearance.appIcon.hint":
+    "Currently uses the OpenLumind icon; customization is not supported yet.",
+  "appearance.skin.label": "Custom app skin",
+  "appearance.skin.hint":
+    "Custom backgrounds and transparency are not supported yet.",
+  "appearance.followSystem.label": "Follow system",
+  "appearance.followSystem.hintSystem":
+    "Appearance currently follows the system.",
+  "appearance.followSystem.hintManual":
+    "Currently using the manually selected appearance.",
+  "appearance.windowMaterial.label": "Window material",
+  "appearance.windowMaterial.hint":
+    "Determined by the current platform and transparency settings.",
+  "appearance.windowMaterial.native": "Native transparent material",
+  "appearance.windowMaterial.solid": "Solid background mode",
+  "appearance.readingDialog.title": "Reading settings",
+  "appearance.readingDialog.subtitle": "Shared by IDE and Agent",
+  "appearance.readingDialog.reset": "Reset to defaults",
+  "appearance.readingDialog.done": "Done",
+  "appearance.field.font": "Body font",
+  "appearance.field.size": "Font size",
+  "appearance.field.density": "Reading density",
+  "appearance.field.width": "Reading width",
+  "appearance.field.leading": "Line height",
+  "appearance.field.gap": "Paragraph spacing",
+  "appearance.field.palette": "Text palette",
+  "appearance.field.codeTheme": "Code theme",
+  "appearance.suffix.px": " px",
+  "appearance.suffix.width": " chars",
+  "appearance.suffix.leading": "×",
+  "appearance.density.compact": "Compact",
+  "appearance.density.standard": "Standard",
+  "appearance.density.comfortable": "Comfortable",
+  "appearance.density.custom": "Custom",
+  "appearance.font.system": "System sans-serif",
+  "appearance.font.songti": "Songti serif",
+  "appearance.font.kaiti": "Kaiti serif",
+  "appearance.palette.rose": "Pine Smoke Rose",
+  "appearance.palette.teal": "Misty Teal",
+  "appearance.palette.caramel": "Cashmere Caramel",
+  "appearance.palette.mono": "Monochrome",
+  "appearance.codeTheme.follow": "Follow interface",
+  "appearance.codeTheme.porcelain": "Porcelain White",
+  "appearance.codeTheme.graphite": "Graphite",
+  "appearance.preview.aria": "Typography sample",
+  "appearance.preview.label": "Live preview · Sample",
+  "appearance.preview.title": "Pump station flow retest",
+  "appearance.preview.p1a":
+    "Retest result: at the same outlet pressure, the second flow reading dropped by ",
+  "appearance.preview.p1b":
+    ", and the oil temperatures of the two runs differed by 8 °C.",
+  "appearance.preview.h2": "How to rule out temperature effects",
+  "appearance.preview.h3": "Retest order",
+  "appearance.preview.p2a":
+    "Unify the test conditions first, then compare flow at different oil temperatures. ",
+  "appearance.preview.p2mark": "Key finding",
+  "appearance.preview.p2b":
+    " should be judged against the test records; ",
+  "appearance.preview.p2em": "temperature rise",
+  "appearance.preview.p2c": " cannot be ignored.",
+  "appearance.preview.li1":
+    "After verifying the shaft speed (±0.2% accuracy), keep it consistent across both runs.",
+  "appearance.preview.li2":
+    "Record the flow once the oil temperature stabilizes.",
+  "appearance.preview.quote":
+    "A difference between two flow readings alone cannot prove the pump is worn.",
+  "appearance.preview.th.condition": "Condition",
+  "appearance.preview.th.temperature": "Temperature",
+  "appearance.preview.th.flow": "Flow",
+  "appearance.preview.td.initial": "Initial run",
+  "appearance.preview.td.retest": "Retest",
+  "appearance.preview.p3a": "Use ",
+  "appearance.preview.p3b": " to recalculate the difference.",
+
+  // ---- Search index (appearance rows) ----
+  "search.appearance.light.hint":
+    "Light theme appearance. 浅色 主题 外观 theme light",
+  "search.appearance.dark.hint":
+    "Dark theme appearance. 深色 主题 外观 theme dark",
+  "search.appearance.followSystem.hint":
+    "Follow the system appearance. 当前使用手动选择的外观。跟随系统 系统浅色 深色 外观 follow system",
+  "search.appearance.windowMaterial.hint":
+    "Determined by the current platform and transparency settings. 由当前平台和透明度设置决定。实底模式 原生透明材质 材质 窗口 window material",
+  "search.appearance.bodyFontSize.hint":
+    "Font size for chat body text and AI replies (14–20 px). 聊天正文和 AI 回复的字号（14–20 px）。对话字号 聊天字号 正文字体大小 正文大小 阅读 字号 body font size",
+  "search.appearance.readingSettings.hint":
+    "Body font, reading density, width, line height, paragraph spacing, palette, and code theme. 正文字体、阅读密度、宽度、行距、段间距、配色和代码主题。正文阅读 正文字体 阅读密度 阅读宽度 行距 段间距 正文配色 代码主题 字体 配色 阅读 reading settings",
+  "search.appearance.layout.hint":
+    "Editor arranges files, editor, and assistant side by side; Agent centers the conversation and opens files and terminal on demand. 编辑器为三栏并排；智能体以对话为中心，文件与终端按需打开。界面模式 布局 IDE Agent 编辑器 智能体 layout",
+  "search.appearance.newLook.hint":
+    "This version uses the new workbench; switching to the previous version is not supported yet. 当前版本使用新版工作台，暂不支持切换旧版。新外观 旧版 外观 界面模式 new look",
+  "search.appearance.uiZoom.hint":
+    "Scales all interface content up or down and applies immediately. 整体放大或缩小所有界面内容，随选择立即生效。缩放 zoom 界面缩放 放大 缩小 界面 ui zoom",
+  "search.appearance.openingAnimation.hint":
+    "Playing an animation on first launch is not supported yet. 暂不支持首次启动时播放动画。开场动画 开场 首次启动 动画 opening animation",
+  "search.appearance.replayIntro.hint":
+    "Replaying the layout tour and opening animation is not supported yet. 暂不支持重播布局引导和开场动画。重看开场 重播 布局引导 播放 开场 replay intro",
+  "search.appearance.showXiaodai.hint":
+    "This version has no desktop pet. 当前版本没有桌面宠物。小戴 吉祥物 桌面宠物 显示小戴 show xiaodai",
+  "search.appearance.xiaodaiWorkshop.hint":
+    "Switching characters and independent desktop display are not supported yet. 暂不支持切换角色和独立桌面显示。小戴工坊 小戴 像素 工坊 角色 xiaodai workshop",
+  "search.appearance.weather.hint":
+    "Weather linkage is not supported yet. 暂不支持天气联动。天气 小戴 换装 温度 提醒 weather",
+  "search.appearance.reminders.hint":
+    "Custom reminder actions are not supported yet. 暂不支持自定义提醒动作。提醒 小戴 带伞 保暖 熬夜 reminders",
+  "search.appearance.appIcon.hint":
+    "Currently uses the OpenLumind icon; customization is not supported yet. 当前使用 OpenLumind 图标，暂不支持自定义。软件图标 应用图标 上传图标 logo 浏览器标签图标 图标 app icon",
+  "search.appearance.skin.hint":
+    "Custom backgrounds and transparency are not supported yet. 暂不支持自定义背景图和透明度。软件皮肤 皮肤 背景图 透明度 自定义软件皮肤 app skin",
+
+  // ---- Editor settings ----
+  "editor.description":
+    "Font, display, and automation for the code editor. These show the real fixed runtime values; writable preference ports are not connected yet.",
+  "editor.section.font": "Font",
+  "editor.section.display": "Display",
+  "editor.section.automation": "Automation",
+  "editor.section.terminal": "Terminal",
+  "editor.font.label": "Font",
+  "editor.font.hint":
+    "The editor currently uses the runtime monospace font stack; selectable fonts have no settings port yet.",
+  "editor.font.value": "Default · system monospace stack",
+  "editor.fontSize.label": "Editor font size",
+  "editor.fontSize.hint":
+    "The real font size EditorPanel uses when creating Monaco.",
+  "editor.lineHeight.label": "Line height",
+  "editor.lineHeight.hint":
+    "No line height is set explicitly; Monaco uses automatic line height.",
+  "editor.lineHeight.value": "0 · Auto",
+  "editor.wordWrap.label": "Word wrap",
+  "editor.wordWrap.hint": "Monaco does not enable word wrap right now.",
+  "editor.wordWrap.value": "Off",
+  "editor.tabSize.label": "Tab width",
+  "editor.tabSize.hint": "Fixed creation parameter in EditorPanel.",
+  "editor.renderWhitespace.label": "Show whitespace",
+  "editor.renderWhitespace.hint": "Monaco default is not overridden.",
+  "editor.renderWhitespace.value": "Hidden",
+  "editor.cursorBlinking.label": "Cursor blinking",
+  "editor.cursorBlinking.hint": "Uses the Monaco default blinking.",
+  "editor.cursorBlinking.value": "Blink",
+  "editor.minimap.label": "Code minimap",
+  "editor.minimap.hint":
+    "EditorPanel explicitly passes minimap.enabled=false.",
+  "editor.minimap.value": "Off",
+  "editor.stickyScroll.label": "Sticky scroll",
+  "editor.stickyScroll.hint": "Currently uses the Monaco default.",
+  "editor.stickyScroll.value": "On",
+  "editor.bracketPairColorization.label": "Bracket pair colorization",
+  "editor.bracketPairColorization.hint": "Currently uses the Monaco default.",
+  "editor.bracketPairColorization.value": "On",
+  "editor.autosave.label": "Auto save",
+  "editor.autosave.detail":
+    "Currently manual save (⌘S) with conflict protection; there is no auto-save interval or save-on-blur port.",
+  "editor.autosave.badge": "Manual save",
+  "editor.rewriteIdentifiers.label": "Automatically rewrite identifier spelling",
+  "editor.rewriteIdentifiers.detail":
+    "Missing the edit_rewrite policy switch and editor write-back confirmation port.",
+  "editor.translateIdentifiers.label": "AI auto-translate Chinese identifiers",
+  "editor.translateIdentifiers.detail":
+    "Missing an explicit enable switch, preview, and rollback port.",
+  "editor.inlineCompletion.label": "Editor inline completion",
+  "editor.inlineCompletion.detail":
+    "Missing the inline completion service and privacy-tier integration.",
+  "editor.terminalFontSize.label": "Terminal font size",
+  "editor.terminalFontSize.hint":
+    "The real value TerminalPanel uses when creating xterm.",
+  "editor.terminalLineHeight.label": "Terminal line height",
+  "editor.terminalLineHeight.hint":
+    "The real value TerminalPanel uses when creating xterm.",
+  "editor.scrollback.label": "Scrollback lines",
+  "editor.scrollback.hint":
+    "TerminalPanel currently fixes scrollback; no settings port is connected yet.",
+  "editor.scrollback.value": "3,500 lines",
+
+  // ---- Search index (editor rows) ----
+  "search.editor.font.hint":
+    "The editor currently uses the runtime monospace font stack; selectable fonts have no settings port yet. 默认 · 系统等宽栈 SF Mono 字体 font monospace",
+  "search.editor.fontSize.hint":
+    "The real font size EditorPanel uses when creating Monaco. 13 px 编辑器字号 字号 px 字体大小 editor font size",
+  "search.editor.lineHeight.hint":
+    "No line height is set explicitly; Monaco uses automatic line height. 0 = 自动 行高 line height",
+  "search.editor.wordWrap.hint":
+    "Monaco does not enable word wrap right now. 关闭 自动换行 wrap word wrap",
+  "search.editor.tabSize.hint":
+    "Fixed creation parameter in EditorPanel. Tab 宽度 缩进 2 tab size",
+  "search.editor.renderWhitespace.hint":
+    "Monaco default is not overridden. 不显示 显示空白字符 仅选区 空白字符 whitespace",
+  "search.editor.cursorBlinking.hint":
+    "Uses the Monaco default blinking. 闪烁 平滑 光标动画 cursor blinking",
+  "search.editor.minimap.hint":
+    "EditorPanel explicitly passes minimap.enabled=false. 关闭 代码缩略图 minimap 缩略图 minimap",
+  "search.editor.stickyScroll.hint":
+    "Currently uses the Monaco default. 开启 粘性滚动 sticky sticky scroll",
+  "search.editor.bracketPairColorization.hint":
+    "Currently uses the Monaco default. 开启 括号配对着色 括号配对 着色 bracket pair",
+  "search.editor.autosave.hint":
+    "Currently manual save (⌘S) with conflict protection; there is no auto-save interval or save-on-blur port. 手动保存 自动保存 保存 autosave auto save",
+  "search.editor.rewriteIdentifiers.hint":
+    "Missing the edit_rewrite policy switch and editor write-back confirmation port. 把只和关键字差一个字母的词改掉。自动改写 标识符 拼写 关键字 rewrite identifier",
+  "search.editor.translateIdentifiers.hint":
+    "Missing an explicit enable switch, preview, and rollback port. 让模型把中文标识符翻成英文名，每次都算一次模型费用。自动保存 翻译 中文标识符 AI 模型 translate chinese identifiers model",
+  "search.editor.inlineCompletion.hint":
+    "Missing the inline completion service and privacy-tier integration. 停止打字后，把光标附近的代码发给模型，补出灰色的建议。灰字补全 补全 建议 模型 inline completion ghost text",
+  "search.editor.terminalFontSize.hint":
+    "The real value TerminalPanel uses when creating xterm. 13 px 终端字号 字号 terminal font size",
+  "search.editor.terminalLineHeight.hint":
+    "The real value TerminalPanel uses when creating xterm. 1.4 终端行高 行高 terminal line height",
+  "search.editor.scrollback.hint":
+    "TerminalPanel currently fixes scrollback; no settings port is connected yet. 终端往上翻最多能看到多少行。3,500 行 回滚行数 回滚 行数 scrollback 终端 scrollback lines",
 
   // ---- Agent settings ----
   "agent.description":

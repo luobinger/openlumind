@@ -28,6 +28,10 @@ import {
   setSettingsGroupCollapsedState,
   shouldDefaultCollapseSettingsGroup,
 } from "./settingsModel";
+import {
+  canonicalSettingsSectionTitle,
+  settingsSectionCollapseCandidates,
+} from "./settingsLocale";
 
 // 自定义设置页也消费同一 context（定义在 shared 层以满足跨 feature 依赖边界）。
 export const SettingsSearchTarget = SettingsSearchTargetContext;
@@ -431,21 +435,31 @@ export function SettingsGroupedPage({
   );
 
   const declaredDefault = (section: SettingsSectionDefinition, index: number): boolean =>
-    section.defaultCollapsed ?? shouldDefaultCollapseSettingsGroup(section.title, index);
+    section.defaultCollapsed ??
+    shouldDefaultCollapseSettingsGroup(canonicalSettingsSectionTitle(pageId, section.title), index);
 
   const isCollapsed = (section: SettingsSectionDefinition, index: number): boolean => {
     if (section.collapsible === false) {
       return false;
     }
     const legacy = pageId === "general" ? "settings" : pageId === "security" ? "privacy" : pageId;
-    const stored = savedState[makeSettingsGroupKey(pageId, section.title)] ??
-      savedState[makeSettingsGroupKey(legacy, section.title)];
+    const candidates = settingsSectionCollapseCandidates(pageId, section.title);
+    let stored: boolean | undefined;
+    for (const candidate of candidates) {
+      const value =
+        savedState[makeSettingsGroupKey(pageId, candidate)] ??
+        savedState[makeSettingsGroupKey(legacy, candidate)];
+      if (typeof value === "boolean") {
+        stored = value;
+        break;
+      }
+    }
     return typeof stored === "boolean" ? stored : declaredDefault(section, index);
   };
 
   const persistCollapsed = (section: SettingsSectionDefinition, collapsed: boolean) => {
     const next = setSettingsGroupCollapsedState(
-      makeSettingsGroupKey(pageId, section.title),
+      makeSettingsGroupKey(pageId, canonicalSettingsSectionTitle(pageId, section.title)),
       collapsed,
       storage,
     );
@@ -466,7 +480,8 @@ export function SettingsGroupedPage({
   const toggleAll = () => {
     const next = { ...savedState };
     for (const { section, index } of collapsibleSections) {
-      next[makeSettingsGroupKey(pageId, section.title)] = !anyCollapsed && declaredDefault(section, index);
+      next[makeSettingsGroupKey(pageId, canonicalSettingsSectionTitle(pageId, section.title))] =
+        !anyCollapsed && declaredDefault(section, index);
     }
     writeSettingsGroupsState(next, storage);
     setSavedState(next);

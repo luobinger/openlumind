@@ -128,6 +128,10 @@ export function SettingsPage({
   }, [initialTabId, tabRequest]);
 
   useEffect(() => {
+    setTarget(null);
+  }, [locale]);
+
+  useEffect(() => {
     if (selected >= 0) {
       document.getElementById("settings-hit-" + selected)?.scrollIntoView({ block: "nearest" });
     }

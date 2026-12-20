@@ -6,6 +6,7 @@
  */
 
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { useI18n } from "../../shared/i18n";
 import { Badge, Button, Switch, cn } from "../../shared/ui";
 import {
   SettingsGapList,
@@ -13,6 +14,7 @@ import {
   SettingsRow,
   SettingsSelect,
 } from "./SettingsSections";
+import { localizeAppearanceOption } from "./settingsLocale";
 import {
   applyUiZoomToDocument,
   readGeneralSettings,
@@ -30,6 +32,7 @@ import {
   SETTINGS_READING_SIZES,
   SETTINGS_READING_WIDTHS,
   type ReadingDensityPreset,
+  type ReadingDensityValue,
   type ReadingPalette,
   type ReadingSize,
   type SettingsTabComponentProps,
@@ -55,15 +58,22 @@ const ZOOM_OPTIONS = [
 const LAYOUT_OPTIONS = [
   {
     value: "ide",
-    label: "编辑器",
-    description: "文件、编辑器和助手三栏并排",
+    labelKey: "appearance.layout.option.ide.label",
+    descriptionKey: "appearance.layout.option.ide.description",
   },
   {
     value: "desktop",
-    label: "智能体",
-    description: "以对话为中心，文件与终端按需打开",
+    labelKey: "appearance.layout.option.desktop.label",
+    descriptionKey: "appearance.layout.option.desktop.description",
   },
 ] as const;
+
+const CUSTOM_DENSITY = "自定义" as const;
+
+const DENSITY_OPTIONS: readonly ReadingDensityValue[] = [
+  ...(Object.keys(SETTINGS_READING_DENSITIES) as ReadingDensityPreset[]),
+  CUSTOM_DENSITY,
+];
 
 const noSubscription = () => () => {};
 
@@ -82,10 +92,10 @@ function snapToAllowed<T extends number>(value: number, allowed: readonly T[]): 
 }
 
 function resolvePreviewFontFamily(font: string): string {
-  if (font === "宋体") {
+  if (font === SETTINGS_READING_FONTS[1]) {
     return "'Songti SC', 'STSong', 'SimSun', 'Noto Serif SC', 'Noto Serif CJK SC', serif";
   }
-  if (font === "楷体") {
+  if (font === SETTINGS_READING_FONTS[2]) {
     return "'Kaiti SC', 'STKaiti', 'KaiTi', 'Noto Serif CJK SC', serif";
   }
   return "var(--ol-ui)";
@@ -142,10 +152,10 @@ function resolveCodePreviewColors(
   codeTheme: string,
   resolvedTheme: "light" | "dark",
 ): { bg: string; fg: string } {
-  if (codeTheme === "瓷白") {
+  if (codeTheme === SETTINGS_READING_CODE_THEMES[1]) {
     return { bg: "rgb(246, 248, 250)", fg: "rgb(32, 35, 38)" };
   }
-  if (codeTheme === "石墨") {
+  if (codeTheme === SETTINGS_READING_CODE_THEMES[2]) {
     return { bg: "rgb(27, 30, 34)", fg: "rgb(237, 241, 243)" };
   }
   return resolvedTheme === "dark"
@@ -226,20 +236,21 @@ function StepControl({
   readonly max: number;
   readonly onChange: (next: number) => void;
 }) {
+  const { t } = useI18n();
   return (
     <div className="wb-step">
       <button
         type="button"
-        aria-label={`减小${label}`}
+        aria-label={t("appearance.step.decrease", { label })}
         disabled={value <= min}
         onClick={() => onChange(Math.max(min, value - 1))}
       >
         −
       </button>
-      <output aria-label={`${label}（px）`}>{value}</output>
+      <output aria-label={t("appearance.step.valueAria", { label })}>{value}</output>
       <button
         type="button"
-        aria-label={`增大${label}`}
+        aria-label={t("appearance.step.increase", { label })}
         disabled={value >= max}
         onClick={() => onChange(Math.min(max, value + 1))}
       >
@@ -249,11 +260,12 @@ function StepControl({
   );
 }
 
-function ReadingField<T extends string | number>({ label, value, options, suffix = "", onChange }: {
+function ReadingField<T extends string | number>({ label, value, options, suffix = "", optionLabel, onChange }: {
   label: string;
   value: T;
   options: readonly T[];
   suffix?: string;
+  optionLabel?: (value: T) => string;
   onChange: (value: T) => void;
 }) {
   return (
@@ -264,7 +276,9 @@ function ReadingField<T extends string | number>({ label, value, options, suffix
         if (next !== undefined) onChange(next);
       }}>
         {options.map(item => (
-          <option key={item} value={item} disabled={item === "自定义"}>{item}{suffix}</option>
+          <option key={item} value={item} disabled={String(item) === CUSTOM_DENSITY}>
+            {optionLabel ? optionLabel(item) : String(item)}{suffix}
+          </option>
         ))}
       </select>
     </label>
@@ -276,6 +290,7 @@ export function AppearanceTab({
   generalPort,
   storage,
 }: SettingsTabComponentProps) {
+  const { locale, t } = useI18n();
   const snapshot = appearancePort?.snapshot ?? DEFAULT_APPEARANCE_SNAPSHOT;
   const { reading, density, themeMode, resolvedTheme } = snapshot;
   const materialActive = appearancePort?.materialActive ?? false;
@@ -334,16 +349,24 @@ export function AppearanceTab({
     gap: `${reading.gap}px`,
   };
 
+  const localizeOption = (value: string | number) =>
+    localizeAppearanceOption(String(value), locale);
+  const layoutOptions = LAYOUT_OPTIONS.map((option) => ({
+    value: option.value,
+    label: t(option.labelKey),
+    description: t(option.descriptionKey),
+  }));
+
   const isSystemMode = themeMode === "system";
   const effectiveCard = themeMode === "system" ? resolvedTheme : themeMode;
   return (
     <>
     <SettingsGroupedPage
       pageId="appearance"
-      title="外观"
-      description="用缩略图选择软件的浅色或深色外观，点击后会立即应用到整个 IDE。"
+      title={t("settings.tab.appearance.title")}
+      description={t("appearance.description")}
       storage={storage}
-      revealTitle={appearancePort?.entry === "layout" ? "界面模式" : null}
+      revealTitle={appearancePort?.entry === "layout" ? t("appearance.section.layout") : null}
       revealRequest={appearancePort?.request}
       status={
         appearancePort?.storageStatus ? (
@@ -356,13 +379,13 @@ export function AppearanceTab({
         <div className="appearance-theme-grid" id="appearance-theme">
           <ThemeThumbnailCard
             variant="light"
-            label="浅色"
+            label={t("appearance.theme.light")}
             active={effectiveCard === "light"}
             onSelect={() => appearancePort?.onSetThemeMode("light")}
           />
           <ThemeThumbnailCard
             variant="dark"
-            label="深色"
+            label={t("appearance.theme.dark")}
             active={effectiveCard === "dark"}
             onSelect={() => appearancePort?.onSetThemeMode("dark")}
           />
@@ -371,16 +394,16 @@ export function AppearanceTab({
       sections={[
         {
           id: "appearance-summary",
-          title: "正文阅读",
+          title: t("appearance.section.reading"),
           count: 2,
           children: (
             <>
               <SettingsRow
-                label="正文字号"
-                hint="聊天正文和 AI 回复的字号（14–20 px）。"
+                label={t("appearance.bodyFontSize.label")}
+                hint={t("appearance.bodyFontSize.hint")}
               >
                 <StepControl
-                  label="正文字号"
+                  label={t("appearance.bodyFontSize.label")}
                   value={reading.size}
                   min={SETTINGS_READING_SIZES[0]}
                   max={Math.max(...SETTINGS_READING_SIZES)}
@@ -392,15 +415,18 @@ export function AppearanceTab({
                 />
               </SettingsRow>
               <SettingsRow
-                label="阅读设置"
-                hint="正文字体、阅读密度、宽度、行距、段间距、配色和代码主题。"
+                label={t("appearance.readingSettings.label")}
+                hint={t("appearance.readingSettings.hint")}
               >
                 <button
                   type="button"
                   className="ol-settings-link"
                   onClick={() => dialogRef.current?.showModal()}
                 >
-                  阅读设置 · {reading.font} · {reading.size} px
+                  {t("appearance.readingSettings.button", {
+                    font: localizeAppearanceOption(reading.font, locale),
+                    size: reading.size,
+                  })}
                 </button>
               </SettingsRow>
             </>
@@ -408,136 +434,143 @@ export function AppearanceTab({
         },
         {
           id: "appearance-layout",
-          title: "界面模式",
+          title: t("appearance.section.layout"),
           count: 5,
           children: (
             <>
               <SettingsRow
-                label="布局"
-                hint="编辑器为三栏并排；智能体以对话为中心，文件与终端按需打开。"
+                label={t("appearance.layout.label")}
+                hint={t("appearance.layout.hint")}
               >
                 <SettingsSelect
-                  ariaLabel="界面模式"
+                  ariaLabel={t("appearance.layout.label")}
                   value={appearancePort?.layout ?? "ide"}
-                  options={LAYOUT_OPTIONS}
+                  options={layoutOptions}
                   onChange={(value) =>
                     appearancePort?.onLayout?.(value === "desktop" ? "desktop" : "ide")
                   }
                 />
               </SettingsRow>
-              <SettingsRow label="新外观" hint="当前版本使用新版工作台，暂不支持切换旧版。">
-                <Badge variant="muted">固定开启</Badge>
+              <SettingsRow label={t("appearance.newLook.label")} hint={t("appearance.newLook.hint")}>
+                <Badge variant="muted">{t("appearance.newLook.badge")}</Badge>
               </SettingsRow>
               <SettingsRow
-                label="界面缩放"
-                hint="整体放大或缩小所有界面内容，随选择立即生效。"
+                label={t("appearance.uiZoom.label")}
+                hint={t("appearance.uiZoom.hint")}
               >
                 <SettingsSelect
-                  ariaLabel="界面缩放"
+                  ariaLabel={t("appearance.uiZoom.label")}
                   value={String(generalState.uiZoom)}
                   options={ZOOM_OPTIONS.map(([value, label]) => ({ value, label }))}
                   onChange={updateZoom}
                 />
               </SettingsRow>
               <SettingsGapList items={[
-                { title: "开场动画", detail: "暂不支持首次启动时播放动画。" },
-                { title: "重看开场", detail: "暂不支持重播布局引导和开场动画。" },
+                { title: t("appearance.openingAnimation.label"), detail: t("appearance.openingAnimation.hint") },
+                { title: t("appearance.replayIntro.label"), detail: t("appearance.replayIntro.hint") },
               ]} />
             </>
           ),
         },
         {
-          title: "小戴",
+          title: t("appearance.section.xiaodai"),
           count: 4,
           defaultCollapsed: true,
           children: (
             <SettingsGapList items={[
-              { title: "显示小戴", detail: "当前版本没有桌面宠物。" },
-              { title: "小戴工坊", detail: "暂不支持切换角色和独立桌面显示。" },
-              { title: "天气", detail: "暂不支持天气联动。" },
-              { title: "提醒", detail: "暂不支持自定义提醒动作。" },
+              { title: t("appearance.xiaodai.show.label"), detail: t("appearance.xiaodai.show.hint") },
+              { title: t("appearance.xiaodai.workshop.label"), detail: t("appearance.xiaodai.workshop.hint") },
+              { title: t("appearance.xiaodai.weather.label"), detail: t("appearance.xiaodai.weather.hint") },
+              { title: t("appearance.xiaodai.reminders.label"), detail: t("appearance.xiaodai.reminders.hint") },
             ]} />
           ),
         },
         {
-          title: "应用图标",
+          title: t("appearance.section.appIcon"),
           count: 1,
           children: (
-            <SettingsRow label="软件图标" hint="当前使用 OpenLumind 图标，暂不支持自定义。">
+            <SettingsRow label={t("appearance.appIcon.label")} hint={t("appearance.appIcon.hint")}>
               <span role="img" className="ol-settings-logo" aria-label="OpenLumind" />
             </SettingsRow>
           ),
         },
         {
-          title: "软件皮肤",
+          title: t("appearance.section.skin"),
           count: 1,
-          children: <SettingsGapList items={[{ title: "自定义软件皮肤", detail: "暂不支持自定义背景图和透明度。" }]} />,
+          children: <SettingsGapList items={[{ title: t("appearance.skin.label"), detail: t("appearance.skin.hint") }]} />,
         },
         {
           title: "",
           collapsible: false,
           children: (
             <>
-              <SettingsRow label="跟随系统" hint={isSystemMode ? "当前外观随系统切换。" : "当前使用手动选择的外观。"}>
-                <Switch aria-label="跟随系统" checked={isSystemMode}
+              <SettingsRow
+                label={t("appearance.followSystem.label")}
+                hint={isSystemMode ? t("appearance.followSystem.hintSystem") : t("appearance.followSystem.hintManual")}
+              >
+                <Switch aria-label={t("appearance.followSystem.label")} checked={isSystemMode}
                   onCheckedChange={checked => appearancePort?.onSetThemeMode(checked ? "system" : resolvedTheme)} />
               </SettingsRow>
-              <SettingsRow label="窗口材质" hint="由当前平台和透明度设置决定。">
-                <Badge variant={materialActive ? "accent" : "default"}>{materialActive ? "原生透明材质" : "实底模式"}</Badge>
+              <SettingsRow label={t("appearance.windowMaterial.label")} hint={t("appearance.windowMaterial.hint")}>
+                <Badge variant={materialActive ? "accent" : "default"}>{materialActive ? t("appearance.windowMaterial.native") : t("appearance.windowMaterial.solid")}</Badge>
               </SettingsRow>
             </>
           ),
         },
       ]}
     />
-    <dialog className="ol-reading-dialog" aria-label="阅读设置" ref={dialogRef}
+    <dialog className="ol-reading-dialog" aria-label={t("appearance.readingDialog.title")} ref={dialogRef}
       onKeyDown={event => { if (event.key === "Escape") event.stopPropagation(); }}>
-      <header><h2>阅读设置</h2>IDE 和 Agent 共用</header>
+      <header><h2>{t("appearance.readingDialog.title")}</h2>{t("appearance.readingDialog.subtitle")}</header>
       <div className="ol-reading-layout">
         <div className="ol-reading-fields">
-          <ReadingField label="正文字体" value={reading.font} options={SETTINGS_READING_FONTS}
+          <ReadingField label={t("appearance.field.font")} value={reading.font} options={SETTINGS_READING_FONTS}
+            optionLabel={localizeOption}
             onChange={font => updateReading({ font })} />
-          <ReadingField label="字号" value={reading.size} options={SETTINGS_READING_SIZES} suffix=" px"
+          <ReadingField label={t("appearance.field.size")} value={reading.size} options={SETTINGS_READING_SIZES} suffix={t("appearance.suffix.px")}
             onChange={size => updateReading({ size })} />
-          <ReadingField label="阅读密度" value={density} options={["紧凑", "标准", "舒适", "自定义"] as const}
-            onChange={preset => { if (preset !== "自定义") applyDensity(preset); }} />
-          <ReadingField label="阅读宽度" value={reading.width} options={SETTINGS_READING_WIDTHS} suffix=" 字"
+          <ReadingField label={t("appearance.field.density")} value={density} options={DENSITY_OPTIONS}
+            optionLabel={localizeOption}
+            onChange={preset => { if (preset !== CUSTOM_DENSITY) applyDensity(preset); }} />
+          <ReadingField label={t("appearance.field.width")} value={reading.width} options={SETTINGS_READING_WIDTHS} suffix={t("appearance.suffix.width")}
             onChange={width => updateReading({ width })} />
-          <ReadingField label="行距" value={reading.leading} options={SETTINGS_READING_LEADINGS} suffix=" 倍"
+          <ReadingField label={t("appearance.field.leading")} value={reading.leading} options={SETTINGS_READING_LEADINGS} suffix={t("appearance.suffix.leading")}
             onChange={leading => updateReading({ leading })} />
-          <ReadingField label="段间距" value={reading.gap} options={SETTINGS_READING_GAPS} suffix=" px"
+          <ReadingField label={t("appearance.field.gap")} value={reading.gap} options={SETTINGS_READING_GAPS} suffix={t("appearance.suffix.px")}
             onChange={gap => updateReading({ gap })} />
-          <ReadingField label="正文配色" value={reading.palette} options={SETTINGS_READING_PALETTES}
+          <ReadingField label={t("appearance.field.palette")} value={reading.palette} options={SETTINGS_READING_PALETTES}
+            optionLabel={localizeOption}
             onChange={palette => updateReading({ palette })} />
-          <ReadingField label="代码主题" value={reading.code} options={SETTINGS_READING_CODE_THEMES}
+          <ReadingField label={t("appearance.field.codeTheme")} value={reading.code} options={SETTINGS_READING_CODE_THEMES}
+            optionLabel={localizeOption}
             onChange={code => updateReading({ code })} />
         </div>
-        <section className="ol-reading-preview" aria-label="排版示例">
-          <small>实时预览 · 示例</small>
+        <section className="ol-reading-preview" aria-label={t("appearance.preview.aria")}>
+          <small>{t("appearance.preview.label")}</small>
           <article style={previewStyle}>
-            <h1>泵站流量复测</h1>
-            <p>复测结果：出口压力相同时，第二次流量降低了 <strong>6.7%</strong>，两次油温相差 8 °C。</p>
-            <h2>如何排除温度影响</h2>
-            <h3>复测顺序</h3>
-            <p>先统一测试条件，再比较不同油温下的流量。<mark>关键结论</mark>需结合测试记录判断，<em>温升影响</em>不可忽略。</p>
-            <ul><li>转速校验（精度 ±0.2%）后，保持两次转速一致。</li><li>油温稳定后记录流量。</li></ul>
-            <blockquote>仅凭两次流量差，不能判定泵已磨损。</blockquote>
+            <h1>{t("appearance.preview.title")}</h1>
+            <p>{t("appearance.preview.p1a")}<strong>6.7%</strong>{t("appearance.preview.p1b")}</p>
+            <h2>{t("appearance.preview.h2")}</h2>
+            <h3>{t("appearance.preview.h3")}</h3>
+            <p>{t("appearance.preview.p2a")}<mark>{t("appearance.preview.p2mark")}</mark>{t("appearance.preview.p2b")}<em>{t("appearance.preview.p2em")}</em>{t("appearance.preview.p2c")}</p>
+            <ul><li>{t("appearance.preview.li1")}</li><li>{t("appearance.preview.li2")}</li></ul>
+            <blockquote>{t("appearance.preview.quote")}</blockquote>
             <table>
-              <thead><tr><th>工况</th><th>温度</th><th>流量</th></tr></thead>
+              <thead><tr><th>{t("appearance.preview.th.condition")}</th><th>{t("appearance.preview.th.temperature")}</th><th>{t("appearance.preview.th.flow")}</th></tr></thead>
               <tbody>
-                <tr><td>初测</td><td>32 °C</td><td>60 L/min</td></tr>
-                <tr><td>复测</td><td>40 °C</td><td>56 L/min</td></tr>
+                <tr><td>{t("appearance.preview.td.initial")}</td><td>32 °C</td><td>60 L/min</td></tr>
+                <tr><td>{t("appearance.preview.td.retest")}</td><td>40 °C</td><td>56 L/min</td></tr>
               </tbody>
             </table>
-            <p>可用 <code>ΔQ = Q₂ − Q₁</code> 复算差值。</p>
+            <p>{t("appearance.preview.p3a")}<code>ΔQ = Q₂ − Q₁</code>{t("appearance.preview.p3b")}</p>
             <pre style={{ backgroundColor: codeColors.bg, color: codeColors.fg }}>ΔQ = Q₂ − Q₁</pre>
           </article>
         </section>
       </div>
       <footer>
-        <Button variant="secondary" onClick={() => appearancePort?.onReset()} data-testid="appearance-reset-btn">恢复默认</Button>
+        <Button variant="secondary" onClick={() => appearancePort?.onReset()} data-testid="appearance-reset-btn">{t("appearance.readingDialog.reset")}</Button>
         <span role="status">{appearancePort?.storageStatus}</span>
-        <Button onClick={() => dialogRef.current?.close()}>完成</Button>
+        <Button onClick={() => dialogRef.current?.close()}>{t("appearance.readingDialog.done")}</Button>
       </footer>
     </dialog>
     </>

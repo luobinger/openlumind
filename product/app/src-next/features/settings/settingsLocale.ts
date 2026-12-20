@@ -3,7 +3,7 @@
  *
  * 设置页签与搜索索引在中英文下都要能找到真实条目：
  * - 页签标题、分组标题、通用设置页分组/行标签从 shared/i18n 取词；
- * - `general`、`agent`、`security` 页提供完整英文翻译；其它页只翻译导航标题，正文仍在 SettingsPage 标出“未翻译”；
+ * - `general`、`agent`、`security`、`appearance`、`editor` 页提供完整英文翻译；其它页只翻译导航标题，正文仍在 SettingsPage 标出“未翻译”；
  * - 搜索条目保留中文原文并附带可选 labelKey/hintKey/sectionKey，英文查询命中时展示英文，
  *   但检索语料同时包含中英文，避免切英文后中文关键词搜不到。
  */
@@ -57,12 +57,46 @@ const SECURITY_SECTION_KEY_BY_TITLE: Readonly<Record<string, MessageKey>> = Obje
   桌面权限与沙箱: "security.section.desktop",
 });
 
+const APPEARANCE_SECTION_KEY_BY_TITLE: Readonly<Record<string, MessageKey>> = Object.freeze({
+  正文阅读: "appearance.section.reading",
+  界面模式: "appearance.section.layout",
+  小戴: "appearance.section.xiaodai",
+  应用图标: "appearance.section.appIcon",
+  软件皮肤: "appearance.section.skin",
+});
+
+const EDITOR_SECTION_KEY_BY_TITLE: Readonly<Record<string, MessageKey>> = Object.freeze({
+  字体: "editor.section.font",
+  显示: "editor.section.display",
+  自动处理: "editor.section.automation",
+  终端: "editor.section.terminal",
+});
+
 const SECTION_KEY_BY_PAGE: Readonly<
   Record<string, Readonly<Record<string, MessageKey>>>
 > = Object.freeze({
   general: GENERAL_SECTION_KEY_BY_TITLE,
   agent: AGENT_SECTION_KEY_BY_TITLE,
   security: SECURITY_SECTION_KEY_BY_TITLE,
+  appearance: APPEARANCE_SECTION_KEY_BY_TITLE,
+  editor: EDITOR_SECTION_KEY_BY_TITLE,
+});
+
+const APPEARANCE_OPTION_KEYS: Readonly<Record<string, MessageKey>> = Object.freeze({
+  系统黑体: "appearance.font.system",
+  宋体: "appearance.font.songti",
+  楷体: "appearance.font.kaiti",
+  紧凑: "appearance.density.compact",
+  标准: "appearance.density.standard",
+  舒适: "appearance.density.comfortable",
+  自定义: "appearance.density.custom",
+  松烟玫瑰: "appearance.palette.rose",
+  千里青绿: "appearance.palette.teal",
+  羊绒焦糖: "appearance.palette.caramel",
+  单色: "appearance.palette.mono",
+  跟随界面: "appearance.codeTheme.follow",
+  瓷白: "appearance.codeTheme.porcelain",
+  石墨: "appearance.codeTheme.graphite",
 });
 
 const TAB_TITLE_KEYS: Readonly<Record<string, MessageKey>> = Object.freeze({
@@ -116,6 +150,8 @@ export const TRANSLATED_SETTINGS_TABS: ReadonlySet<string> = new Set([
   "general",
   "agent",
   "security",
+  "appearance",
+  "editor",
 ]);
 
 export function localizeSettingsGroupLabel(group: string, locale: UiLocale): string {
@@ -140,6 +176,44 @@ export function localizeSettingsSectionTitle(
     return title;
   }
   return translateFor(locale, key);
+}
+
+export function canonicalSettingsSectionTitle(pageId: string, title: string): string {
+  const sectionKeys = SECTION_KEY_BY_PAGE[pageId];
+  if (!sectionKeys || !title) {
+    return title;
+  }
+  if (sectionKeys[title]) {
+    return title;
+  }
+  for (const [canonicalTitle, key] of Object.entries(sectionKeys)) {
+    if (translateFor("zh-CN", key) === title || translateFor("en-US", key) === title) {
+      return canonicalTitle;
+    }
+  }
+  return title;
+}
+
+export function settingsSectionCollapseCandidates(
+  pageId: string,
+  title: string,
+): readonly string[] {
+  const canonical = canonicalSettingsSectionTitle(pageId, title);
+  const key = SECTION_KEY_BY_PAGE[pageId]?.[canonical];
+  const candidates = new Set<string>([title, canonical]);
+  if (key) {
+    candidates.add(translateFor("zh-CN", key));
+    candidates.add(translateFor("en-US", key));
+  }
+  return [...candidates];
+}
+
+export function localizeAppearanceOption(value: string, locale: UiLocale): string {
+  if (locale === "zh-CN") {
+    return value;
+  }
+  const key = APPEARANCE_OPTION_KEYS[value];
+  return key ? translateFor(locale, key) : value;
 }
 
 export function localizeSettingsTabTitle(
@@ -195,17 +269,29 @@ export function localizeSettingsSearchEntry(
     entry.hintKey && locale !== "zh-CN"
       ? translateFor(locale, entry.hintKey)
       : entry.hint;
-  const searchText = [
-    tabTitle,
-    entry.label,
-    rawSection ?? "",
-    entry.hint,
-    label,
-    section ?? "",
-    hint,
-  ]
-    .join(" ")
-    .toLowerCase();
+  const searchParts = new Set<string>();
+  const addSearchText = (value: string | undefined, key?: MessageKey) => {
+    if (value) {
+      searchParts.add(value);
+    }
+    if (!key) {
+      return;
+    }
+    for (const searchLocale of ["zh-CN", "en-US"] as const) {
+      const translated = translateFor(searchLocale, key);
+      if (translated !== key) {
+        searchParts.add(translated);
+      }
+    }
+  };
+  addSearchText(tabTitle, TAB_TITLE_KEYS[pageId]);
+  addSearchText(label);
+  addSearchText(section);
+  addSearchText(hint);
+  addSearchText(entry.label, entry.labelKey);
+  addSearchText(rawSection, entry.sectionKey);
+  addSearchText(entry.hint, entry.hintKey);
+  const searchText = [...searchParts].join(" ").toLowerCase();
   return {
     label,
     ...(section ? { section } : {}),

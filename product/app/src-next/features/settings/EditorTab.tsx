@@ -1,3 +1,4 @@
+import { useI18n } from "../../shared/i18n";
 import {
   SettingsGapList,
   SettingsGroupedPage,
@@ -7,101 +8,102 @@ import {
 import type { SettingsTabComponentProps } from "./types";
 
 export function EditorTab({ storage }: SettingsTabComponentProps) {
+  const { t } = useI18n();
   return (
     <SettingsGroupedPage
       pageId="editor"
-      title="编辑器"
-      description="代码编辑器的字体、显示和自动处理。当前展示运行时真实固定值；可写偏好端口尚未接入。"
+      title={t("settings.tab.editor.title")}
+      description={t("editor.description")}
       storage={storage}
       sections={[
         {
-          title: "字体",
+          title: t("editor.section.font"),
           count: 3,
           children: (
             <>
-              <SettingsRow label="字体" hint="编辑器当前使用运行时等宽字体栈；可选字体尚未暴露设置端口。">
-                <SettingsReadOnlyValue>默认 · 系统等宽栈</SettingsReadOnlyValue>
+              <SettingsRow label={t("editor.font.label")} hint={t("editor.font.hint")}>
+                <SettingsReadOnlyValue>{t("editor.font.value")}</SettingsReadOnlyValue>
               </SettingsRow>
-              <SettingsRow label="编辑器字号" hint="EditorPanel 当前创建 Monaco 时的真实字号。">
+              <SettingsRow label={t("editor.fontSize.label")} hint={t("editor.fontSize.hint")}>
                 <SettingsReadOnlyValue>13 px</SettingsReadOnlyValue>
               </SettingsRow>
-              <SettingsRow label="行高" hint="未显式设置行高，使用 Monaco 自动行高。">
-                <SettingsReadOnlyValue tone="accent">0 · 自动</SettingsReadOnlyValue>
+              <SettingsRow label={t("editor.lineHeight.label")} hint={t("editor.lineHeight.hint")}>
+                <SettingsReadOnlyValue tone="accent">{t("editor.lineHeight.value")}</SettingsReadOnlyValue>
               </SettingsRow>
             </>
           ),
         },
         {
-          title: "显示",
+          title: t("editor.section.display"),
           count: 7,
           children: (
             <>
-              <SettingsRow label="自动换行" hint="Monaco 当前未开启自动换行。">
-                <SettingsReadOnlyValue>关闭</SettingsReadOnlyValue>
+              <SettingsRow label={t("editor.wordWrap.label")} hint={t("editor.wordWrap.hint")}>
+                <SettingsReadOnlyValue>{t("editor.wordWrap.value")}</SettingsReadOnlyValue>
               </SettingsRow>
-              <SettingsRow label="Tab 宽度" hint="EditorPanel 当前固定创建参数。">
+              <SettingsRow label={t("editor.tabSize.label")} hint={t("editor.tabSize.hint")}>
                 <SettingsReadOnlyValue>2</SettingsReadOnlyValue>
               </SettingsRow>
-              <SettingsRow label="显示空白字符" hint="未覆盖 Monaco 默认值。">
-                <SettingsReadOnlyValue>不显示</SettingsReadOnlyValue>
+              <SettingsRow label={t("editor.renderWhitespace.label")} hint={t("editor.renderWhitespace.hint")}>
+                <SettingsReadOnlyValue>{t("editor.renderWhitespace.value")}</SettingsReadOnlyValue>
               </SettingsRow>
-              <SettingsRow label="光标动画" hint="使用 Monaco 默认闪烁。">
-                <SettingsReadOnlyValue>闪烁</SettingsReadOnlyValue>
+              <SettingsRow label={t("editor.cursorBlinking.label")} hint={t("editor.cursorBlinking.hint")}>
+                <SettingsReadOnlyValue>{t("editor.cursorBlinking.value")}</SettingsReadOnlyValue>
               </SettingsRow>
-              <SettingsRow label="代码缩略图" hint="EditorPanel 明确传入 minimap.enabled=false。">
-                <SettingsReadOnlyValue>关闭</SettingsReadOnlyValue>
+              <SettingsRow label={t("editor.minimap.label")} hint={t("editor.minimap.hint")}>
+                <SettingsReadOnlyValue>{t("editor.minimap.value")}</SettingsReadOnlyValue>
               </SettingsRow>
-              <SettingsRow label="粘性滚动" hint="当前使用 Monaco 默认值。">
-                <SettingsReadOnlyValue>开启</SettingsReadOnlyValue>
+              <SettingsRow label={t("editor.stickyScroll.label")} hint={t("editor.stickyScroll.hint")}>
+                <SettingsReadOnlyValue>{t("editor.stickyScroll.value")}</SettingsReadOnlyValue>
               </SettingsRow>
-              <SettingsRow label="括号配对着色" hint="当前使用 Monaco 默认值。">
-                <SettingsReadOnlyValue>开启</SettingsReadOnlyValue>
+              <SettingsRow label={t("editor.bracketPairColorization.label")} hint={t("editor.bracketPairColorization.hint")}>
+                <SettingsReadOnlyValue>{t("editor.bracketPairColorization.value")}</SettingsReadOnlyValue>
               </SettingsRow>
             </>
           ),
         },
         {
-          title: "自动处理",
+          title: t("editor.section.automation"),
           count: 4,
           defaultCollapsed: true,
           children: (
             <SettingsGapList
               items={[
                 {
-                  title: "自动保存",
-                  detail: "当前为手动保存（⌘S）与冲突保护；缺少自动保存间隔与失焦保存端口。",
-                  badge: "手动保存",
+                  title: t("editor.autosave.label"),
+                  detail: t("editor.autosave.detail"),
+                  badge: t("editor.autosave.badge"),
                 },
                 {
-                  title: "自动改写标识符拼写",
-                  detail: "缺少 edit_rewrite 策略开关与编辑器写回确认端口。",
+                  title: t("editor.rewriteIdentifiers.label"),
+                  detail: t("editor.rewriteIdentifiers.detail"),
                 },
                 {
-                  title: "AI 自动翻译中文标识符",
-                  detail: "缺少显式启用开关、预览与回滚端口。",
+                  title: t("editor.translateIdentifiers.label"),
+                  detail: t("editor.translateIdentifiers.detail"),
                 },
                 {
-                  title: "编辑器灰字补全",
-                  detail: "缺少 inline completion 服务与隐私档位联动。",
+                  title: t("editor.inlineCompletion.label"),
+                  detail: t("editor.inlineCompletion.detail"),
                 },
               ]}
             />
           ),
         },
         {
-          title: "终端",
+          title: t("editor.section.terminal"),
           count: 3,
           defaultCollapsed: true,
           children: (
             <>
-              <SettingsRow label="终端字号" hint="TerminalPanel 创建 xterm 时的真实值。">
+              <SettingsRow label={t("editor.terminalFontSize.label")} hint={t("editor.terminalFontSize.hint")}>
                 <SettingsReadOnlyValue>13 px</SettingsReadOnlyValue>
               </SettingsRow>
-              <SettingsRow label="终端行高" hint="TerminalPanel 创建 xterm 时的真实值。">
+              <SettingsRow label={t("editor.terminalLineHeight.label")} hint={t("editor.terminalLineHeight.hint")}>
                 <SettingsReadOnlyValue>1.4</SettingsReadOnlyValue>
               </SettingsRow>
-              <SettingsRow label="回滚行数" hint="TerminalPanel 当前固定 scrollback，尚未接入设置端口。">
-                <SettingsReadOnlyValue>3,500 行</SettingsReadOnlyValue>
+              <SettingsRow label={t("editor.scrollback.label")} hint={t("editor.scrollback.hint")}>
+                <SettingsReadOnlyValue>{t("editor.scrollback.value")}</SettingsReadOnlyValue>
               </SettingsRow>
             </>
           ),

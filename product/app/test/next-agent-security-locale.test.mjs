@@ -413,18 +413,28 @@ describe("P1-7 Next settings Agent and Security localization", () => {
     });
   });
 
-  test("仅通用/智能体/隐私安全标记为已翻译，英文界面不再对这两页显示未翻译提示", () => {
-    assert.deepEqual([...TRANSLATED_SETTINGS_TABS].sort(), ["agent", "general", "security"]);
+  test("通用/智能体/隐私安全/外观/编辑器标记为已翻译，英文界面不再对已翻译页显示未翻译提示", () => {
+    assert.deepEqual(
+      [...TRANSLATED_SETTINGS_TABS].sort(),
+      ["agent", "appearance", "editor", "general", "security"],
+    );
     assert.equal(localizeSettingsSectionTitle("agent", "工作流", "en-US"), "Workflow");
     assert.equal(localizeSettingsSectionTitle("security", "工作与数据", "en-US"), "Work & Data");
-    assert.equal(localizeSettingsSectionTitle("appearance", "正文阅读", "en-US"), "正文阅读");
+    assert.equal(
+      localizeSettingsSectionTitle("appearance", "正文阅读", "en-US"),
+      translateFor("en-US", "appearance.section.reading"),
+    );
+    assert.equal(
+      localizeSettingsSectionTitle("editor", "自动处理", "en-US"),
+      translateFor("en-US", "editor.section.automation"),
+    );
     assert.equal(localizeSettingsSectionTitle("agent", "未知分组", "en-US"), "未知分组");
 
     setLocale("en-US", { persist: false });
     const registries = createContributionRegistries();
     const disposable = registerDefaultSettingsTabs(registries.settingsTabs);
     try {
-      for (const id of ["agent", "security"]) {
+      for (const id of ["agent", "security", "appearance", "editor"]) {
         const html = renderToStaticMarkup(
           h(SettingsPage, {
             registry: registries.settingsTabs,
@@ -436,16 +446,16 @@ describe("P1-7 Next settings Agent and Security localization", () => {
         assert.match(html, new RegExp(`${id}-body`));
         assert.doesNotMatch(html, /This page is not translated into English yet/);
       }
-      const appearanceHtml = renderToStaticMarkup(
+      const computerHtml = renderToStaticMarkup(
         h(SettingsPage, {
           registry: registries.settingsTabs,
-          initialTabId: "appearance",
+          initialTabId: "computer",
           storage: new MemoryStorage(),
-          customTabRenderers: { appearance: () => h("div", null, "appearance-body") },
+          customTabRenderers: { computer: () => h("div", null, "computer-body") },
         }),
       );
-      assert.match(appearanceHtml, /This page is not translated into English yet/);
-      assert.match(appearanceHtml, /Other settings pages and some panels remain in Chinese/);
+      assert.match(computerHtml, /This page is not translated into English yet/);
+      assert.match(computerHtml, /Other settings pages and some panels remain in Chinese/);
     } finally {
       disposable.dispose();
     }
