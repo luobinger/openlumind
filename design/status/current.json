@@ -753,7 +753,121 @@
     ]
   },
   "rollback_backup": "~/Applications/OpenLumind.app.bak-20261219-080104",
-  "latest_session_log": "design/status/session_log_2026-12-20_第五批本地整合AV63交接与文档收口.md",
+  "frontend_pure_source_2026_12_21": {
+    "verified_at": "2026-12-21",
+    "status": "source_backed_up_isolated_app_smoked_formal_acceptance_pending",
+    "head_commit": "81de02c14e458b51a59087bbdaa2e3bd3fdcdfbc",
+    "head_short": "81de02c1",
+    "commit_window_from_2e35dbbd": {
+      "total": 150,
+      "non_merges": 105,
+      "merges": 45
+    },
+    "key_commits": [
+      "b412d6ac (AV63 joint merge)",
+      "43a18385 (AY63 read_workspace_dir IPC -> 557)",
+      "fd1035f9 (AW63 search_tools deferred MCP gating)",
+      "c7727fdc (audit-BW-next)",
+      "03231ecc (audit-BV-next)",
+      "88561d70 (audit-BX-next)",
+      "e1fe8ecc (audit-BY-next)",
+      "e6413746 (audit-BZ-next)",
+      "c93a0c88 (audit-CA-next)",
+      "932cd5d0 / ae9174be (audit-CB-next)",
+      "1baf13e7 / e91554be (audit-CC-next)",
+      "1b582a26 / ad6d8f9a (audit-CD-next)",
+      "17c014fa (fail-closed exactExemptions)",
+      "f616c09f (external --deps-dir devDep & re-signed Mach-O sidecar check)",
+      "81de02c1 (3 bundle scanner gaps fixed: --binaries-dir, streaming Mach-O, PyInstaller onefile)"
+    ],
+    "origin_backup_synced": {
+      "feat_frontend_pure_source": "81de02c14e458b51a59087bbdaa2e3bd3fdcdfbc",
+      "dev": "b46392ec",
+      "main": "6dc2a70e",
+      "dev_and_main_unchanged": true
+    },
+    "isolated_next_app": {
+      "path": "/Users/luobinger/projects/10.openlumind/product/app/target-next/release/bundle/macos/OpenLumind Next.app",
+      "bundle_identifier": "ai.openlumind.next",
+      "url_scheme": "openlumind-next",
+      "version": "1.2.0",
+      "size": "78M",
+      "executables": {
+        "lumind-ide": "35M",
+        "openlumind-brain": "23M",
+        "automation-server": "10M",
+        "openlumind-browser-host": "9.1M"
+      },
+      "smoke_status": "主仓 18787 端口冒烟汇报通过；尚未替代正式版、尚未完成真机全链路验收",
+      "replaces_formal_app": false,
+      "device_accepted": false
+    },
+    "formal_installed_app": {
+      "path": "~/Applications/OpenLumind.app",
+      "bundle_identifier": "ai.openlumind",
+      "installed_sha256": "8325813198a5f13af40cc05024e4cf5b9c4ec0e56d51bca19e25bcbcdaddee4f",
+      "rollback_backup": "~/Applications/OpenLumind.app.bak-20261219-080104",
+      "next_acceptance_marker": "pending",
+      "unchanged": true
+    },
+    "independence_audit": {
+      "rules_path": "/Users/luobinger/projects/10.openlumind/.git/next-audit/rules-v3.json",
+      "rules_v3_sha256": "44b661ec18941c456903f89205f9cd429f3fb8425ae2fb041929b6366d9e756f",
+      "exact_exemptions_count": 2,
+      "exact_exemptions": [
+        {
+          "path": "product/local_brain_gateway/bundled_skills/codebase-design/SKILL.md",
+          "line": 22,
+          "category": "brand",
+          "file_sha256_prefix": "2c20617f87ec",
+          "line_sha256_prefix": "2eb18966fa44"
+        },
+        {
+          "path": "product/local_brain_gateway/bundled_skills/penetration-testing/LICENSE",
+          "line": 3,
+          "category": "brand",
+          "file_sha256_prefix": "d2e55e25f2d4",
+          "line_sha256_prefix": "ebefca4f457b"
+        }
+      ],
+      "source_phase": "ok=true, 0 blocking (81de02c1 主仓扫描汇报)",
+      "bundle_phase": "0 missing, 0 partial, automation-server 0 hits, 27 un-masked transparent items (含 frozen_entry_next.py:57 防护清单、lumind-ide 5 项待查、CPython/certifi 20 项等；81de02c1 主仓扫描汇报)"
+    },
+    "ui5_resolution": {
+      "kept_commit": "d24fa20f",
+      "kept_summary": "对齐原版 1:1 Agent 右侧终端抽屉与 data-desk-* 属性契约（已是 81de02c1 祖先）",
+      "abandoned_commit": "5641c54a",
+      "abandoned_summary": "旧 UI-5 跳回 IDE 展开终端方案（不是 81de02c1 祖先，已废弃清理）"
+    },
+    "workspace_cleanup": {
+      "ds_store_cleaned_reported": 19,
+      "automation_framework_target_absent_verified": true,
+      "automation_framework_target_size_reported": "~2.0G",
+      "note": "git worktree list 仍可见若干早期保留 worktree，本次文档收口未删动外部 worktree"
+    },
+    "verification": {
+      "executed_in": "kettu/81de02c1 worktree (2026-12-21)",
+      "verify_ipc": "PASS: 557/557 commands across 77 modules (557 domain wrappers, 0 cycles, 0 drift)",
+      "audit_next_ipc": "240/557 (43.1%), remaining 317, unresolved 2 (app/bootstrap.ts:475:13, features/context/defaultWave3Deps.ts:156:7)",
+      "tool_contract": "92 = 15 complete + 18 partial + 59 missing (duplicates=[], declaredNotInCatalog=[], adv_false=30/17/0, adv_true=31/17/0, loadable=0)",
+      "verify_arch": "PASS: 325 files verified, 0 violations (maxLines=1200)",
+      "typecheck_next": "PASS: 0 errors",
+      "test_verify_next_independence": "37/37 pass",
+      "test_desktop_terminal_toggle": "3/3 pass",
+      "test_next_formal_gate": "14/14 pass"
+    },
+    "pending_acceptance": [
+      "OpenLumind Next.app 真机全链路验收：真实付费/本地模型流式、系统 .zip/.sqlite 文件选择器、原生拖放、失焦通知权限、真实 LSP 启动、OAuth、TCC/钥匙串、SSH 真实主机、mitmproxy 抓包、在线扩展市场、更新端点、UI-7 全页面与 Plan 执行按钮",
+      "真实 WKWebView 跨进程锁、存储可见性、崩溃/重启持久化与私密窗口跨重启边界",
+      "--phase bundle 中 lumind-ide 5 项待查命中核清与透明明细登记",
+      "P0-3 未销账（task_create.scope 缺产品决策）、工具契约 18 部分 / 59 缺失（search_tools 部分支持 loadable=0、browser 仅部分 action）",
+      "product/scripts/next_acceptance.txt 维持 pending，未获明确授权不得重装正式包或合入 dev/main"
+    ],
+    "archived_logs_rotated": [
+      "design/archive/sessions/session_log_2026-12-20_第三至第四批本地整合AP交接与文档收口.md"
+    ]
+  },
+  "latest_session_log": "design/status/session_log_2026-12-21_独立化收口_隔离包构建与扫描门禁全链对齐.md",
   "latest_session_title": "2026-12-20 第五批本地整合 AV63 候选交接文档与机器状态复核（b412d6ac，基线 2e35dbbd；AS63/AU 24534679、AT 264ec501 合入 AV63 b412d6ac；本地隔离未合并/未推送/未安装）",
   "source_branch": "feat/frontend-pure-source",
   "installed_source_commit": "10dc9af1025af6bbdc33310288fc751cb2b60bef",
@@ -1146,10 +1260,12 @@
       "candidate_branch": "audit-AV63-joint",
       "dev": "b46392ec",
       "origin_dev_tracking": "b46392ec",
-      "origin_feat_tracking": "901acaec",
+      "origin_feat_tracking": "81de02c1",
       "main": "6dc2a70e",
       "origin_main_tracking": "6dc2a70e",
-      "note": "本地跟踪引用观测（未联网 fetch，不代表远端实时）：本地 dev 与跟踪 origin/dev 已含 Phase 4 切流提交 8a793bd3、3f952e9a，但不含 2e35dbbd（feat/frontend-pure-source 基线 HEAD 领先 dev 52 提交、领先跟踪 origin/feat 31 提交）；第一批 S a03db25c、第二批 Z 8edf499b、AC 5a530d00、AD 7ecc22c6、AH 5a603f9c、AO63 c1a7dee2、AP 68607622、AS63/AU 24534679、AT 264ec501 与 AV63 b412d6ac 均为本地隔离分支/候选，未合回 feat/dev/main、未推送、未安装；local handoff branch 为 audit-AZ-b412d6ac。"
+      "note": "2026-12-21 实测：feat/frontend-pure-source 与 origin/feat/frontend-pure-source 同为 81de02c1（已推送备份）；dev 与 origin/dev 同为 b46392ec；main 与 origin/main 同为冻结 6dc2a70e。AV63 (b412d6ac)、AP (68607622)、AC (5a530d00)、S (a03db25c) 等历史记录保留在各自字段；本次文档收口位于 kettu/81de02c1 worktree，未推送、未合入 dev/main。",
+      "feat_frontend_pure_source": "81de02c1",
+      "doc_sync_worktree": "kettu/81de02c1"
     }
   },
   "previous_source_delivery_third_fourth_batch_ap": "feat/frontend-pure-source 基线 @ 2e35dbbd 未合入 dev/main、未推送；第一批 S a03db25c（树 daab614b…）→ 第二批 Z 8edf499b（树 8d2f8e6b…）→ AC 5a530d00（树 5deaebc9…）→ AD 7ecc22c6 → AH 5a603f9c（树 dc0cb4c8…）→ AO63 c1a7dee2（树 d32ede33…）→ AP audit-AP-5a603f9c @ 68607622（树 07515ea3…）均为本地隔离候选，未合回 feat/dev/main、未推送、未安装，正式门禁 pending，不能上线。AP 相对基线：verify:ipc 556/556 是生成契约；静态业务 IPC 238/556（剩余 318，2 unresolved 排除；相对 AD/AH/AO63 0 新增/0 移除）；工具契约分级 13 完整/19 部分/60 缺失（无宿主 Agent 30 / 有宿主 31、Plan 17、Ask 0，loadable=0；与审核时 tool-parity 13/92 不同口径）；任务依赖闭环、load_guide、Plan 同批收紧与持久化、ask_user 受限标准问答、本地 knowledge_search 受限检索、提示词去重已实现，但 P0-3、真实模型、WKWebView 跨进程/持久化/隔离/桌面全链路未销账；Phase 1 i18n 部分落地（仅核心界面）、Phase 2 部分完成、Phase 3 未真机验收；旧链已退役归档，正式包保持切流后回滚，暂不打包/重装/切流。",
@@ -1158,7 +1274,7 @@
   "previous_source_delivery_first_batch_s": "feat/frontend-pure-source 基线 @ 2e35dbbd 未合入 dev/main、未推送；第一批本地整合候选 audit-S-1797697120 @ a03db25c（树 daab614b…）为本地隔离候选，未合回 feat/dev/main、未推送、未安装，正式门禁 pending。候选相对基线：静态业务 IPC 调用 234/556（+git_stash/git_stash_list/git_stash_pop，0 移除），工具契约分级 8 完整/15 部分/69 缺失（与审核时 tool-parity 13/92 不同口径），Phase 1 i18n 部分落地（仅核心界面）、Phase 2 部分完成、Phase 3 未真机验收；旧链已退役归档，正式包保持切流后回滚，暂不打包/重装/切流。",
   "previous_source_delivery": "原 feat/skills-delivery-bundle 已于 2026-12-18 对齐 ~/Applications/OpenLumind.app（83258131…，含 10dc9af1 全部改动），经门槛验证后快进合入 dev 并推送至 origin/dev（390dee6e）；feat/skills-delivery-bundle 及临时 worktree/stash 已清理。",
   "previous_source_vs_installed_third_fourth_batch_ap": "已装包保持回滚 83258131…dee4f，实际安装未变，暂不打包/重装/切流。本地隔离候选 AP 68607622（树 07515ea3…，经 AD 7ecc22c6 → AH 5a603f9c → AO63 c1a7dee2，基线 2e35dbbd）未合回 feat/dev/main、未推送、未安装：verify:ipc 556/556 是生成契约；静态业务 IPC 238/556（剩余 318，2 unresolved 排除），工具契约 13 完整/19 部分/60 缺失（无宿主 Agent 30 / 有宿主 31、Plan 17、Ask 0，审核时 13/92 tool-parity 口径另计），不代表全产品覆盖；旧补丁链已归档退役（23 patch + 14 ol_*.js）；语言仅核心界面双语、Phase 2 部分完成、Phase 3 代码合入但未真机验收；P0-3 跟踪任务仍部分实现、工具契约 19 部分/60 缺失、chat_mirror_*/session_registry_awake/list 未从 Next 调用、真实 WKWebView 跨进程锁与存储可见性/持久化/隔离待验、真实模型与桌面端闭环未验收、正式门禁 pending，不能上线。",
-  "source_vs_installed": "已装包保持回滚 83258131…dee4f，实际安装未变，暂不打包/重装/切流。第五批本地隔离候选 AV63 b412d6ac（树 e1076ee4…，父 24534679 与 264ec501，基线 2e35dbbd）未合回 feat/dev/main、未推送、未安装：verify:ipc 556/556 是生成契约；静态业务 IPC 238/556（剩余 318，2 unresolved 排除），工具契约 15 完整/17 部分/60 缺失（无宿主 Agent 30 / 有宿主 31、Plan 17、Ask 0，loadable=0），不代表全产品覆盖；已交付 AS63/AU（read_skill 对齐）、AT（跟踪任务 activeForm/owner/metadata）、AV63（合入并保留技能与模式边界）；未销账：P0-3（task_create 仅缺 scope 未接）、工具契约 17 部分/60 缺失、search_tools 未接 loadable=0、真实 WKWebView 跨进程锁与存储可见性/持久化/隔离待验、真实模型与真机桌面全链路未验收、正式门禁 pending，不能上线；AV63 工单/并集/负责人导出为外部回报，与 AZ 实跑分列不累计。",
+  "source_vs_installed": "三件事严格区分（2026-12-21）：(1) 源码主线 feat/frontend-pure-source @ 81de02c1（已推送备份至 origin/feat/frontend-pure-source，dev @ b46392ec / main @ 6dc2a70e 未变）；(2) 隔离验证包 OpenLumind Next.app（ai.openlumind.next，openlumind-next://，1.2.0，78M，4 个可执行文件齐备，18787 冒烟汇报通过，尚未替代正式版、尚未完成真机全链路验收）；(3) 正式已装包 ~/Applications/OpenLumind.app 仍为回滚版 83258131…，next_acceptance.txt 为 pending，禁止擅自重装。81de02c1 实测：verify:ipc 557/557（生成契约），静态业务 IPC 240/557（43.1%，剩 317，2 unresolved 排除），工具契约 92 = 15 完整 / 18 部分 / 59 缺失（loadable=0），verify:arch 325 文件 0 违规，typecheck:next 0 错误，verify-next-independence.test.mjs 37/37，desktop-terminal-toggle.test.mjs 3/3，next-formal-gate.test.mjs 14/14。独立性扫描（rules-v3.json 44b661ec…，2 条 exactExemptions）：source ok=true/0 阻断；bundle 0 缺失/0 partial/automation-server 0 命中/27 项未压制透明明细（含 frozen_entry_next.py:57 防护清单、lumind-ide 5 项待查、CPython/certifi 20 项等）。",
   "previous_source_vs_installed_second_batch_ac": "已装包保持回滚 83258131…dee4f，暂不打包/重装。本地隔离候选 AC 5a530d00（树 5deaebc9…，经 S a03db25c、Z 8edf499b，基线 2e35dbbd）未合回 feat/dev/main、未推送、未安装：verify:ipc 556/556 是生成契约；静态业务 IPC 调用 238/556（剩余 318，2 unresolved 排除），工具契约 10 完整/17 部分/65 缺失（Agent/Plan/Ask 27/14/0，审核时 13/92 tool-parity 口径另计），不代表全产品覆盖；旧补丁链已归档退役（23 patch + 14 ol_*.js）；语言仅核心界面双语、Phase 2 部分完成、Phase 3 代码合入但未真机验收；P0-3 跟踪任务仍部分实现、chat_mirror_*/session_registry_awake/list 未从 Next 调用、真实 WKWebView 跨进程锁与存储可见性待验、真实桌面闭环未验收、正式门禁 pending，不能上线。",
   "previous_source_vs_installed_first_batch_s": "已装包保持回滚 83258131…dee4f，暂不打包/重装。本地隔离候选 a03db25c（基线 2e35dbbd，树 daab614b…）未合回 feat/dev/main、未推送、未安装：静态业务 IPC 调用 234/556，工具契约 8 完整/15 部分/69 缺失（审核时 13/92 tool-parity 口径另计），不代表全产品覆盖；旧补丁链已归档退役（23 patch + 14 ol_*.js）；语言仅核心界面双语、Phase 2 部分完成、Phase 3 代码合入但未真机验收；真实桌面闭环未验收、正式门禁 pending。",
   "previous_source_vs_installed": "源码领先已装包：~/Applications/OpenLumind.app 仍为 kettu/openlumindapp-2f7fa22 @ 2f7fa22（lumind-ide a89af631…）；feat/skills-delivery-bundle 领先已装包（含 239bd42c 图片成品验收修复与 8bb9d361 Phase 1 CSS 层次优化），隔离 worktree kettu/ui-phase2-transparency @ ec36f440 额外包含 Phase 2.1 macOS 原生窗口透明与 Sidebar 材质链路；主工作区既有 website/ 并发改版未纳入；dev 7a0caad1 / main 6dc2a70e 冻结且未推送。",

@@ -2,7 +2,7 @@
 
 当前产品范围见 [1.0 合同](development/10_OpenLumind_1.0.md)，开发与发布入口见 [仓库索引](../INDEX.md)，单一状态事实源见 [current.json](status/current.json)，即时交接看板与已装包/源码差集见 [HANDOFF.md](status/HANDOFF.md)，详细构建与运行基线见 [构建与运行状态](status/构建与运行状态.md)。
 
-> 已装包 SHA、回滚点与最新测试数统一维护在 [current.json](status/current.json) 与 `status/` 下，本入口页不重复手写易变数值。
+> 已装包 SHA、回滚点与最新测试数统一维护在 [current.json](status/current.json) 与 `status/` 下，本入口页不重复手写易变数值。截至 `2026-12-21` 的纯源码重构最新收口（`feat/frontend-pure-source` @ `81de02c1`、隔离 `OpenLumind Next.app` 验证包与独立性扫描门禁）请先看 [HANDOFF.md](status/HANDOFF.md)、[2026-12-21 里程碑日志](status/session_log_2026-12-21_独立化收口_隔离包构建与扫描门禁全链对齐.md) 与 [frontend-next/README.md](frontend-next/README.md)。
 
 ## 现行专题与开发手册
 
