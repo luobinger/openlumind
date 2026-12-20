@@ -1376,15 +1376,149 @@ export function classifyPath(relPath, rulesOrContext = {}) {
   return { classification: "active", area, blocking: true };
 }
 
+const ARCHIVE_PARTIAL_REASONS = new Set([
+  "decompressed-size-limit",
+  "total-size-limit",
+  "member-size-limit",
+  "member-limit",
+  "archive-depth-limit",
+  "unsupported-compression",
+  "encrypted-member",
+  "gunzip-error-or-limit",
+  "archive-parse-error",
+  "invalid-zip64-directory",
+  "invalid-central-directory",
+  "corrupt-central-entry",
+  "truncated-central-entry",
+  "central-directory-incomplete",
+  "missing-local-header",
+  "truncated-member-data",
+  "inflate-error",
+  "invalid-tar-size",
+  "truncated-tar-member",
+]);
+
+const SCRIPT_RUNNERS = new Set([
+  "node", "nodejs", "bash", "sh", "zsh", "dash", "python", "python3", "tsx", "ts-node", "deno", "bun",
+]);
+
+function isArchivePartialReason(reason, member) {
+  return ARCHIVE_PARTIAL_REASONS.has(reason) || (reason === "binary-string-limit" && Boolean(member));
+}
+
+function findOwningPackageRoot(fileRel) {
+  if (!fileRel) return null;
+  const normalized = normalizeRelPath(fileRel);
+  const segments = normalized.split("/");
+  const nmIndex = segments.lastIndexOf("node_modules");
+  if (nmIndex < 0 || nmIndex + 1 >= segments.length) return null;
+  const first = segments[nmIndex + 1];
+  if (!first || first.startsWith(".")) return null;
+  if (first.startsWith("@")) {
+    if (nmIndex + 2 >= segments.length) return null;
+    return segments.slice(0, nmIndex + 3).join("/");
+  }
+  return segments.slice(0, nmIndex + 2).join("/");
+}
+
+function findRustCrateRoot(fileRel, root) {
+  if (!fileRel || extname(fileRel).toLowerCase() !== ".rs") return null;
+  const dir = posix.dirname(normalizeRelPath(fileRel));
+  if (!dir || dir === ".") return null;
+  let current = dir;
+  while (current && current !== ".") {
+    if (root && existsSync(join(root, current, "Cargo.toml"))) return current;
+    const base = posix.basename(current);
+    const parent = posix.dirname(current);
+    if (base === "src" && parent && parent !== ".") {
+      const parentName = posix.basename(parent);
+      if (parentName === "src-tauri" || parentName === "automation-framework" || parentName === "server") {
+        return parent;
+      }
+    }
+    if (parent === current || parent === ".") break;
+    current = parent;
+  }
+  return null;
+}
+
+function readJsoncSafe(filePath) {
+  try {
+    const raw = readFileSync(filePath, "utf8");
+    const stripped = stripCodeComments(raw, { lineComments: true, hashComments: false, htmlComments: false });
+    return JSON.parse(stripped.replace(/,\s*([}\]])/g, "$1"));
+  } catch {
+    return null;
+  }
+}
+
+function readProjectAliasBases(fileDir, root, cache) {
+  const cacheKey = fileDir || ".";
+  if (cache && cache.has(cacheKey)) return cache.get(cacheKey);
+  const fallback = [fileDir];
+  if (!root) {
+    if (cache) cache.set(cacheKey, fallback);
+    return fallback;
+  }
+  const preferNext = /(?:^|\/)(?:src-next|dist-next)(?:\/|$)/.test(fileDir);
+  const candidates = preferNext
+    ? ["tsconfig.next.json", "tsconfig.json", "jsconfig.json"]
+    : ["tsconfig.json", "tsconfig.next.json", "jsconfig.json"];
+  let current = fileDir;
+  const resolvedBases = [];
+  let foundConfig = false;
+  while (true) {
+    for (const name of candidates) {
+      const cfgAbs = current ? join(root, current, name) : join(root, name);
+      if (!existsSync(cfgAbs)) continue;
+      const cfg = readJsoncSafe(cfgAbs);
+      if (!cfg || typeof cfg !== "object") continue;
+      const compilerOptions = cfg.compilerOptions;
+      if (!compilerOptions || typeof compilerOptions !== "object") continue;
+      const paths = compilerOptions.paths;
+      if (paths && typeof paths === "object") {
+        const targets = paths["@/*"] ?? paths["@"];
+        if (Array.isArray(targets) && targets.length > 0) {
+          const baseUrl = typeof compilerOptions.baseUrl === "string" && compilerOptions.baseUrl.trim() !== ""
+            ? compilerOptions.baseUrl.trim()
+            : ".";
+          const configBase = posix.normalize(current ? posix.join(current, baseUrl) : baseUrl);
+          for (const target of targets) {
+            if (typeof target !== "string" || !target.trim()) continue;
+            const cleaned = target.trim().replace(/\/\*$/, "").replace(/\*$/, "");
+            const joined = posix.normalize(configBase && configBase !== "." ? posix.join(configBase, cleaned) : cleaned);
+            if (!joined || joined === ".." || joined.startsWith("../") || joined.startsWith("/")) continue;
+            resolvedBases.push(joined === "." ? "" : joined);
+          }
+          foundConfig = resolvedBases.length > 0;
+          break;
+        }
+      }
+    }
+    if (foundConfig) break;
+    if (!current || current === ".") break;
+    const parent = posix.dirname(current);
+    if (parent === current) break;
+    current = parent === "." ? "" : parent;
+  }
+  const result = foundConfig ? [...new Set(resolvedBases)] : fallback;
+  if (cache) cache.set(cacheKey, result);
+  return result;
+}
+
 function resolvePathCandidates(value, fileRel, context, options = {}) {
   const allowBare = Boolean(options.allowBareDirectory);
   let decoded = decodeHtmlEntities(decodeEscapes(decodePercentOnce(String(value)))).trim();
   for (let round = 0; round < 2 && /%[0-9a-fA-F]{2}/.test(decoded); round += 1) {
     decoded = decodePercentOnce(decoded);
   }
-  if (!decoded) return { matched: false };
-  if (/^(?:[a-z][a-z0-9+.-]*:)?\/\//i.test(decoded) && !decoded.startsWith("file://")) return { matched: false };
-  if (/^(?:data|blob|about|mailto|tel|javascript|chrome|tauri|asset|node):/i.test(decoded)) return { matched: false };
+  if (!decoded) return { matched: false, resolvedPaths: [] };
+  if (/^(?:[a-z][a-z0-9+.-]*:)?\/\//i.test(decoded) && !decoded.startsWith("file://")) {
+    return { matched: false, resolvedPaths: [] };
+  }
+  if (/^(?:data|blob|about|mailto|tel|javascript|chrome|tauri|asset|node):/i.test(decoded)) {
+    return { matched: false, resolvedPaths: [] };
+  }
   let pathValue = decoded;
   if (pathValue.startsWith("file://")) {
     try {
@@ -1392,33 +1526,41 @@ function resolvePathCandidates(value, fileRel, context, options = {}) {
     } catch {
       pathValue = pathValue.slice("file://".length);
     }
+  } else if (/^file:/i.test(pathValue)) {
+    // npm/pnpm lockfiles and package manifests reference local directories with
+    // `file:./path` or `file:../path` (without `//`).
+    pathValue = pathValue.slice("file:".length);
   }
   pathValue = pathValue.replace(/\\/g, "/");
   const explicitlyRelative = pathValue.startsWith("./") || pathValue.startsWith("../");
   const wildcardIndex = pathValue.search(/[*?[]|\$\{/);
   if (wildcardIndex >= 0) {
     const prefix = pathValue.slice(0, wildcardIndex);
-    if (!prefix.includes("/")) return { matched: false };
+    if (!prefix.includes("/")) return { matched: false, resolvedPaths: [] };
     pathValue = prefix.slice(0, prefix.lastIndexOf("/") + 1);
   }
   pathValue = pathValue.replace(/[?#].*$/, "");
   pathValue = posix.normalize(pathValue);
-  if (!pathValue || pathValue === ".") return { matched: false };
+  if (!pathValue || pathValue === ".") return { matched: false, resolvedPaths: [] };
 
   let aliasRelative = false;
-  if (pathValue.startsWith("~/")) return { matched: false };
+  if (pathValue.startsWith("~/")) return { matched: false, resolvedPaths: [] };
   if (pathValue.startsWith("@/")) {
     aliasRelative = true;
     pathValue = pathValue.slice(2).replace(/^\/+/, "");
-    if (!pathValue || pathValue === ".") return { matched: false };
+    if (!pathValue || pathValue === ".") return { matched: false, resolvedPaths: [] };
   }
 
   const rootPosix = toPosix(context.root);
+  const resolvedPaths = [];
   const checkAbsolute = (absolutePath) => {
     const normalizedAbs = posix.normalize(absolutePath.replace(/\\/g, "/"));
     if (normalizedAbs === rootPosix || normalizedAbs.startsWith(`${rootPosix}/`)) {
-      const inner = normalizedAbs.slice(rootPosix.length + 1);
-      if (inner && isLegacyPath(inner, context.compiled)) return true;
+      const inner = normalizedAbs === rootPosix ? "" : normalizedAbs.slice(rootPosix.length + 1);
+      if (inner) {
+        resolvedPaths.push(inner);
+        if (isLegacyPath(inner, context.compiled)) return true;
+      }
     }
     const lower = normalizedAbs.toLowerCase();
     for (const entry of context.compiled.legacyDirectories) {
@@ -1431,23 +1573,51 @@ function resolvePathCandidates(value, fileRel, context, options = {}) {
   };
 
   if (pathValue.startsWith("/") || /^[a-z]:\//i.test(pathValue)) {
-    return { matched: checkAbsolute(pathValue) };
+    return { matched: checkAbsolute(pathValue), resolvedPaths };
   }
   if (!allowBare && !explicitlyRelative && !pathValue.includes("/") && !pathValue.startsWith(".") && !/\.[a-z0-9]{1,8}$/i.test(pathValue)) {
-    return { matched: false };
+    return { matched: false, resolvedPaths };
   }
 
+  // Resolve against the reference's actual owning base rather than spraying
+  // app/repo roots onto every file (which misattributed dependency-internal
+  // paths, lockfile package entries, template configs and example literals to
+  // product/app).
+  const fileDir = fileRel ? (posix.dirname(fileRel) === "." ? "" : posix.dirname(fileRel)) : "";
+  const pkgRoot = findOwningPackageRoot(fileRel);
   const bases = [];
-  if (fileRel) bases.push(posix.dirname(fileRel) === "." ? "" : posix.dirname(fileRel));
-  if (aliasRelative) bases.push("product/app", "");
-  else bases.push("product/app", "", "product", "product/scripts", "product/app/src-tauri");
+  if (Array.isArray(options.baseDirs) && options.baseDirs.length > 0) {
+    for (const rawBase of options.baseDirs) {
+      const normalizedBase = !rawBase || rawBase === "." ? "" : normalizeRelPath(rawBase);
+      bases.push(normalizedBase);
+    }
+  } else if (aliasRelative) {
+    if (pkgRoot) {
+      bases.push(pkgRoot, fileDir);
+    } else {
+      bases.push(...readProjectAliasBases(fileDir, context.root, context.aliasBaseCache));
+    }
+  } else if (explicitlyRelative) {
+    bases.push(fileDir);
+    if (options.kind === "path-join" && extname(fileRel).toLowerCase() === ".rs") {
+      const crateRoot = findRustCrateRoot(fileRel, context.root);
+      if (crateRoot) bases.push(crateRoot);
+    }
+  } else {
+    bases.push(fileDir);
+    if (pkgRoot) bases.push(pkgRoot);
+    bases.push("");
+  }
+
   const uniqueBases = [...new Set(bases)];
+  let matched = false;
   for (const base of uniqueBases) {
     const candidate = posix.normalize(base ? posix.join(base, pathValue) : pathValue);
     if (!candidate || candidate === ".." || candidate.startsWith("../") || candidate.startsWith("/")) continue;
-    if (isLegacyPath(candidate, context.compiled)) return { matched: true };
+    resolvedPaths.push(candidate);
+    if (isLegacyPath(candidate, context.compiled)) matched = true;
   }
-  return { matched: false };
+  return { matched, resolvedPaths: [...new Set(resolvedPaths)] };
 }
 
 function stripCodeComments(text, options = {}) {
@@ -1567,51 +1737,95 @@ function walkJsonConfig(node, context, output, text, cursor, state = {}) {
     inDirectory = false,
     inAlias = false,
     parentKey = "",
+    baseDirs = null,
+    fileDir = "",
+    inLockPackages = false,
+    inLockLinkEntry = false,
   } = state;
   const lowerKey = key.toLowerCase();
   if (typeof node === "string") {
     if (inCommand) {
-      pushCommandTokens(node, text, cursor, output);
+      pushCommandTokens(node, text, cursor, output, undefined, fileDir);
       return;
     }
     if (inAlias) {
-      output.push({ value: node, index: locateValueInText(text, node, cursor), kind: "config-path", length: node.length });
+      const entry = { value: node, index: locateValueInText(text, node, cursor), kind: "config-path", length: node.length };
+      if (baseDirs) entry.baseDirs = baseDirs;
+      output.push(entry);
       return;
     }
-    const directoryContext = inDirectory || DIRECTORY_CONFIG_KEYS.has(lowerKey);
+    const isLockLinkTarget = inLockPackages && lowerKey === "resolved" && inLockLinkEntry;
+    const directoryContext = inDirectory || DIRECTORY_CONFIG_KEYS.has(lowerKey) || isLockLinkTarget;
     if (inPath || directoryContext || looksLikePathValue(node)) {
-      output.push({
+      const entry = {
         value: node,
         index: locateValueInText(text, node, cursor),
         kind: directoryContext && !looksLikePathValue(node) ? "config-dir" : (lowerKey === "scripts" ? "script-path" : "config-path"),
         length: node.length,
-      });
+      };
+      // In npm lockfile entries, `resolved` (used with `link: true` or
+      // `file:...`) is relative to the lockfile directory, while manifest fields
+      // (`bin`, `main`, `exports`, etc.) are relative to the package directory.
+      if (lowerKey === "resolved" && inLockPackages) {
+        entry.baseDirs = [fileDir];
+      } else if (baseDirs) {
+        entry.baseDirs = baseDirs;
+      }
+      output.push(entry);
     }
     return;
   }
   if (Array.isArray(node)) {
     for (const item of node) {
-      walkJsonConfig(item, context, output, text, cursor, { key, inPath, inCommand, inDirectory, inAlias, parentKey });
+      walkJsonConfig(item, context, output, text, cursor, {
+        key, inPath, inCommand, inDirectory, inAlias, parentKey, baseDirs, fileDir, inLockPackages, inLockLinkEntry,
+      });
     }
     return;
   }
   if (node && typeof node === "object") {
+    if (context.isLockfile && parentKey === "" && lowerKey === "packages") {
+      for (const [entryPath, entryValue] of Object.entries(node)) {
+        const cleanEntry = normalizeRelPath(entryPath);
+        const entryBase = !cleanEntry || cleanEntry === "."
+          ? fileDir
+          : posix.normalize(fileDir ? posix.join(fileDir, cleanEntry) : cleanEntry);
+        const isLink = Boolean(entryValue && typeof entryValue === "object" && entryValue.link === true);
+        walkJsonConfig(entryValue, context, output, text, cursor, {
+          key: entryPath,
+          inPath: false,
+          inCommand: false,
+          inDirectory: false,
+          inAlias: false,
+          parentKey: "packages",
+          baseDirs: [entryBase],
+          fileDir,
+          inLockPackages: true,
+          inLockLinkEntry: isLink,
+        });
+      }
+      return;
+    }
     for (const [childKey, childValue] of Object.entries(node)) {
       const lower = childKey.toLowerCase();
       const isScripts = lower === "scripts" && childValue && typeof childValue === "object" && !Array.isArray(childValue);
       if (isScripts) {
         for (const [scriptName, scriptValue] of Object.entries(childValue)) {
           if (typeof scriptValue === "string") {
-            pushCommandTokens(scriptValue, text, cursor, output, scriptName);
+            pushCommandTokens(scriptValue, text, cursor, output, scriptName, baseDirs ? baseDirs[0] : fileDir);
           } else {
-            walkJsonConfig(scriptValue, context, output, text, cursor, { key: scriptName, inPath: true, inCommand: false, inDirectory: false, inAlias: false, parentKey: "scripts" });
+            walkJsonConfig(scriptValue, context, output, text, cursor, {
+              key: scriptName, inPath: true, inCommand: false, inDirectory: false, inAlias: false, parentKey: "scripts", baseDirs, fileDir, inLockPackages, inLockLinkEntry,
+            });
           }
         }
         continue;
       }
       if (inAlias) {
         if (childKey && childKey.length <= 500) {
-          output.push({ value: childKey, index: locateValueInText(text, childKey, cursor), kind: "config-alias", length: childKey.length });
+          const entry = { value: childKey, index: locateValueInText(text, childKey, cursor), kind: "config-alias", length: childKey.length };
+          if (baseDirs) entry.baseDirs = baseDirs;
+          output.push(entry);
         }
         walkJsonConfig(childValue, context, output, text, cursor, {
           key: childKey,
@@ -1620,6 +1834,10 @@ function walkJsonConfig(node, context, output, text, cursor, state = {}) {
           inDirectory: false,
           inAlias: true,
           parentKey: key,
+          baseDirs,
+          fileDir,
+          inLockPackages,
+          inLockLinkEntry,
         });
         continue;
       }
@@ -1628,7 +1846,9 @@ function walkJsonConfig(node, context, output, text, cursor, state = {}) {
       const directoryValue = inDirectory || DIRECTORY_CONFIG_KEYS.has(lower);
       const aliasValue = lower === "alias" || lower === "aliases" || lower === "paths";
       if (pathValue && childKey && childKey.length <= 500 && (looksLikePathValue(childKey) || /[*@~]/.test(childKey))) {
-        output.push({ value: childKey, index: locateValueInText(text, childKey, cursor), kind: "config-alias", length: childKey.length });
+        const entry = { value: childKey, index: locateValueInText(text, childKey, cursor), kind: "config-alias", length: childKey.length };
+        if (baseDirs) entry.baseDirs = baseDirs;
+        output.push(entry);
       }
       walkJsonConfig(childValue, context, output, text, cursor, {
         key: childKey,
@@ -1637,14 +1857,42 @@ function walkJsonConfig(node, context, output, text, cursor, state = {}) {
         inDirectory: directoryValue,
         inAlias: aliasValue,
         parentKey: key,
+        baseDirs,
+        fileDir,
+        inLockPackages,
+        inLockLinkEntry,
       });
     }
   }
 }
 
-function pushCommandTokens(command, text, cursor, output, scriptName) {
+function pushCommandTokens(command, text, cursor, output, scriptName, fileDir = "") {
   const commandIndex = locateValueInText(text, command, cursor);
+  const rawTokens = command.match(/"[^"]*"|'[^']*'|[^\s]+/g) ?? [];
+  let scriptDir = null;
+  let expectingScript = false;
   let searchFrom = 0;
+  for (const rawToken of rawTokens) {
+    const clean = rawToken.replace(/^["']|["']$/g, "");
+    const bare = clean.replace(/[;&|),]+$/g, "").replace(/^[(]+/, "");
+    if (bare === "&&" || bare === "||" || bare === ";" || bare === "|") {
+      scriptDir = null;
+      expectingScript = false;
+      continue;
+    }
+    if (expectingScript && bare && !bare.startsWith("-")) {
+      if (looksLikePathValue(bare) && /\.(?:[cm]?js|[cm]?ts|sh|bash|zsh|py)$/i.test(bare)) {
+        const normalizedScript = posix.normalize(fileDir ? posix.join(fileDir, bare) : bare);
+        if (normalizedScript && !normalizedScript.startsWith("../") && !normalizedScript.startsWith("/")) {
+          const dir = posix.dirname(normalizedScript);
+          scriptDir = dir === "." ? "" : dir;
+        }
+      }
+      expectingScript = false;
+    } else if (SCRIPT_RUNNERS.has(posix.basename(bare).toLowerCase())) {
+      expectingScript = true;
+    }
+  }
   for (const token of tokenizeCommand(command)) {
     let localIndex = command.indexOf(token, searchFrom);
     if (localIndex < 0) localIndex = command.indexOf(token);
@@ -1655,6 +1903,9 @@ function pushCommandTokens(command, text, cursor, output, scriptName) {
       kind: "script-path",
       length: token.length,
     };
+    if (scriptDir !== null) {
+      entry.baseDirs = [fileDir, scriptDir];
+    }
     if (scriptName) entry.script = scriptName;
     output.push(entry);
   }
@@ -1932,7 +2183,7 @@ function extractHtmlCandidates(text, output) {
   }
 }
 
-function extractJsonCandidates(text, output) {
+function extractJsonCandidates(text, output, rel = "") {
   let parsed = null;
   try {
     parsed = JSON.parse(text);
@@ -1940,12 +2191,65 @@ function extractJsonCandidates(text, output) {
     parsed = null;
   }
   if (parsed !== null) {
+    const fileDir = rel ? (posix.dirname(rel) === "." ? "" : posix.dirname(rel)) : "";
+    const isLockfile = (basename(rel).toLowerCase() === "package-lock.json" || basename(rel).toLowerCase() === "npm-shrinkwrap.json")
+      || (parsed && typeof parsed === "object" && !Array.isArray(parsed) && parsed.packages && typeof parsed.packages === "object" && !Array.isArray(parsed.packages) && Number.isInteger(parsed.lockfileVersion));
     const cursor = { pos: 0 };
-    walkJsonConfig(parsed, {}, output, text, cursor);
+    walkJsonConfig(parsed, { isLockfile }, output, text, cursor, { fileDir });
     return;
   }
   extractQuotedCandidates(text, output, "config-path");
   extractBarePathCandidates(text, output, "config-path");
+}
+
+function collectShellCdBaseDirs(text, fileDir) {
+  const transitions = [{ offset: 0, dir: fileDir }];
+  const lines = text.split("\n");
+  let offset = 0;
+  let currentDir = fileDir;
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    // Skip subshell commands like `( cd app && ... )` that do not change the
+    // outer script's working directory.
+    if (!trimmed.startsWith("(") && !trimmed.includes("&&") && !trimmed.startsWith("#")) {
+      const m = /^cd\s+(?:--\s+)?(.+?)(?:\s*;.*)?$/.exec(trimmed);
+      if (m) {
+        let rawTarget = (m[1] ?? "").trim();
+        if ((rawTarget.startsWith('"') && rawTarget.endsWith('"')) || (rawTarget.startsWith("'") && rawTarget.endsWith("'"))) {
+          rawTarget = rawTarget.slice(1, -1).trim();
+        }
+        let nextDir = null;
+        const scriptRel = /^\$\(\s*dirname\s+(?:--\s+)?(?:"?(?:\$0|\$\{BASH_SOURCE\[0\]\})"?)\s*\)(?:\/(.*))?$/.exec(rawTarget);
+        if (scriptRel) {
+          const tail = scriptRel[1] ?? ".";
+          const joined = posix.normalize(fileDir ? posix.join(fileDir, tail) : tail);
+          if (joined && joined !== ".." && !joined.startsWith("../") && !joined.startsWith("/")) {
+            nextDir = joined === "." ? "" : joined;
+          }
+        } else if (rawTarget && !rawTarget.includes("$") && !rawTarget.startsWith("/")) {
+          const joined = posix.normalize(currentDir ? posix.join(currentDir, rawTarget) : rawTarget);
+          if (joined && joined !== ".." && !joined.startsWith("../") && !joined.startsWith("/")) {
+            nextDir = joined === "." ? "" : joined;
+          }
+        }
+        if (nextDir !== null && nextDir !== currentDir) {
+          currentDir = nextDir;
+          transitions.push({ offset, dir: currentDir });
+        }
+      }
+    }
+    offset += rawLine.length + 1;
+  }
+  return transitions;
+}
+
+function shellDirAt(transitions, offset) {
+  let active = transitions[0]?.dir ?? "";
+  for (const entry of transitions) {
+    if (entry.offset <= offset) active = entry.dir;
+    else break;
+  }
+  return active;
 }
 
 function collectBuildCandidates(strippedText, rel, output) {
@@ -1956,12 +2260,27 @@ function collectBuildCandidates(strippedText, rel, output) {
   if ([".css", ".scss", ".sass", ".less"].includes(ext)) extractCssCandidates(strippedText, output);
   if ([".html", ".htm", ".vue", ".svelte", ".svg"].includes(ext)) extractHtmlCandidates(strippedText, output);
   if (ext === ".json" || ext === ".jsonc") {
-    extractJsonCandidates(strippedText, output);
+    extractJsonCandidates(strippedText, output, rel);
   }
   if ([".sh", ".bash", ".zsh", ".py", ".spec", ".rs", ".toml", ".yaml", ".yml", ".cfg", ".ini", ".conf", ".ps1", ".bat", ".cmd"].includes(ext)) {
+    const startLen = output.length;
     extractQuotedCandidates(strippedText, output, isBuildConfigLike(rel) ? "config-path" : "path-string");
     extractBarePathCandidates(strippedText, output, isBuildConfigLike(rel) ? "script-path" : "path-reference");
     extractJoinCandidates(strippedText, output);
+    if (ext === ".sh" || ext === ".bash" || ext === ".zsh") {
+      const fileDir = rel ? (posix.dirname(rel) === "." ? "" : posix.dirname(rel)) : "";
+      const transitions = collectShellCdBaseDirs(strippedText, fileDir);
+      if (transitions.length > 1) {
+        for (let i = startLen; i < output.length; i += 1) {
+          const entry = output[i];
+          const cwd = shellDirAt(transitions, entry.index ?? 0);
+          if (cwd !== fileDir) {
+            const isExplicit = entry.value.startsWith("./") || entry.value.startsWith("../");
+            entry.baseDirs = isExplicit ? [cwd] : [cwd, ""];
+          }
+        }
+      }
+    }
   }
 }
 
@@ -2074,7 +2393,16 @@ function scanBuildInputs(strippedText, rel, classification, context, coveredFrag
     seen.add(key);
     const resolved = resolvePathCandidates(candidate.value, rel, context, {
       allowBareDirectory: candidate.kind === "config-dir" || candidate.kind === "config-alias",
+      baseDirs: candidate.baseDirs,
+      kind: candidate.kind,
     });
+    if (classification.blocking && classification.area !== "docs-history" && context.referencedHistoryPaths) {
+      for (const resolvedPath of resolved.resolvedPaths) {
+        if (isHistoryDoc(resolvedPath)) {
+          context.referencedHistoryPaths.add(resolvedPath);
+        }
+      }
+    }
     if (!resolved.matched) continue;
     if (!isGeneric && span) {
       const duplicate = acceptedSpecificSpans.some((entry) => entry.kind === candidate.kind && spansOverlap(span, entry.span));
@@ -2202,10 +2530,10 @@ function createArchiveBudget() {
   return { members: 0, totalBytes: 0, partial: false };
 }
 
-function recordArchivePartial(ctx, rel, member, reason) {
+function recordArchivePartial(ctx, rel, member, reason, classification = null) {
   if (ctx.counters.archivePartials >= 500) return;
   ctx.counters.archivePartials += 1;
-  recordPartial(ctx, rel, member ?? null, reason);
+  recordPartial(ctx, rel, member ?? null, reason, classification);
 }
 
 function scanArchiveMemberName(memberName, archiveRel, classification, ctx, kind = "archive-member") {
@@ -2565,7 +2893,7 @@ function isProbablyBinary(buffer, rel) {
 function scanBinaryContent(buffer, rel, member, classification, ctx) {
   const { runs, truncated } = extractStringRuns(buffer);
   if (truncated) {
-    recordPartial(ctx, rel, member, "binary-string-limit");
+    recordPartial(ctx, rel, member, "binary-string-limit", classification);
   }
   const seen = new Set();
   for (const run of runs) {
@@ -2652,8 +2980,20 @@ function createFindingStore(matcher) {
   };
 }
 
-function recordPartial(ctx, rel, member, reason) {
+function recordPartial(ctx, rel, member, reason, classification = null) {
+  const rawRel = normalizeRelPath(String(rel ?? ""));
+  const resolvedClassification = classification?.classification ?? (rawRel ? (isHistoryDoc(rawRel) ? "history-docs" : "active") : "active");
   ctx.counters.partials += 1;
+  if (ctx.partialRecords) {
+    ctx.partialRecords.push({
+      rawPath: rawRel,
+      rawMember: member ? String(member) : null,
+      reason: String(reason),
+      classification: resolvedClassification,
+      isShipped: rawRel ? isShippedResource(rawRel) : false,
+      isArtifact: rawRel ? isBuildArtifact(rawRel) : false,
+    });
+  }
   if (ctx.partials.length >= 500) return;
   ctx.partials.push({
     path: ctx.matcher.redactPath(String(rel ?? "")),
@@ -2953,9 +3293,20 @@ function scanSymlink(abs, rel, ctx, options = {}) {
   }
   const lexicalTarget = resolve(dirname(abs), rawTarget);
   if (!targetHasFinding && checkTargetPath(lexicalTarget, ctx)) targetHasFinding = true;
+  const recordHistoryTarget = (targetAbs) => {
+    if (!classification.blocking || !ctx.referencedHistoryPaths) return;
+    const rootPosix = toPosix(ctx.root);
+    const targetPosix = toPosix(targetAbs);
+    if (targetPosix === rootPosix || targetPosix.startsWith(`${rootPosix}/`)) {
+      const inner = normalizeRelPath(targetPosix.slice(rootPosix.length + 1));
+      if (inner && isHistoryDoc(inner)) ctx.referencedHistoryPaths.add(inner);
+    }
+  };
+  recordHistoryTarget(lexicalTarget);
   let canonical = null;
   try {
     canonical = realpathSync(abs);
+    recordHistoryTarget(canonical);
     if (!targetHasFinding && checkTargetPath(canonical, ctx)) targetHasFinding = true;
   } catch (error) {
     if (error?.code === "ELOOP") {
@@ -3471,6 +3822,30 @@ function isProtectedFromRepoWalkSkip(rel, protectedPrefixes) {
     && protectedPrefixes.some((prefix) => rel === prefix || rel.startsWith(`${prefix}/`) || prefix.startsWith(`${rel}/`));
 }
 
+function isPathReferencedByActive(rel, referencedPaths) {
+  if (!rel || !referencedPaths || referencedPaths.size === 0) return false;
+  for (const ref of referencedPaths) {
+    if (!ref) continue;
+    if (rel === ref || rel.startsWith(`${ref}/`)) return true;
+  }
+  return false;
+}
+
+function isBlockingPartial(record, ctx) {
+  if (ctx.phase === "repo") return true;
+  if (!record || record.classification !== "history-docs") return true;
+  if (record.isShipped || record.isArtifact) return true;
+  if (!isArchivePartialReason(record.reason, record.rawMember)) return true;
+  if (!record.rawPath) return true;
+  for (const prefix of ctx.coverageRepoKeys ?? []) {
+    if (record.rawPath === prefix || record.rawPath.startsWith(`${prefix}/`) || prefix.startsWith(`${record.rawPath}/`)) {
+      return true;
+    }
+  }
+  if (isPathReferencedByActive(record.rawPath, ctx.referencedHistoryPaths)) return true;
+  return false;
+}
+
 function buildReport(ctx, coverageResults, missingCoverage) {
   const findings = ctx.store.findings;
   const byCategory = new Map();
@@ -3494,6 +3869,26 @@ function buildReport(ctx, coverageResults, missingCoverage) {
     if (finding.blocking) blockingCount += 1;
     else nonBlockingCount += 1;
   }
+  const blockingPartials = [];
+  const nonBlockingPartials = [];
+  let blockingPartialCount = 0;
+  let nonBlockingPartialCount = 0;
+  for (const record of ctx.partialRecords ?? []) {
+    const entry = {
+      path: ctx.matcher.redactPath(record.rawPath),
+      member: record.rawMember ? ctx.matcher.redactPath(record.rawMember) : null,
+      reason: record.reason,
+    };
+    if (isBlockingPartial(record, ctx)) {
+      blockingPartialCount += 1;
+      if (blockingPartials.length < 500) blockingPartials.push(entry);
+    } else {
+      nonBlockingPartialCount += 1;
+      if (nonBlockingPartials.length < 500) nonBlockingPartials.push(entry);
+    }
+  }
+  const effectivePartialCount = ctx.partialRecords ? blockingPartialCount : ctx.counters.partials;
+  const effectivePartials = ctx.partialRecords ? blockingPartials : ctx.partials;
   const blockingFindings = findings
     .filter((finding) => finding.blocking)
     .sort((a, b) =>
@@ -3512,7 +3907,7 @@ function buildReport(ctx, coverageResults, missingCoverage) {
       occurrences: finding.occurrences,
     }));
   const sortedObject = (map) => Object.fromEntries([...map.entries()].sort((a, b) => compareText(a[0], b[0])));
-  const ok = blockingCount === 0 && missingCoverage.length === 0 && ctx.counters.partials === 0 && ctx.store.truncated === 0;
+  const ok = blockingCount === 0 && missingCoverage.length === 0 && effectivePartialCount === 0 && ctx.store.truncated === 0;
   return {
     ok,
     phase: ctx.phase,
@@ -3536,7 +3931,8 @@ function buildReport(ctx, coverageResults, missingCoverage) {
       blockingFindingsTruncated: Math.max(0, blockingCount - blockingFindings.length),
       findingsTruncated: ctx.store.truncated,
       missingCoverage: missingCoverage.length,
-      partialCoverage: ctx.counters.partials,
+      partialCoverage: effectivePartialCount,
+      nonBlockingPartials: nonBlockingPartialCount,
     },
     categories: sortedObject(byCategory),
     classifications: sortedObject(byClassification),
@@ -3556,7 +3952,8 @@ function buildReport(ctx, coverageResults, missingCoverage) {
       ...(entry.reason ? { reason: entry.reason } : {}),
       ...(entry.detail ? { detail: ctx.matcher.redact(entry.detail) } : {}),
     })),
-    partials: ctx.partials,
+    partials: effectivePartials,
+    nonBlockingPartials,
     blockingFindings,
   };
 }
@@ -3651,6 +4048,9 @@ export function verifyNextIndependence(options = {}, maybeOptions = {}) {
     matcher,
     rulesMeta,
     dependencyCache,
+    aliasBaseCache: new Map(),
+    referencedHistoryPaths: new Set(),
+    partialRecords: [],
     counters: {
       filesScanned: 0,
       bytesScanned: 0,
@@ -3763,6 +4163,13 @@ export function formatHumanReport(report) {
   if (report.partials.length > 0) {
     lines.push(`Partial coverage (${summary.partialCoverage}):`);
     for (const entry of report.partials.slice(0, MAX_FINDINGS_IN_TEXT)) {
+      const where = `${entry.path}${entry.member ? `!${entry.member}` : ""}`;
+      lines.push(`  - ${where} [${entry.reason}]`);
+    }
+  }
+  if (report.nonBlockingPartials?.length > 0) {
+    lines.push(`Historical non-blocking partials (${summary.nonBlockingPartials}):`);
+    for (const entry of report.nonBlockingPartials.slice(0, MAX_FINDINGS_IN_TEXT)) {
       const where = `${entry.path}${entry.member ? `!${entry.member}` : ""}`;
       lines.push(`  - ${where} [${entry.reason}]`);
     }
