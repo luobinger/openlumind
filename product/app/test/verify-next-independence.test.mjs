@@ -20,6 +20,7 @@ import {
   compileRules,
   createMatcher,
   formatHumanReport,
+  isLegacyPath,
   isUnderLegacyDirectory,
   loadRulesFile,
   validateRules,
@@ -901,4 +902,59 @@ test("CLI human and JSON output only expose category counts and redacted locatio
     assert.equal(finding.location.includes("zzlegacy-src"), false);
     assert.equal(finding.location.includes("zzlegacy-frag"), false);
   }
+});
+
+test("path-fragment rules with slashes stay segment-bounded and do not match hyphenated siblings", (t) => {
+  const fixture = createFixture(t);
+  const rules = baseRules({
+    legacyDirectories: ["product/app/src", "product/app/dist"],
+    legacyDirectoryFragments: ["product/app/src", "product/app/dist"],
+    requiredCoverage: [],
+  });
+  const compiled = compileRules(rules);
+
+  assert.equal(isLegacyPath("product/app/src-next/main.tsx", compiled), false);
+  assert.equal(isLegacyPath("product/app/src-tauri/src/lib.rs", compiled), false);
+  assert.equal(isLegacyPath("product/app/dist-next/index.html", compiled), false);
+  assert.equal(isLegacyPath("product/app/src/main.js", compiled), true);
+  assert.equal(isLegacyPath("product/app/dist/index.html", compiled), true);
+
+  writeRel(fixture.repo, "product/app/src-next/ok.ts", 'export const note = "product/app/src-next/ok.ts product/app/src-tauri/src/lib.rs product/app/dist-next/index.html";\n');
+  const cleanReport = verifyNextIndependence({ rules, root: fixture.repo });
+  assert.equal(cleanReport.ok, true);
+  assert.equal(cleanReport.summary.blockingFindings, 0);
+
+  writeRel(fixture.repo, "product/app/src-next/bad.ts", 'import legacy from "../src/main.js";\nexport const ref = "product/app/src/main.js";\n');
+  const badReport = verifyNextIndependence({ rules, root: fixture.repo });
+  assert.equal(badReport.ok, false);
+  assert.ok(badReport.summary.blockingFindings >= 1);
+  assert.ok(badReport.blockingFindings.some((f) => f.location.startsWith("product/app/src-next/bad.ts")));
+});
+
+test("CLI accepts OPENLUMIND_INDEPENDENCE_RULES, prefers --rules, and fails closed when missing", (t) => {
+  const fixture = createFixture(t);
+  const rules = baseRules({ requiredCoverage: [] });
+  writeRel(fixture.repo, "product/app/src-next/ok.ts", "export const ok = true;\n");
+  const rulesPath = writeRules(fixture.dir, rules);
+
+  const missing = spawnSync(process.execPath, [SCRIPT, "--root", fixture.repo, "--json"], {
+    encoding: "utf8",
+    env: { ...process.env, OPENLUMIND_INDEPENDENCE_RULES: "" },
+  });
+  assert.equal(missing.status, 2);
+  assert.match(missing.stderr, /OPENLUMIND_INDEPENDENCE_RULES is required/);
+
+  const viaEnv = spawnSync(process.execPath, [SCRIPT, "--root", fixture.repo, "--json"], {
+    encoding: "utf8",
+    env: { ...process.env, OPENLUMIND_INDEPENDENCE_RULES: rulesPath },
+  });
+  assert.equal(viaEnv.status, 0, viaEnv.stderr);
+  assert.equal(JSON.parse(viaEnv.stdout).ok, true);
+
+  const badRulesPath = join(fixture.dir, "missing-rules.json");
+  const cliWins = spawnSync(process.execPath, [SCRIPT, "--rules", badRulesPath, "--root", fixture.repo], {
+    encoding: "utf8",
+    env: { ...process.env, OPENLUMIND_INDEPENDENCE_RULES: rulesPath },
+  });
+  assert.equal(cliWins.status, 2);
 });

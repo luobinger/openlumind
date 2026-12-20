@@ -493,16 +493,18 @@ export function loadRulesFile(rulesPath) {
 
 function boundaryFragmentMatch(haystackLower, fragmentLower) {
   if (!fragmentLower) return false;
-  // Short fragments stay restricted to full path-segment boundaries so names
-  // such as "src" do not match "src-next". Longer fragments are specific
-  // identifiers and may be embedded with separator boundaries to cover
-  // compound directory and file names.
-  const allowSeparators = fragmentLower.length >= 6;
+  // Path fragments containing "/" (e.g. "product/app/src") and short fragments
+  // must stay on full path-segment boundaries so "product/app/src" never
+  // false-positives on "product/app/src-next" or "product/app/src-tauri".
+  // Longer single-segment identifiers may still match across separators to
+  // cover compound directory and file names.
+  const isPathFragment = fragmentLower.includes("/");
+  const allowSeparators = !isPathFragment && fragmentLower.length >= 6;
   let index = haystackLower.indexOf(fragmentLower);
   while (index >= 0) {
     const before = index === 0 ? "" : haystackLower[index - 1];
     const after = haystackLower[index + fragmentLower.length] ?? "";
-    const boundaryRe = allowSeparators ? /[a-z0-9]/ : /[a-z0-9_-]/;
+    const boundaryRe = allowSeparators ? /[a-z0-9]/ : PATH_SEGMENT_CONTINUATION_RE;
     const beforeOk = before === "" || !boundaryRe.test(before);
     const afterOk = after === "" || !boundaryRe.test(after);
     if (beforeOk && afterOk) return true;
@@ -565,14 +567,15 @@ export function compileRules(rulesInput) {
 }
 
 function compileLegacyFragmentRegex(fragmentLower) {
-  // Fragments may contain slashes; short fragments match on segment boundaries
-  // while keeping `src` from matching `src-next`. Longer specific fragments
-  // also match across separator characters in compound names.
+  // Multi-segment path fragments (containing "/") and short fragments stay on
+  // path-segment boundaries so "product/app/src" does not match
+  // "product/app/src-next" or "product/app/src-tauri". Longer single-segment
+  // identifiers may match across separator characters in compound names.
   const escaped = escapeRegex(fragmentLower);
-  if (fragmentLower.length >= 6) {
+  if (!fragmentLower.includes("/") && fragmentLower.length >= 6) {
     return new RegExp(`(?<![a-z0-9])${escaped}(?![a-z0-9])`, "gi");
   }
-  return new RegExp(`(?<![a-z0-9_-])${escaped}(?![a-z0-9_-])`, "gi");
+  return new RegExp(`(?<![a-z0-9_.%-])${escaped}(?![a-z0-9_.%-])`, "gi");
 }
 
 function findPathSegmentSequenceIndex(normalizedPath, sequenceLower, fromIndex = 0) {
@@ -2985,7 +2988,8 @@ prohibited name, domain, account, gateway trust marker and legacy path comes
 from the external rules file; this script embeds no product-specific rules.
 
 Options:
-  --rules <file>   External rules JSON (schema version 1). Required.
+  --rules <file>   External rules JSON (schema version 1). Required unless
+                   OPENLUMIND_INDEPENDENCE_RULES is set.
   --root <dir>     Repository root to scan (defaults to this worktree root).
   --json           Print the redacted machine-readable report.
   -h, --help       Show this message.
@@ -2995,7 +2999,7 @@ Exit codes:
   1  blocking findings, missing required coverage or partial coverage
   2  invalid usage or invalid rules file`;
 
-function parseCliArgs(argv) {
+function parseCliArgs(argv, env = process.env) {
   const options = { rulesPath: null, root: DEFAULT_REPO_ROOT, json: false, help: false };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
@@ -3031,7 +3035,15 @@ function parseCliArgs(argv) {
     }
     throw new UsageError("unknown argument");
   }
-  if (!options.help && !options.rulesPath) throw new UsageError("--rules <rules.json> is required");
+  if (!options.help && !options.rulesPath) {
+    const envRules = typeof env?.OPENLUMIND_INDEPENDENCE_RULES === "string"
+      ? env.OPENLUMIND_INDEPENDENCE_RULES.trim()
+      : "";
+    if (envRules) options.rulesPath = envRules;
+  }
+  if (!options.help && !options.rulesPath) {
+    throw new UsageError("--rules <rules.json> or OPENLUMIND_INDEPENDENCE_RULES is required");
+  }
   return options;
 }
 

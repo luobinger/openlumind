@@ -113,6 +113,11 @@ if [ "$DRY_RUN" = "1" ]; then
   exit 0
 fi
 
+if [ -z "${OPENLUMIND_INDEPENDENCE_RULES:-}" ] || [ ! -f "$OPENLUMIND_INDEPENDENCE_RULES" ]; then
+  say "missing required external rules file: set OPENLUMIND_INDEPENDENCE_RULES to a valid rules JSON"
+  exit 2
+fi
+
 say "running npm run verify:next"
 ( cd "$APP_DIR" && npm run verify:next )
 
@@ -154,4 +159,6 @@ AUTH="$(codesign -dvvv "$BUNDLE" 2>&1 | sed -n 's/^Authority=//p' | sed -n '1p' 
 SIG_INFO="$(codesign -dvvv "$BUNDLE" 2>&1 | grep -E '^(Signature|Authority|Identifier)=' || true)"
 say "codesign verified (authority: ${AUTH:-ad-hoc})"
 printf '%s\n' "$SIG_INFO"
+say "verifying staged extension and bundle independence"
+( cd "$APP_DIR" && node scripts/verify-next-independence.mjs --rules "$OPENLUMIND_INDEPENDENCE_RULES" )
 say "built isolated bundle: $BUNDLE"

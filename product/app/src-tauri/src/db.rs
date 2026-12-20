@@ -965,7 +965,7 @@ mod tests {
     #[tokio::test]
     async fn sqlite_roundtrip_and_decode() {
         let mut path = std::env::temp_dir();
-        path.push(format!("mide_db_test_{}.db", std::process::id()));
+        path.push(format!("openlumind_db_test_{}.db", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let url = format!("sqlite://{}?mode=rwc", path.display());
 
