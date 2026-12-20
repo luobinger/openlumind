@@ -25,6 +25,22 @@ function dependencies(task: AgentTaskRecord): string {
   return `blocks=[${task.blocks.join(", ")}] blockedBy=[${task.blockedBy.join(", ")}]`;
 }
 
+function taskExtras(task: AgentTaskRecord): string {
+  const parts: string[] = [];
+  if (task.activeForm !== undefined) parts.push(`activeForm=${task.activeForm}`);
+  if (task.owner !== undefined) parts.push(`owner=${task.owner}`);
+  if (task.metadata !== undefined) parts.push(`metadata=${JSON.stringify(task.metadata)}`);
+  return parts.length ? ` ${parts.join(" ")}` : "";
+}
+
+function taskExtraLines(task: AgentTaskRecord): string {
+  const lines: string[] = [];
+  if (task.activeForm !== undefined) lines.push(`activeForm：${task.activeForm}`);
+  if (task.owner !== undefined) lines.push(`owner：${task.owner}`);
+  if (task.metadata !== undefined) lines.push(`metadata：${JSON.stringify(task.metadata)}`);
+  return lines.length ? `\n${lines.join("\n")}` : "";
+}
+
 function errorMessage(error: unknown): string {
   if (error instanceof Error && error.message) return error.message;
   if (error && typeof error === "object" && "message" in error) {
@@ -105,9 +121,11 @@ export async function handleAgentTaskTool(
       const task = await repository.create({
         subject: validation.subject,
         description: validation.description,
+        ...(validation.activeForm !== undefined ? { activeForm: validation.activeForm } : {}),
+        ...(validation.metadata !== undefined ? { metadata: validation.metadata } : {}),
       });
       return h.ok(
-        `已创建任务 ${task.id}：${task.subject}（${task.status}）\n描述：${task.description || "（无）"}`,
+        `已创建任务 ${task.id}：${task.subject}（${task.status}）\n描述：${task.description || "（无）"}${taskExtraLines(task)}`,
         {
           // 写的是应用存储而非工作区文件：不推进工作区验收账本。
           mutated: false,
@@ -118,7 +136,7 @@ export async function handleAgentTaskTool(
     if (validation.action === "list") {
       const tasks = repository.list();
       const rows =
-        tasks.map((task) => `- [${task.status}] ${task.id} — ${task.subject} ${dependencies(task)}`).join("\n") ||
+        tasks.map((task) => `- [${task.status}] ${task.id} — ${task.subject} ${dependencies(task)}${taskExtras(task)}`).join("\n") ||
         "（还没有任务）";
       return h.ok(`任务列表（${tasks.length} 个）：\n${rows}`, {
         mutated: false,
@@ -128,13 +146,13 @@ export async function handleAgentTaskTool(
     if (validation.action === "get") {
       const task = repository.get(validation.taskId);
       return h.ok(
-        `任务 ${task.id}：${task.subject}\n状态：${task.status}\n描述：${task.description || "（无）"}\n创建：${new Date(task.createdAt).toISOString()}\n更新：${new Date(task.updatedAt).toISOString()}\n${dependencies(task)}`,
+        `任务 ${task.id}：${task.subject}\n状态：${task.status}\n描述：${task.description || "（无）"}${taskExtraLines(task)}\n创建：${new Date(task.createdAt).toISOString()}\n更新：${new Date(task.updatedAt).toISOString()}\n${dependencies(task)}`,
         { mutated: false, raw: { command: "task_get", key, task } },
       );
     }
     const { task, previous } = await repository.update(validation.taskId, validation.patch);
     return h.ok(
-      `任务 ${task.id} 已更新：${previous.status} → ${task.status}（${task.subject}）\n${dependencies(task)}`,
+      `任务 ${task.id} 已更新：${previous.status} → ${task.status}（${task.subject}）${taskExtraLines(task)}\n${dependencies(task)}`,
       {
         mutated: false,
         raw: { command: "task_update", key, task, previousStatus: previous.status },

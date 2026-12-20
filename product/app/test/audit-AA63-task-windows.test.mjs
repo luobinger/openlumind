@@ -117,6 +117,82 @@ test("AA63: patch the latest v1 task, retain other records and hold through read
   assert.deepEqual(tasks.map(({ subject, status }) => [subject, status]), [["edited", "deleted"], ["new", "pending"]]);
 });
 
+test("AT: two windows serialize activeForm/owner/metadata updates without losing either write", { timeout: 30000 }, async (t) => {
+  const { a, b } = await openWindows(t);
+  const created = await send(a, {
+    type: "task_create",
+    subject: "跨窗口字段",
+    description: "并发",
+    activeForm: "初始形式",
+    metadata: { stage: "init", items: ["one"] },
+  });
+  assert.equal(created.ok, true, created.content);
+  const id = created.raw.task.id;
+  for (const page of [a, b]) {
+    const got = await send(page, { type: "task_get", taskId: id });
+    assert.equal(got.ok, true);
+    assert.equal(got.raw.task.activeForm, "初始形式");
+    assert.deepEqual(got.raw.task.metadata, { stage: "init", items: ["one"] });
+  }
+
+  const update = (patch) => ({ type: "task_update", taskId: id, ...patch });
+  const { left, right, state } = await interleave(a, b,
+    update({ activeForm: "A 的形式", metadata: { stage: "a", items: ["x"] } }),
+    update({ owner: "B 负责人", metadata: { stage: "b", items: ["y", "z"] }, status: "in_progress" }));
+  assert.equal(state, "queued");
+  assert.equal(left.task.metadata.stage, "a");
+  assert.equal(right.task.activeForm, "A 的形式", "后提交窗口必须基于前一次提交合并");
+  assert.equal(right.task.owner, "B 负责人");
+  assert.equal(right.task.status, "in_progress");
+  assert.deepEqual(right.task.metadata, { stage: "b", items: ["y", "z"] }, "metadata 按持锁顺序全量替换");
+
+  const tail = await send(b, update({ description: "只改描述" }));
+  assert.equal(tail.ok, true, tail.content);
+  assert.equal(tail.raw.task.activeForm, "A 的形式");
+  assert.equal(tail.raw.task.owner, "B 负责人");
+  assert.deepEqual(tail.raw.task.metadata, { stage: "b", items: ["y", "z"] });
+  assert.equal(tail.raw.task.description, "只改描述");
+
+  for (const page of [a, b]) {
+    const list = await send(page, { type: "task_list" });
+    const row = list.raw.tasks.find((task) => task.id === id);
+    assert.equal(row.activeForm, "A 的形式");
+    assert.equal(row.owner, "B 负责人");
+    assert.deepEqual(row.metadata, { stage: "b", items: ["y", "z"] });
+    assert.match(list.content, /activeForm=A 的形式/);
+    assert.match(list.content, /owner=B 负责人/);
+  }
+
+  // 非法新字段在一次写入中原子拒绝：不落任何字节，也不挡住另一页面的后续写入。
+  const before = await a.evaluate(() => localStorage.getItem(window.key));
+  const bad = await send(a, update({ status: "completed", metadata: [] }));
+  assert.equal(bad.ok, false);
+  assert.equal(bad.failure.code, "INVALID_TOOL_ARGUMENTS");
+  assert.equal(bad.attempted, false);
+  assert.equal(await a.evaluate(() => localStorage.getItem(window.key)), before);
+  assert.equal((await send(b, update({ activeForm: "非法后仍可写" }))).ok, true);
+
+  // 旧 v1 任务带新字段升级为 v3 后，另一页面可直接读回。
+  await a.evaluate(() => {
+    const task = { id: "legacy", subject: "v1", description: "", status: "pending", createdAt: 1, updatedAt: 1 };
+    localStorage.setItem(window.key, JSON.stringify({ version: 1, tasks: [task] }));
+  });
+  const promoted = await send(a, {
+    type: "task_update",
+    taskId: "legacy",
+    activeForm: "旧任务升级",
+    metadata: { source: "v1" },
+  });
+  assert.equal(promoted.ok, true, promoted.content);
+  const stored = JSON.parse(await a.evaluate(() => localStorage.getItem(window.key)));
+  assert.equal(stored.version, 3);
+  assert.equal(stored.format, "agent-tasks/fields");
+  const fromB = await send(b, { type: "task_get", taskId: "legacy" });
+  assert.equal(fromB.ok, true);
+  assert.equal(fromB.raw.task.activeForm, "旧任务升级");
+  assert.deepEqual(fromB.raw.task.metadata, { source: "v1" });
+});
+
 async function hold(a, b, input = create("must not persist")) {
   await a.evaluate(() => new Promise((ready) => {
     window.holding = navigator.locks.request(window.key, () => new Promise((release) => {

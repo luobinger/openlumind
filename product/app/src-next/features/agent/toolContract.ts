@@ -224,7 +224,7 @@ export const WIRED_TOOL_CONTRACTS: Readonly<Record<string, ToolContractEntry>> =
     name: "task_create",
     status: "partial",
     gaps: [
-      "activeForm/metadata/scope 未接线：旧版与 Next 只持久化 subject/description，未支持参数会被能力门禁拒绝",
+      "scope（first_task/continuation/new_task）在旧版与 Next 都没有既有业务语义，需产品决策；带 scope 调用会被能力门禁明确拒绝",
     ],
   },
   task_get: {
@@ -241,10 +241,8 @@ export const WIRED_TOOL_CONTRACTS: Readonly<Record<string, ToolContractEntry>> =
   },
   task_update: {
     name: "task_update",
-    status: "partial",
-    gaps: [
-      "activeForm/owner/metadata 未接线：支持 taskId 与 subject/description/status 及新增依赖，未支持参数会被能力门禁拒绝",
-    ],
+    status: "complete",
+    gaps: [],
   },
   terminal: {
     name: "terminal",

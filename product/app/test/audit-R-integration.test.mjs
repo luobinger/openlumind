@@ -667,12 +667,14 @@ test("R gateway declarations: Next real requests yield the same wired tool contr
     assert.ok(!("query" in agentProps("mcp_server")), wire);
     for (const key of ["wait", "to", "fork", "name"]) assert.ok(!(key in agentProps("run_subagent")), wire);
     assert.equal(agent.run_subagent.parameters.required.includes("description"), false);
-    for (const key of ["activeForm", "metadata", "scope"]) assert.ok(!(key in agentProps("task_create")), wire + "." + key);
-    for (const key of ["activeForm", "metadata", "owner"]) {
-      assert.ok(!(key in agentProps("task_update")), wire + "." + key);
-    }
-    assert.deepEqual(sorted(Object.keys(agentProps("task_create"))), ["description", "subject"], wire);
-    assert.deepEqual(sorted(Object.keys(agentProps("task_update"))), ["addBlockedBy", "addBlocks", "description", "status", "subject", "taskId"], wire);
+    assert.ok(!("scope" in agentProps("task_create")), wire + " scope 无既有语义，不下发");
+    assert.equal(agentProps("task_create").activeForm.type, "string", wire);
+    assert.equal(agentProps("task_create").metadata.type, "object", wire);
+    assert.equal(agentProps("task_update").activeForm.type, "string", wire);
+    assert.equal(agentProps("task_update").owner.type, "string", wire);
+    assert.equal(agentProps("task_update").metadata.type, "object", wire);
+    assert.deepEqual(sorted(Object.keys(agentProps("task_create"))), ["activeForm", "description", "metadata", "subject"], wire);
+    assert.deepEqual(sorted(Object.keys(agentProps("task_update"))), ["activeForm", "addBlockedBy", "addBlocks", "description", "metadata", "owner", "status", "subject", "taskId"], wire);
     assert.ok(plan.task_get && plan.task_list, wire + " plan 只读任务查询");
     assert.equal("task_create" in plan, false, wire);
     assert.equal("task_update" in plan, false, wire);

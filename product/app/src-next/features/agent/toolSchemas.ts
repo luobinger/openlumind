@@ -208,22 +208,30 @@ export function staticToolSchema(name: string, actions: readonly string[] | unde
       // Agent 与 Plan 都显式声明确实接线的 name，防止 Agent 回落目录把未接线的 args 重新暴露给模型。
       return schema("Read one installed skill by name.", strings("name"), ["name"]);
     case "task_create":
-      // 目录原件的 activeForm/metadata/scope 未接线（旧版与 Next 只存 subject/description），
-      // 显式收窄 schema 防止模型以为这些参数会生效；带这些参数调用会被能力门禁拒绝。
-      return schema("Create a tracked task item with subject and description.", strings("subject", "description"), ["subject", "description"]);
+      // 目录原件的 scope（first_task/continuation/new_task）在旧版与 Next 都没有既有业务语义，
+      // 需要产品决策；不向模型声明，带 scope 调用会被能力门禁明确拒绝。
+      return schema(
+        "Create a tracked task item with subject, description and optional activeForm/metadata.",
+        {
+          ...strings("subject", "description", "activeForm"),
+          metadata: { type: "object" },
+        },
+        ["subject", "description"],
+      );
     case "task_get":
       return schema("Fetch full details of a tracked task by taskId.", strings("taskId"), ["taskId"]);
     case "task_list":
       return schema("List tracked tasks with status, blocks and blockedBy in the current host session.", {});
     case "task_update":
-      // 目录原件的 activeForm/owner/metadata 未接线：只做已核实的部分更新。
-      return schema("Update status, subject, description or dependencies. Use existing task IDs in this session. " +
+      return schema("Update status, subject, description, activeForm, owner, metadata or dependencies. Use existing task IDs in this session. " +
         "addBlocks lists tasks this task blocks. addBlockedBy lists tasks blocking this task. " +
-        "Deleting a task removes its links. Dependencies do not change status.", {
-        ...strings("taskId", "subject", "description"),
+        "Deleting a task removes its links. Dependencies do not change status. " +
+        "metadata replaces the entire JSON object.", {
+        ...strings("taskId", "subject", "description", "activeForm", "owner"),
         status: choice(["pending", "in_progress", "completed", "deleted"]),
         addBlocks: { type: "array", items: { type: "string" } },
         addBlockedBy: { type: "array", items: { type: "string" } },
+        metadata: { type: "object" },
       }, ["taskId"]);
   }
   return undefined;

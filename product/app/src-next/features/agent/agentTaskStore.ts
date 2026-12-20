@@ -24,6 +24,7 @@ import { AGENT_TASK_TOOL_NAMES } from "./toolClassification";
 export const AGENT_TASK_STORAGE_PREFIX = "openlumind.agentTasks.v1" as const;
 export const AGENT_TASK_STORAGE_VERSION = 1 as const;
 const DEPENDENCY_HEADER = { version: 2, format: "agent-tasks/blocks" } as const;
+const FIELD_HEADER = { version: 3, format: "agent-tasks/fields" } as const;
 export const AGENT_TASK_STATUSES = Object.freeze([
   "pending",
   "in_progress",
@@ -32,11 +33,37 @@ export const AGENT_TASK_STATUSES = Object.freeze([
 ] as const);
 export type AgentTaskStatus = (typeof AGENT_TASK_STATUSES)[number];
 
+// activeForm/owner 是短标签，metadata 是给工单号、分组等小型结构化注解用的 JSON 对象，
+// 不是第二个描述字段。上限防止单个任务把整份会话信封撑爆存储配额，也避免深嵌套拖住校验。
+export const AGENT_TASK_LIMITS = Object.freeze({
+  taskLabelMaxLength: 200,
+  metadataMaxBytes: 4096,
+  metadataMaxDepth: 8,
+  metadataMaxNodes: 256,
+  metadataMaxKeyLength: 128,
+  metadataMaxStringLength: 1024,
+} as const);
+
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+const FORBIDDEN_METADATA_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+export type AgentTaskMetadataValue =
+  | null
+  | boolean
+  | number
+  | string
+  | readonly AgentTaskMetadataValue[]
+  | { readonly [key: string]: AgentTaskMetadataValue };
+export type AgentTaskMetadata = { readonly [key: string]: AgentTaskMetadataValue };
+
 export interface AgentTaskRecord {
   readonly id: string;
   readonly subject: string;
   readonly description: string;
   readonly status: AgentTaskStatus;
+  readonly activeForm?: string;
+  readonly owner?: string;
+  readonly metadata?: AgentTaskMetadata;
   readonly blocks: readonly string[];
   readonly blockedBy: readonly string[];
   readonly createdAt: number;
@@ -189,14 +216,160 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
+function isPlainMetadataObject(value: unknown): value is Record<string, unknown> {
+  if (!isPlainRecord(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+class MetadataError extends Error {}
+
+function normalizeMetadata(raw: unknown): AgentTaskMetadata {
+  if (!isPlainMetadataObject(raw)) {
+    throw new MetadataError("metadata 必须是 JSON 对象（不能是数组、null 或非普通对象）");
+  }
+  const limits = AGENT_TASK_LIMITS;
+  const ancestors = new WeakSet<object>();
+  let nodes = 0;
+
+  const visit = (value: unknown, depth: number, path: string): AgentTaskMetadataValue => {
+    nodes += 1;
+    if (nodes > limits.metadataMaxNodes) {
+      throw new MetadataError(`metadata 节点数超过上限 ${limits.metadataMaxNodes}`);
+    }
+    if (value === null || typeof value === "boolean") return value;
+    if (typeof value === "number") {
+      if (!Number.isFinite(value)) throw new MetadataError(`metadata 在 ${path} 包含非有限数字`);
+      return value === 0 ? 0 : value;
+    }
+    if (typeof value === "string") {
+      if (value.length > limits.metadataMaxStringLength) {
+        throw new MetadataError(`metadata 在 ${path} 的字符串超过 ${limits.metadataMaxStringLength} 字符上限`);
+      }
+      return value;
+    }
+    if (Array.isArray(value)) {
+      if (depth > limits.metadataMaxDepth) {
+        throw new MetadataError(`metadata 嵌套深度超过上限 ${limits.metadataMaxDepth}`);
+      }
+      if (Object.getPrototypeOf(value) !== Array.prototype) {
+        throw new MetadataError(`metadata 在 ${path} 使用了非普通数组`);
+      }
+      if (ancestors.has(value)) throw new MetadataError(`metadata 在 ${path} 存在循环引用`);
+      ancestors.add(value);
+      const out: AgentTaskMetadataValue[] = [];
+      for (let index = 0; index < value.length; index += 1) {
+        const descriptor = Object.getOwnPropertyDescriptor(value, index);
+        if (!descriptor || !("value" in descriptor)) {
+          throw new MetadataError(`metadata 在 ${path}[${index}] 含空位或访问器`);
+        }
+        out.push(visit(descriptor.value, depth + 1, `${path}[${index}]`));
+      }
+      ancestors.delete(value);
+      return out;
+    }
+    if (isPlainMetadataObject(value)) {
+      if (depth > limits.metadataMaxDepth) {
+        throw new MetadataError(`metadata 嵌套深度超过上限 ${limits.metadataMaxDepth}`);
+      }
+      if (Object.getOwnPropertySymbols(value).length) {
+        throw new MetadataError(`metadata 在 ${path} 含 Symbol 键`);
+      }
+      if (ancestors.has(value)) throw new MetadataError(`metadata 在 ${path} 存在循环引用`);
+      ancestors.add(value);
+      const out: Record<string, AgentTaskMetadataValue> = {};
+      for (const key of Object.keys(value)) {
+        if (!key.trim() || key.length > limits.metadataMaxKeyLength || CONTROL_CHARS.test(key)) {
+          throw new MetadataError(`metadata 在 ${path} 含非法键名`);
+        }
+        if (FORBIDDEN_METADATA_KEYS.has(key)) {
+          throw new MetadataError(`metadata 在 ${path} 含禁用键 ${key}`);
+        }
+        const descriptor = Object.getOwnPropertyDescriptor(value, key);
+        if (!descriptor || !("value" in descriptor)) {
+          throw new MetadataError(`metadata 在 ${path}.${key} 使用了访问器属性`);
+        }
+        Object.defineProperty(out, key, {
+          value: visit(descriptor.value, depth + 1, `${path}.${key}`),
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
+      }
+      ancestors.delete(value);
+      return out;
+    }
+    throw new MetadataError(`metadata 在 ${path} 含非 JSON 值`);
+  };
+
+  const normalized = visit(raw, 1, "metadata") as AgentTaskMetadata;
+  const bytes = new TextEncoder().encode(JSON.stringify(normalized)).length;
+  if (bytes > limits.metadataMaxBytes) {
+    throw new MetadataError(`metadata 序列化后 ${bytes} 字节，超过 ${limits.metadataMaxBytes} 字节上限`);
+  }
+  return normalized;
+}
+
+function cloneMetadata(value: AgentTaskMetadata): AgentTaskMetadata {
+  const out: Record<string, AgentTaskMetadataValue> = {};
+  for (const key of Object.keys(value)) {
+    const child = value[key];
+    if (child === undefined) continue;
+    Object.defineProperty(out, key, {
+      value: cloneMetadataValue(child),
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+  }
+  return out;
+}
+
+function cloneMetadataValue(value: AgentTaskMetadataValue): AgentTaskMetadataValue {
+  if (Array.isArray(value)) return value.map((item) => cloneMetadataValue(item));
+  if (value !== null && typeof value === "object") return cloneMetadata(value as AgentTaskMetadata);
+  return value;
+}
+
+function cloneTask(task: AgentTaskRecord): AgentTaskRecord {
+  return {
+    ...task,
+    blocks: [...task.blocks],
+    blockedBy: [...task.blockedBy],
+    ...(task.metadata !== undefined ? { metadata: cloneMetadata(task.metadata) } : {}),
+  };
+}
+
+function parseStoredLabel(value: unknown, field: "activeForm" | "owner"): string {
+  if (
+    typeof value !== "string" ||
+    !value ||
+    value !== value.trim() ||
+    value.length > AGENT_TASK_LIMITS.taskLabelMaxLength ||
+    CONTROL_CHARS.test(value)
+  ) {
+    throw corrupt(`${field} 字段非法`);
+  }
+  return value;
+}
+
+function parseStoredMetadata(value: unknown): AgentTaskMetadata {
+  try {
+    return normalizeMetadata(value);
+  } catch (error) {
+    throw corrupt(`metadata 字段非法：${error instanceof MetadataError ? error.message : "格式错误"}`);
+  }
+}
+
 interface TaskEnvelope {
   readonly tasks: AgentTaskRecord[];
   readonly protectDependencies: boolean;
+  readonly protectFields: boolean;
 }
 
 function parseTaskEnvelope(raw: string | null): TaskEnvelope {
   if (raw === null) {
-    return { tasks: [], protectDependencies: false };
+    return { tasks: [], protectDependencies: false, protectFields: false };
   }
   let parsed: unknown;
   try {
@@ -208,15 +381,27 @@ function parseTaskEnvelope(raw: string | null): TaskEnvelope {
     throw corrupt("信封版本或 tasks 数组缺失");
   }
   const legacy = parsed.version === AGENT_TASK_STORAGE_VERSION && !("format" in parsed);
-  const protectedFormat = parsed.version === DEPENDENCY_HEADER.version && parsed.format === DEPENDENCY_HEADER.format;
-  if (!legacy && !protectedFormat) throw corrupt("无法识别的信封版本或格式");
+  const protectedDependencies = parsed.version === DEPENDENCY_HEADER.version && parsed.format === DEPENDENCY_HEADER.format;
+  const protectedFields = parsed.version === FIELD_HEADER.version && parsed.format === FIELD_HEADER.format;
+  if (!legacy && !protectedDependencies && !protectedFields) throw corrupt("无法识别的信封版本或格式");
   const seen = new Set<string>();
   const tasks: Omit<AgentTaskRecord, "blockedBy">[] = [];
   for (const item of parsed.tasks) {
     if (!isPlainRecord(item)) {
       throw corrupt("任务项不是对象");
     }
-    const { id, subject, description, status, createdAt, updatedAt, blocks = [] } = item;
+    const {
+      id,
+      subject,
+      description,
+      status,
+      createdAt,
+      updatedAt,
+      blocks = [],
+      activeForm,
+      owner,
+      metadata,
+    } = item;
     if (!Array.isArray(blocks) || blocks.some(value => typeof value !== "string" || !value.trim()) ||
         "blockedBy" in item) {
       throw corrupt("依赖字段非法");
@@ -237,11 +422,17 @@ function parseTaskEnvelope(raw: string | null): TaskEnvelope {
       throw corrupt("任务项字段非法或 ID 重复");
     }
     seen.add(id);
+    const active = activeForm !== undefined ? parseStoredLabel(activeForm, "activeForm") : undefined;
+    const taskOwner = owner !== undefined ? parseStoredLabel(owner, "owner") : undefined;
+    const taskMetadata = metadata !== undefined ? parseStoredMetadata(metadata) : undefined;
     tasks.push({
       id,
       subject,
       description,
       status: status as AgentTaskStatus,
+      ...(active !== undefined ? { activeForm: active } : {}),
+      ...(taskOwner !== undefined ? { owner: taskOwner } : {}),
+      ...(taskMetadata !== undefined ? { metadata: taskMetadata } : {}),
       blocks,
       createdAt,
       updatedAt,
@@ -250,14 +441,24 @@ function parseTaskEnvelope(raw: string | null): TaskEnvelope {
   // 临时 v1 也曾保存 blocks。只读不改写，下一次获准保存即使删除最后一条边也要保留保护。
   return {
     tasks: projectDependencies(tasks, corrupt),
-    protectDependencies: protectedFormat || tasks.some(task => task.blocks.length > 0),
+    protectDependencies: protectedDependencies || tasks.some(task => task.blocks.length > 0),
+    protectFields: protectedFields,
   };
 }
 
-function serializeTaskEnvelope(tasks: readonly AgentTaskRecord[], protectDependencies: boolean): string {
+function serializeTaskEnvelope(
+  tasks: readonly AgentTaskRecord[],
+  protectDependencies: boolean,
+  protectFields: boolean,
+): string {
   // 旧写者即使持锁也会丢弃不认识的字段。沿用同一键和锁，用版本让它在重读时拒绝覆盖。
-  const header = protectDependencies || tasks.some(task => task.blocks.length > 0)
-    ? DEPENDENCY_HEADER : { version: AGENT_TASK_STORAGE_VERSION };
+  // v3 同时承载并保护 blocks 与 activeForm/owner/metadata；没有新字段时继续写 v1/v2。
+  const hasFields = tasks.some(task =>
+    task.activeForm !== undefined || task.owner !== undefined || task.metadata !== undefined);
+  const header = hasFields || protectFields
+    ? FIELD_HEADER
+    : (protectDependencies || tasks.some(task => task.blocks.length > 0)
+      ? DEPENDENCY_HEADER : { version: AGENT_TASK_STORAGE_VERSION });
   // 旧 v1 无关系的记录保持原字段；空关系也用缺省表示。
   const stored = tasks.map(({ blocks, blockedBy: _derived, ...task }) =>
     blocks.length ? { ...task, blocks } : task);
@@ -280,10 +481,18 @@ export interface AgentTaskPatch extends DependencyPatch {
   readonly subject?: string;
   readonly description?: string;
   readonly status?: AgentTaskStatus;
+  readonly activeForm?: string;
+  readonly owner?: string;
+  readonly metadata?: AgentTaskMetadata;
 }
 
 export interface AgentTaskRepository {
-  create(input: { readonly subject: string; readonly description: string }): Promise<AgentTaskRecord>;
+  create(input: {
+    readonly subject: string;
+    readonly description: string;
+    readonly activeForm?: string;
+    readonly metadata?: AgentTaskMetadata;
+  }): Promise<AgentTaskRecord>;
   get(taskId: string): AgentTaskRecord;
   list(): readonly AgentTaskRecord[];
   update(
@@ -339,8 +548,12 @@ export function createAgentTaskRepository(
   }
 
   const readAll = (): TaskEnvelope => parseTaskEnvelope(port.read(scopeKey));
-  const writeAll = (tasks: readonly AgentTaskRecord[], protectDependencies: boolean): void => {
-    const value = serializeTaskEnvelope(tasks, protectDependencies);
+  const writeAll = (
+    tasks: readonly AgentTaskRecord[],
+    protectDependencies: boolean,
+    protectFields: boolean,
+  ): void => {
+    const value = serializeTaskEnvelope(tasks, protectDependencies, protectFields);
     checkWrite();
     port.write(scopeKey, value);
   };
@@ -354,7 +567,7 @@ export function createAgentTaskRepository(
 
   return {
     create: (input) => withWriteLock(() => {
-      const { tasks, protectDependencies } = readAll();
+      const { tasks, protectDependencies, protectFields } = readAll();
       const timestamp = Math.max(0, Math.floor(now()));
       let id = "";
       do {
@@ -365,13 +578,15 @@ export function createAgentTaskRepository(
         subject: input.subject,
         description: input.description,
         status: "pending",
+        ...(input.activeForm !== undefined ? { activeForm: input.activeForm } : {}),
+        ...(input.metadata !== undefined ? { metadata: cloneMetadata(input.metadata) } : {}),
         blocks: [],
         blockedBy: [],
         createdAt: timestamp,
         updatedAt: timestamp,
       };
-      writeAll([...tasks, task], protectDependencies);
-      return { ...task };
+      writeAll([...tasks, task], protectDependencies, protectFields);
+      return cloneTask(task);
     }),
 
     get(taskId) {
@@ -383,16 +598,16 @@ export function createAgentTaskRepository(
           `没有 id 为 ${id} 的任务。先 task_list 看现有 id。`,
         );
       }
-      return { ...hit };
+      return cloneTask(hit);
     },
 
     list() {
-      return readAll().tasks.map((task) => ({ ...task }));
+      return readAll().tasks.map(cloneTask);
     },
 
     update: (taskId, patch) => withWriteLock(() => {
       const id = requireTaskId(taskId);
-      const { tasks, protectDependencies } = readAll();
+      const { tasks, protectDependencies, protectFields } = readAll();
       const index = tasks.findIndex((task) => task.id === id);
       if (index < 0) {
         throw new AgentTaskStoreError(
@@ -401,18 +616,21 @@ export function createAgentTaskRepository(
         );
       }
       // 对锁内最新记录做部分更新。同字段按持锁顺序生效，previous 反映前一次提交。
-      const previous = { ...tasks[index]! };
+      const previous = cloneTask(tasks[index]!);
       const next: AgentTaskRecord = {
         ...previous,
         ...(patch.subject !== undefined ? { subject: patch.subject } : {}),
         ...(patch.description !== undefined ? { description: patch.description } : {}),
         ...(patch.status !== undefined ? { status: patch.status } : {}),
+        ...(patch.activeForm !== undefined ? { activeForm: patch.activeForm } : {}),
+        ...(patch.owner !== undefined ? { owner: patch.owner } : {}),
+        ...(patch.metadata !== undefined ? { metadata: cloneMetadata(patch.metadata) } : {}),
         updatedAt: Math.max(0, Math.floor(now())),
       };
       const list = patchDependencies(tasks, previous, next, patch, message =>
         new AgentTaskStoreError("AGENT_TASK_INVALID_DEPENDENCY", message + "。未修改任务。"));
-      writeAll(list, protectDependencies);
-      return { task: list[index]!, previous };
+      writeAll(list, protectDependencies, protectFields);
+      return { task: cloneTask(list[index]!), previous };
     }),
   };
 }
@@ -431,21 +649,31 @@ const IDENTITY_ARG_KEYS = new Set([
 ]);
 
 const TASK_UNSUPPORTED_ARG_KEYS: Readonly<Record<string, readonly string[]>> = Object.freeze({
-  task_create: ["activeForm", "metadata", "scope"],
+  task_create: ["scope"],
   task_get: [],
   task_list: [],
-  task_update: ["activeForm", "owner", "metadata"],
+  task_update: [],
 });
 
 const TASK_ALLOWED_ARG_KEYS: Readonly<Record<string, readonly string[]>> = Object.freeze({
-  task_create: ["subject", "description"],
+  task_create: ["subject", "description", "activeForm", "metadata"],
   task_get: ["taskId", "id"],
   task_list: [],
-  task_update: ["taskId", "id", "subject", "description", "status", "addBlocks", "addBlockedBy"],
+  task_update: [
+    "taskId", "id", "subject", "description", "status", "addBlocks", "addBlockedBy",
+    "activeForm", "owner", "metadata",
+  ],
 });
 
 export type AgentTaskArgsValidation =
-  | { readonly ok: true; readonly action: "create"; readonly subject: string; readonly description: string }
+  | {
+      readonly ok: true;
+      readonly action: "create";
+      readonly subject: string;
+      readonly description: string;
+      readonly activeForm?: string;
+      readonly metadata?: AgentTaskMetadata;
+    }
   | { readonly ok: true; readonly action: "get"; readonly taskId: string }
   | { readonly ok: true; readonly action: "list" }
   | {
@@ -464,6 +692,40 @@ function unsupported(message: string): AgentTaskArgsValidation {
   return { ok: false, code: "UNSUPPORTED_TOOL_ARGUMENT", message };
 }
 
+function parseTaskLabelInput(
+  raw: unknown,
+  field: "activeForm" | "owner",
+): { readonly ok: true; readonly value: string } | { readonly ok: false; readonly message: string } {
+  if (typeof raw !== "string") {
+    return { ok: false, message: `${field} 必须是字符串。未执行。` };
+  }
+  const value = raw.trim();
+  if (!value) {
+    return { ok: false, message: `${field} 不能为空字符串。未执行。` };
+  }
+  if (value.length > AGENT_TASK_LIMITS.taskLabelMaxLength) {
+    return {
+      ok: false,
+      message: `${field} 不能超过 ${AGENT_TASK_LIMITS.taskLabelMaxLength} 个字符。未执行。`,
+    };
+  }
+  if (CONTROL_CHARS.test(value)) {
+    return { ok: false, message: `${field} 不能包含控制字符。未执行。` };
+  }
+  return { ok: true, value };
+}
+
+function parseMetadataInput(
+  raw: unknown,
+): { readonly ok: true; readonly value: AgentTaskMetadata } | { readonly ok: false; readonly message: string } {
+  try {
+    return { ok: true, value: normalizeMetadata(raw) };
+  } catch (error) {
+    const reason = error instanceof MetadataError ? error.message : "metadata 格式非法";
+    return { ok: false, message: `${reason}。未执行。` };
+  }
+}
+
 export function validateAgentTaskArgs(
   toolName: string,
   raw: Record<string, unknown>,
@@ -475,6 +737,12 @@ export function validateAgentTaskArgs(
   const unsupportedKeys = TASK_UNSUPPORTED_ARG_KEYS[name] ?? [];
   for (const key of unsupportedKeys) {
     if (raw[key] !== undefined) {
+      if (name === "task_create" && key === "scope") {
+        return unsupported(
+          "task_create 的 scope（first_task/continuation/new_task）在旧版与 Next 中都没有既有业务语义，" +
+            "需要产品决策后再接通；未执行。",
+        );
+      }
       return unsupported(`${name} 参数 ${key} 尚未在 Next 接通；未执行。`);
     }
   }
@@ -497,7 +765,26 @@ export function validateAgentTaskArgs(
     if (typeof raw.description !== "string") {
       return invalid("task_create 需要字符串 description。未执行。");
     }
-    return { ok: true, action: "create", subject: raw.subject, description: raw.description };
+    let activeForm: string | undefined;
+    if (raw.activeForm !== undefined) {
+      const parsed = parseTaskLabelInput(raw.activeForm, "activeForm");
+      if (!parsed.ok) return invalid(parsed.message);
+      activeForm = parsed.value;
+    }
+    let metadata: AgentTaskMetadata | undefined;
+    if (raw.metadata !== undefined) {
+      const parsed = parseMetadataInput(raw.metadata);
+      if (!parsed.ok) return invalid(parsed.message);
+      metadata = parsed.value;
+    }
+    return {
+      ok: true,
+      action: "create",
+      subject: raw.subject,
+      description: raw.description,
+      ...(activeForm !== undefined ? { activeForm } : {}),
+      ...(metadata !== undefined ? { metadata } : {}),
+    };
   }
 
   if (raw.taskId !== undefined && typeof raw.taskId !== "string") {
@@ -550,5 +837,17 @@ export function validateAgentTaskArgs(
   if (typeof raw.subject === "string") patch.subject = raw.subject;
   if (typeof raw.description === "string") patch.description = raw.description;
   if (status !== undefined) patch.status = status;
+  for (const key of ["activeForm", "owner"] as const) {
+    const value = raw[key];
+    if (value === undefined) continue;
+    const parsed = parseTaskLabelInput(value, key);
+    if (!parsed.ok) return invalid(parsed.message);
+    patch[key] = parsed.value;
+  }
+  if (raw.metadata !== undefined) {
+    const parsed = parseMetadataInput(raw.metadata);
+    if (!parsed.ok) return invalid(parsed.message);
+    patch.metadata = parsed.value;
+  }
   return { ok: true, action: "update", taskId, patch };
 }

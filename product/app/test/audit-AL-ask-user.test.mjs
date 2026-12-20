@@ -206,8 +206,8 @@ test("AL contract: ask_user is partial, narrow-advertised only with interactive 
   assert.equal(entry.planReadOnly === true, false);
 
   const report = buildToolContractReport(catalogNames);
-  assert.equal(report.complete.length, 13);
-  assert.equal(report.partial.length, 19);
+  assert.equal(report.complete.length, 14);
+  assert.equal(report.partial.length, 18);
   assert.equal(report.missing.length, 60);
   assert.ok(report.partial.includes("ask_user"));
   assert.equal(report.missing.includes("ask_user"), false);
