@@ -953,18 +953,25 @@ test("no NEW unreachable module appears under src/", async () => {
 
   // `_serve.mjs` is a standalone dev script, launched by hand rather than imported.
   //
-  // `preview-bridge.js` 不被任何 JS 模块 import，但它**不是死代码**：它是注入到被预览
-  // 页面里的那段脚本，由 src-tauri/src/preview_bridge.rs 用 include_str! 在编译期读进去，
-  // 再经 js_init_script_on_all_frames 注入到应用的每一个帧。它的"调用方"在 Rust 那边，
-  // 这个只扫 JS import 图的检查看不到——所以要在这里注明，而不是把它删掉。
-  // 下面那条断言会核对这个引用真的还在，防止 Rust 侧删掉之后这里变成一句空话。
+  // `src/preview-bridge.js` 仅作为冻结旧线脚本保留（旧前端不删不改）；
+  // Rust 侧 `src-tauri/src/preview_bridge.rs` 已切换为编译期嵌入 Next 自主管理的
+  // `src-next/features/browser/preview-bridge.js`，并经 js_init_script_on_all_frames 注入。
+  // 下面断言钉死：1) 必须引用 Next 自有单一源码；2) 不得回退引用其他脚本；3) 全帧注入仍在。
   const INTENTIONALLY_STANDALONE = new Set(["src/_serve.mjs", "src/preview-bridge.js"]);
   {
     const rs = rustCode(readFileSync(join(HERE, "../src-tauri/src/preview_bridge.rs"), "utf8"));
-    assert.match(rs, /include_str!\("\.\.\/\.\.\/src\/preview-bridge\.js"\)/,
-      "preview-bridge.js 被登记成「Rust 那边在用」，但 preview_bridge.rs 里已经不引用它了");
+    assert.match(rs, /include_str!\("\.\.\/\.\.\/src-next\/features\/browser\/preview-bridge\.js"\)/,
+      "preview_bridge.rs 必须引用 Next 自有的 preview-bridge.js 单一源码");
+    const rsIncludes = [...rs.matchAll(/include_str!\(\s*"([^"]+)"\s*\)/g)].map((m) => m[1]);
+    assert.ok(
+      rsIncludes.includes("../../src-next/features/browser/preview-bridge.js") &&
+        rsIncludes.every((arg) => arg === "../../src-next/features/browser/preview-bridge.js" || arg === "preview_bridge.rs"),
+      "preview_bridge.rs 不得引用冻结旧脚本或其他非自有文件",
+    );
     assert.match(rs, /\.js_init_script_on_all_frames\(/,
-      "桥不再注入所有帧了——那样它只对 IDE 自己那一帧生效，等于没用");
+      "桥不再注入所有帧了——那样它只对应用自身那一帧生效，等于没用");
+    assert.ok(existsSync(join(HERE, "../src-next/features/browser/preview-bridge.js")),
+      "Next 自有的 preview-bridge.js 缺失");
   }
   const KNOWN_DEAD = new Set([
     // job-queue.js 和 tools/spawn-multiple-agents.js 已于 2026-08-25 删除（连同

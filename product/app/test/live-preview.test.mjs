@@ -262,11 +262,28 @@ test("调试桥注入到每一个帧，且只有一份源码", () => {
   const rs = rustCode(readFileSync(join(HERE, "../src-tauri/src/preview_bridge.rs"), "utf8"));
   assert.match(rs, /\.js_init_script_on_all_frames\(/,
     "只注入主帧的话，被预览的 iframe 一个字都收不到——等于没做");
-  assert.match(rs, /include_str!\("\.\.\/\.\.\/src\/preview-bridge\.js"\)/,
-    "桥的正文没有从共用文件读——另抄一份必然漂移");
+  assert.match(rs, /include_str!\("\.\.\/\.\.\/src-next\/features\/browser\/preview-bridge\.js"\)/,
+    "桥的正文没有从 OpenLumind Next 自有单一源码读——另抄一份必然漂移");
+  const rsIncludes = [...rs.matchAll(/include_str!\(\s*"([^"]+)"\s*\)/g)].map((m) => m[1]);
+  assert.ok(
+    rsIncludes.includes("../../src-next/features/browser/preview-bridge.js") &&
+      rsIncludes.every((arg) => arg === "../../src-next/features/browser/preview-bridge.js" || arg === "preview_bridge.rs"),
+    "preview_bridge.rs 不得重新引用冻结旧脚本或其他非自有文件",
+  );
   assert.match(readFileSync(join(HERE, "../src-tauri/src/lib.rs"), "utf8"),
     /\.plugin\(preview_bridge::init\(\)\)/, "插件没挂上，注入根本不会发生");
 
+  const nextJs = readFileSync(join(HERE, "../src-next/features/browser/preview-bridge.js"), "utf8");
+  assert.doesNotThrow(() => new Function(nextJs), "Next 自有桥脚本不是合法 JS");
+  assert.match(nextJs, /LOOPBACK_HOST_RE/, "Next 自有桥脚本必须限制在本地回环地址");
+  assert.match(nextJs, /window\.parent === window/, "Next 自有桥脚本必须只在子帧安装");
+  assert.match(nextJs, /isAllowedHostOrigin/, "Next 自有桥脚本必须校验宿主 origin");
+  assert.ok(!nextJs.includes('postMessage(payload, "*")') && !nextJs.includes('postMessage(msg, "*")'),
+    "Next 自有桥脚本不得向 '*' 广播");
+  assert.ok(nextJs.includes('"preview-log"') && nextJs.includes('"preview-picked"') && nextJs.includes('"preview-pick"'),
+    "Next 自有桥脚本缺少双向消息协议");
+
+  // 冻结旧线自身的脚本行为回归仍保留（不再由 Rust 侧嵌入）
   const js = readFileSync(join(HERE, "../src/preview-bridge.js"), "utf8");
   assert.doesNotThrow(() => new Function(js), "桥不是合法 JS");
 

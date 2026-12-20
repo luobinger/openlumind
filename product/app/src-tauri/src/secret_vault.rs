@@ -1,9 +1,8 @@
 //! 命名密钥库：值存 macOS Keychain，备注/元数据存 0600 JSON 索引。
 //!
 //! 前端（dist 构建产物）会调用下面五个命令：
-//! `secret_vault_{list,set,note,delete,scrub}`。这些命令此前只存在于逆向参考
-//! `product/recon/secret_vault/secret_vault.py`，从未注册进 Tauri，于是用户点
-//! "存进密钥库" 得到 `Command secret_vault_set not found`，而前端的错误映射又把
+//! `secret_vault_{list,set,note,delete,scrub}`。这些命令此前从未注册进 Tauri，
+//! 于是用户点 "存进密钥库" 得到 `Command secret_vault_set not found`，而前端的错误映射又把
 //! 它包装成 "系统钥匙串存取失败"。
 //!
 //! 设计约束：

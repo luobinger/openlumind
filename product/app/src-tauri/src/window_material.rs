@@ -144,6 +144,6 @@ mod tests {
             assert!(parse_theme(bad).is_err(), "{bad:?} must be rejected");
         }
     }
-    // MATERIAL_VIEW_TAG 与 window-vibrancy 源码的一致性由 release/frontend/test_window_material.py
+    // MATERIAL_VIEW_TAG 与 window-vibrancy 源码的一致性由独立的窗口材质校验测试
     // 按 Cargo.lock 锁定版本核对；这里写同值断言只是同义反复。
 }
