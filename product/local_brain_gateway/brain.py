@@ -19,19 +19,21 @@ _PROFILE = os.environ.get("OPENLUMIND_PROFILE", "").strip().lower()
 _IS_NEXT_PROFILE = _PROFILE == "next"
 _IS_LEGACY_PROFILE = _PROFILE == "legacy"
 _NEXT_RESOURCES = _HERE / "next_resources"
-_LEGACY_RESOURCES = _HERE / "legacy_resources"
-if _IS_NEXT_PROFILE:
-    _DEFAULT_PROMPTS = (
-        pathlib.Path(os.environ["OPENLUMIND_PROMPTS_V3_DIR"])
-        if os.environ.get("OPENLUMIND_PROMPTS_V3_DIR")
-        else (_NEXT_RESOURCES / "prompts_v3")
+if _IS_LEGACY_PROFILE and not (
+    os.environ.get("PROMPTS_DIR")
+    and os.environ.get("KNOWLEDGE_DIR")
+    and os.environ.get("OPENLUMIND_PROMPTS_V3_DIR")
+):
+    raise RuntimeError(
+        "Legacy profile requires an explicit compatibility launcher or explicit "
+        "PROMPTS_DIR, KNOWLEDGE_DIR, and OPENLUMIND_PROMPTS_V3_DIR environment variables."
     )
-    _DEFAULT_KNOWLEDGE = _NEXT_RESOURCES / "knowledge"
-else:
-    # Preserve explicit legacy/non-Next source-mode defaults when not running under Next profile.
-    _DEFAULT_PROMPTS = _LEGACY_RESOURCES / "prompts"
-    _SERVER_KNOWLEDGE = _HERE.parent / "server" / "knowledge"
-    _DEFAULT_KNOWLEDGE = _SERVER_KNOWLEDGE if _SERVER_KNOWLEDGE.is_dir() else (_LEGACY_RESOURCES / "knowledge")
+_DEFAULT_PROMPTS = (
+    pathlib.Path(os.environ["OPENLUMIND_PROMPTS_V3_DIR"])
+    if os.environ.get("OPENLUMIND_PROMPTS_V3_DIR")
+    else (_NEXT_RESOURCES / "prompts_v3")
+)
+_DEFAULT_KNOWLEDGE = _NEXT_RESOURCES / "knowledge"
 PROMPTS_DIR = pathlib.Path(os.environ.get("PROMPTS_DIR") or str(_DEFAULT_PROMPTS)).resolve()
 KNOWLEDGE_DIR = pathlib.Path(os.environ.get("KNOWLEDGE_DIR") or str(_DEFAULT_KNOWLEDGE)).resolve()
 if _IS_NEXT_PROFILE:
@@ -72,13 +74,11 @@ for t in _TOOLS:
 # 144-tool catalog and prompts.rs's exact allowed_static_tool policy (which deliberately
 # does NOT deny `automation`/`remote` in read-only modes, and DOES deny office_write/
 # office_edit/stop_demo/visual_explain).
-# v3 prompt/tools source: env override lets the frozen bundle point at its bundled
-# `prompts_v3/` (OPENLUMIND_PROMPTS_V3_DIR); Next and default source mode use
-# `next_resources/prompts_v3` (never silently falling back to shared server prompts).
+# v3 prompt/tools source: explicit env override (frozen bundle or legacy-compat
+# launcher) takes precedence; Next and default source mode use standalone
+# `next_resources/prompts_v3` and never fall back to shared legacy directories.
 if os.environ.get("OPENLUMIND_PROMPTS_V3_DIR"):
     _SERVER_PROMPTS = pathlib.Path(os.environ["OPENLUMIND_PROMPTS_V3_DIR"])
-elif _IS_LEGACY_PROFILE:
-    _SERVER_PROMPTS = _HERE.parent / "server" / "prompts"
 else:
     _SERVER_PROMPTS = _NEXT_RESOURCES / "prompts_v3"
 
@@ -89,11 +89,6 @@ _REPAIR_BLOCK = re.compile(r'<repair_policy>.*?</repair_policy>', re.S)
 def _read_repair_policy():
     # v2 回退只换装配图，不得回退全局契约。资源损坏必须在启动时暴露。
     source = _SERVER_PROMPTS / 'truth_core.txt'
-    # Only explicit legacy profile may traverse a symlinked compatibility bundle;
-    # Next and default modes must fail closed on missing standalone resources.
-    if (_IS_LEGACY_PROFILE and 'OPENLUMIND_PROMPTS_V3_DIR' not in os.environ
-            and not _SERVER_PROMPTS.exists() and _LEGACY_RESOURCES.is_symlink()):
-        source = _LEGACY_RESOURCES.resolve(strict=True).parents[1] / 'server/prompts/truth_core.txt'
     text = source.read_text(encoding='utf-8')
     if text.count('<repair_policy>') == text.count('</repair_policy>') == 1:
         block = _REPAIR_BLOCK.search(text)
@@ -1086,16 +1081,7 @@ def prepare_responses(body, headers):
     if not isinstance(body, dict):
         return body
     _normalize_legacy_voice_reminders(body)
-    try:
-        import protocol_wire as P
-    except ImportError:
-        # gateway.py 会把 ../recon/protocol 加进 sys.path；单测直接 import brain 时
-        # 还没有那一步，这里补一次，保持同一套翻译器。
-        import sys
-        _proto = _HERE.parent / "recon" / "protocol"
-        if str(_proto) not in sys.path:
-            sys.path.insert(0, str(_proto))
-        import protocol_wire as P
+    from next_transport import wire as P
 
     if (headers.get("x-ide-aux") or "").strip():
         # 辅助请求跳过 Agent 注入，但旧桌面端会把 messages 发到 /responses，

@@ -8,6 +8,14 @@ os.environ.setdefault("OPENLUMIND_SKILLS_DIR", str(Path(_STATE.name) / "skills")
 os.environ.setdefault("OPENLUMIND_APPDATA", _STATE.name)
 os.environ.pop("PROMPTS_DIR", None)
 os.environ.pop("KNOWLEDGE_DIR", None)
+if os.environ.get("OPENLUMIND_PROFILE", "").strip().lower() != "next":
+    import importlib.util as _ilu
+    _compat_path = Path(__file__).resolve().parents[1] / "legacy-compat" / "gateway_profile.py"
+    _compat_spec = _ilu.spec_from_file_location("legacy_gateway_profile", _compat_path)
+    _compat_mod = _ilu.module_from_spec(_compat_spec)
+    assert _compat_spec and _compat_spec.loader
+    _compat_spec.loader.exec_module(_compat_mod)
+    _compat_mod.configure_legacy_env(os.environ, Path(__file__).resolve().parent)
 import brain, knowledge
 
 P = 0; F = 0

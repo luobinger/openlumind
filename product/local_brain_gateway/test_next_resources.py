@@ -40,6 +40,7 @@ RUNTIME_PY_MODULES = (
     "runtime.py",
     "tool_policy.py",
 )
+RUNTIME_PY_PACKAGES = ("next_transport",)
 
 
 def _load_mod(name: str, path: Path):
@@ -381,6 +382,8 @@ class NextIsolatedRuntimeTests(unittest.TestCase):
             gw_dir.mkdir()
             for fname in RUNTIME_PY_MODULES:
                 shutil.copy2(GATEWAY / fname, gw_dir / fname)
+            for pkg in RUNTIME_PY_PACKAGES:
+                shutil.copytree(GATEWAY / pkg, gw_dir / pkg, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
             shutil.copy2(GATEWAY / "zh_terms.json", gw_dir / "zh_terms.json")
 
             # Stage Next resources via build_brain_next.py into root/work.
@@ -514,6 +517,8 @@ print(json.dumps({
             gw_dir.mkdir()
             for fname in RUNTIME_PY_MODULES:
                 shutil.copy2(GATEWAY / fname, gw_dir / fname)
+            for pkg in RUNTIME_PY_PACKAGES:
+                shutil.copytree(GATEWAY / pkg, gw_dir / pkg, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
             shutil.copy2(GATEWAY / "zh_terms.json", gw_dir / "zh_terms.json")
             # Copy standalone next_resources into the isolated gateway copy.
             shutil.copytree(GATEWAY / "next_resources", gw_dir / "next_resources")
@@ -585,17 +590,61 @@ print(json.dumps({
             self.assertEqual(check_default.returncode, 0, check_default.stderr or check_default.stdout)
             self.assertIn("OK-DEFAULT", check_default.stdout)
 
-            # 3) Explicit OPENLUMIND_PROFILE=legacy keeps legacy shared directory opt-in working.
-            check_legacy = subprocess.run(
+            # 3a) Direct OPENLUMIND_PROFILE=legacy without explicit resource env vars MUST fail closed
+            # (zero legacy path/fallback logic inside Next runtime modules).
+            check_legacy_direct = subprocess.run(
                 [sys.executable, "-c", (
-                    "import pathlib, sys; sys.path.insert(0, sys.argv[1]); "
-                    "import brain, prompt_graph_v3 as pg3; "
-                    "assert pathlib.Path(pg3.resolve_prompts_v3_dir()).resolve() == pathlib.Path(sys.argv[2]).resolve(); "
-                    "assert 'DECOY' in brain._REPAIR_POLICY; "
-                    "print('OK-LEGACY')"
-                ), str(gw_dir), str(decoy_srv)],
+                    "import sys; sys.path.insert(0, sys.argv[1]); import brain"
+                ), str(gw_dir)],
                 cwd=root,
                 env=dict(base_env, OPENLUMIND_PROFILE="legacy"),
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertNotEqual(check_legacy_direct.returncode, 0)
+            self.assertIn("OPENLUMIND_PROMPTS_V3_DIR", check_legacy_direct.stderr)
+
+            check_pg3_legacy_direct = subprocess.run(
+                [sys.executable, "-c", (
+                    "import sys; sys.path.insert(0, sys.argv[1]); import prompt_graph_v3 as pg3; pg3.resolve_prompts_v3_dir()"
+                ), str(gw_dir)],
+                cwd=root,
+                env=dict(base_env, OPENLUMIND_PROFILE="legacy"),
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertNotEqual(check_pg3_legacy_direct.returncode, 0)
+            self.assertIn("OPENLUMIND_PROMPTS_V3_DIR", check_pg3_legacy_direct.stderr)
+
+            check_ctx_legacy_direct = subprocess.run(
+                [sys.executable, "-c", (
+                    "import sys; sys.path.insert(0, sys.argv[1]); import context_policy; "
+                    "context_policy.product_block('What version is OpenLumind?', {'model': 'gpt-4o'}, {})"
+                ), str(gw_dir)],
+                cwd=root,
+                env=dict(base_env, OPENLUMIND_PROFILE="legacy"),
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertNotEqual(check_ctx_legacy_direct.returncode, 0)
+            self.assertIn("OPENLUMIND_PROMPTS_V3_DIR", check_ctx_legacy_direct.stderr)
+
+            # 3b) Explicit non-distributed compatibility launcher keeps legacy shared directory opt-in working.
+            compat_launcher = PRODUCT / "legacy-compat" / "gateway_profile.py"
+            check_legacy = subprocess.run(
+                [sys.executable, str(compat_launcher), "--gateway-dir", str(gw_dir), "--exec",
+                 sys.executable, "-c", (
+                     "import pathlib, sys; sys.path.insert(0, sys.argv[1]); "
+                     "import brain, prompt_graph_v3 as pg3; "
+                     "assert pathlib.Path(pg3.resolve_prompts_v3_dir()).resolve() == pathlib.Path(sys.argv[2]).resolve(); "
+                     "assert 'DECOY' in brain._REPAIR_POLICY; "
+                     "print('OK-LEGACY')"
+                 ), str(gw_dir), str(decoy_srv)],
+                cwd=root,
+                env=base_env,
                 capture_output=True,
                 text=True,
                 timeout=30,

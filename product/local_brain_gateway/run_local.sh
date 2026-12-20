@@ -20,4 +20,6 @@ if lsof -nP -iTCP:"${PORT}" -sTCP:LISTEN >/dev/null 2>&1; then
   echo "[local-brain-gateway] port ${PORT} occupied; stop your own foreground process or choose another PORT" >&2
   exit 1
 fi
-exec ./.venv/bin/python gateway.py
+# Route the local source gateway through the explicit non-distributed legacy
+# compatibility launcher so brain.py stays free of legacy resource defaults.
+exec ./.venv/bin/python ../legacy-compat/gateway_profile.py --exec ./.venv/bin/python gateway.py

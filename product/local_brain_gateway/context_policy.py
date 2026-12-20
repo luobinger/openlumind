@@ -82,7 +82,9 @@ def product_block(request, body, headers):
         if os.environ.get("OPENLUMIND_PROMPTS_V3_DIR"):
             docs_root = Path(os.environ["OPENLUMIND_PROMPTS_V3_DIR"])
         elif os.environ.get("OPENLUMIND_PROFILE", "").strip().lower() == "legacy":
-            docs_root = here.parent / "server" / "prompts"
+            raise RuntimeError(
+                "Legacy profile requires an explicit OPENLUMIND_PROMPTS_V3_DIR environment variable."
+            )
         else:
             docs_root = here / "next_resources" / "prompts_v3"
         if os.environ.get("OPENLUMIND_PROFILE", "").strip().lower() == "next" and not (docs_root / "product_openlumind.json").is_file():

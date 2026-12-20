@@ -7,8 +7,8 @@ graph (26 modules, `modes/agent/design`). The current cloud (0.14.31) uses a **v
 graph: every module is a record with `files / head / tail / pull`, and the assembler
 runs one generic loop. This module is that loop, ported faithfully so the gateway can
 consume `next_resources/prompts_v3/prompt_graph.json` by default (or an explicit
-override via `OPENLUMIND_PROMPTS_V3_DIR`, or the legacy directory when
-`OPENLUMIND_PROFILE=legacy` is explicitly set).
+override via `OPENLUMIND_PROMPTS_V3_DIR`; non-default profile paths live in the
+separate non-distributed compatibility layer).
 
 Ported 1:1 from `prompt_modules.rs`:
   - validate()            graph structural checks (reject bad graphs at load)
@@ -789,7 +789,6 @@ def compose_tail_message(graph: dict, plan: TailPlan, family: str | None, prompt
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 NEXT_PROMPTS_V3 = os.path.abspath(os.path.join(_HERE, "next_resources", "prompts_v3"))
-_LEGACY_PROMPTS_V3 = os.path.abspath(os.path.join(_HERE, "..", "server", "prompts"))
 DEFAULT_PROMPTS_V3 = NEXT_PROMPTS_V3
 
 
@@ -797,16 +796,17 @@ def resolve_prompts_v3_dir() -> str:
     """Resolve the v3 graph + prompt directory.
 
     Precedence:
-    1. Explicit `OPENLUMIND_PROMPTS_V3_DIR` override (caller/frozen bundle config).
-    2. Explicit `OPENLUMIND_PROFILE=legacy` -> legacy shared prompts directory.
-    3. Default / `OPENLUMIND_PROFILE=next` -> standalone `next_resources/prompts_v3`.
-    Never silently falls back to the legacy shared directory when Next inputs are missing.
+    1. Explicit `OPENLUMIND_PROMPTS_V3_DIR` override (caller or frozen bundle config).
+    2. Default / `OPENLUMIND_PROFILE=next` -> standalone `next_resources/prompts_v3`.
+    Legacy profile without explicit `OPENLUMIND_PROMPTS_V3_DIR` fails closed.
     """
     override = os.environ.get("OPENLUMIND_PROMPTS_V3_DIR")
     if override:
         return override
     if os.environ.get("OPENLUMIND_PROFILE", "").strip().lower() == "legacy":
-        return _LEGACY_PROMPTS_V3
+        raise RuntimeError(
+            "Legacy profile requires an explicit OPENLUMIND_PROMPTS_V3_DIR environment variable."
+        )
     return NEXT_PROMPTS_V3
 
 
