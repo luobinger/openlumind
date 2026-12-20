@@ -77,19 +77,75 @@ class ResourceStartupTests(unittest.TestCase):
 
 
     def test_collect_resources_carries_authoritative_knowledge(self):
-        # 冻结包和 docker 运行时必须同一套知识口径。collect_resources 曾只从 0908/legacy
-        # 取知识，导致自包含 App 检索不到 server/knowledge 里的 mrdayone/office。这里钉住
-        # 「随包 knowledge/ 来自 product/server/knowledge 的 26 域」。
+        # 冻结包和 docker 运行时必须同一套知识口径。build_brain._authoritative_knowledge
+        # 会把权威语料中的手册域和设计域分别映射为 openlumind 与 openlumind-design，
+        # 同时完整携带其余域（含 office 三域）。这里验证：映射后字节与原件一致、
+        # 域集合完整无漏、篇数达标，且 KnowledgeIndex 的动态域识别/排除/显式检索均可到达。
         import importlib.util
+        import runpy
         spec = importlib.util.spec_from_file_location("build_brain", PRODUCT / "scripts" / "build_brain.py")
         bb = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(bb)
         files = bb.collect_resources(None)
         kml = [n for n in files if n.startswith("knowledge/")]
         doms = {n.split("/")[1] for n in kml if n.count("/") >= 2}
-        self.assertIn("mrdayone", doms)
+
+        src_root = PRODUCT / "server" / "knowledge"
+        expected_files = {}
+        expected_doms = set()
+        mapped_sources = {}
+        for src_path in sorted(src_root.rglob("*.md")):
+            rel_parts = list(src_path.relative_to(src_root).parts)
+            orig_dom = rel_parts[0]
+            if (src_root / orig_dom / "enterprise-standard.md").is_file():
+                target_dom = "openlumind-design"
+                mapped_sources[target_dom] = orig_dom
+                rel_parts[0] = target_dom
+            elif (src_root / orig_dom / "agent-modes.zh.md").is_file():
+                target_dom = "openlumind"
+                mapped_sources[target_dom] = orig_dom
+                rel_parts[0] = target_dom
+            expected_doms.add(rel_parts[0])
+            expected_files["knowledge/" + "/".join(rel_parts)] = src_path.read_bytes()
+
+        self.assertEqual(set(mapped_sources.keys()), {"openlumind", "openlumind-design"})
+        self.assertEqual(doms, expected_doms)
+        self.assertEqual(len(doms), 26)
+        self.assertIn("openlumind", doms)
+        self.assertIn("openlumind-design", doms)
         self.assertIn("office-ppt", doms)
+        self.assertIn("office-excel", doms)
+        self.assertIn("office-word", doms)
         self.assertGreaterEqual(len(kml), 190)
+        self.assertEqual(sorted(kml), sorted(expected_files.keys()))
+        for key, raw in expected_files.items():
+            self.assertEqual(files[key], raw, f"mapped knowledge content mismatch: {key}")
+        for orig_dom in mapped_sources.values():
+            if orig_dom not in ("openlumind", "openlumind-design"):
+                self.assertNotIn(orig_dom, doms)
+
+        knowledge_mod = runpy.run_path(str(PRODUCT / "local_brain_gateway" / "knowledge.py"))
+        kdir = self.root / "knowledge"
+        for key in kml:
+            dest = self.root / key
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(files[key])
+        idx = knowledge_mod["KnowledgeIndex"](kdir)
+        self.assertEqual(idx.manual_dom, "openlumind")
+        self.assertEqual(idx.design_dom, "openlumind-design")
+        self.assertEqual(set(idx.domains), expected_doms)
+        for excluded_dom in ("openlumind", "openlumind-design", "office-ppt", "office-excel", "office-word"):
+            self.assertIn(excluded_dom, idx.auto_exclude)
+        for dom, query in (
+            ("openlumind", "agent modes"),
+            ("openlumind-design", "enterprise standard palette"),
+            ("office-ppt", "PPT 模板"),
+            ("office-excel", "Excel 图表"),
+            ("office-word", "Word 模板"),
+        ):
+            hits = idx.search(query, domain=dom, top_k=2)
+            self.assertTrue(hits, f"expected hits for domain={dom!r} query={query!r}")
+            self.assertTrue(all(h["domain"] == dom for h in hits))
 
     def test_relative_traversal_in_manifest_is_rejected(self):
         import importlib.util
