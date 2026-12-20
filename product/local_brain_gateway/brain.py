@@ -15,14 +15,31 @@ except Exception:  # pragma: no cover
     _PG3 = None
 
 _HERE = pathlib.Path(__file__).resolve().parent
-# Match the frozen bundle's approved v2 inputs even if a developer has older snapshots nearby.
+_PROFILE = os.environ.get("OPENLUMIND_PROFILE", "").strip().lower()
+_IS_NEXT_PROFILE = _PROFILE == "next"
+_IS_LEGACY_PROFILE = _PROFILE == "legacy"
+_NEXT_RESOURCES = _HERE / "next_resources"
 _LEGACY_RESOURCES = _HERE / "legacy_resources"
-_DEFAULT_PROMPTS = _LEGACY_RESOURCES / "prompts"
-# 优先用和随包网关同源的完整知识集，避免旧语料使检索缺少手册及 office 模板。
-_SERVER_KNOWLEDGE = _HERE.parent / "server" / "knowledge"
-_DEFAULT_KNOWLEDGE = _SERVER_KNOWLEDGE if _SERVER_KNOWLEDGE.is_dir() else (_LEGACY_RESOURCES / "knowledge")
-PROMPTS_DIR = pathlib.Path(os.environ.get("PROMPTS_DIR", str(_DEFAULT_PROMPTS))).resolve()
-KNOWLEDGE_DIR = pathlib.Path(os.environ.get("KNOWLEDGE_DIR", str(_DEFAULT_KNOWLEDGE))).resolve()
+if _IS_NEXT_PROFILE:
+    _DEFAULT_PROMPTS = (
+        pathlib.Path(os.environ["OPENLUMIND_PROMPTS_V3_DIR"])
+        if os.environ.get("OPENLUMIND_PROMPTS_V3_DIR")
+        else (_NEXT_RESOURCES / "prompts_v3")
+    )
+    _DEFAULT_KNOWLEDGE = _NEXT_RESOURCES / "knowledge"
+else:
+    # Preserve explicit legacy/non-Next source-mode defaults when not running under Next profile.
+    _DEFAULT_PROMPTS = _LEGACY_RESOURCES / "prompts"
+    _SERVER_KNOWLEDGE = _HERE.parent / "server" / "knowledge"
+    _DEFAULT_KNOWLEDGE = _SERVER_KNOWLEDGE if _SERVER_KNOWLEDGE.is_dir() else (_LEGACY_RESOURCES / "knowledge")
+PROMPTS_DIR = pathlib.Path(os.environ.get("PROMPTS_DIR") or str(_DEFAULT_PROMPTS)).resolve()
+KNOWLEDGE_DIR = pathlib.Path(os.environ.get("KNOWLEDGE_DIR") or str(_DEFAULT_KNOWLEDGE)).resolve()
+if _IS_NEXT_PROFILE:
+    for _req_rel in ("prompt_graph.json", "tools_01431.json", "tools.json", "truth_core.txt"):
+        if not (PROMPTS_DIR / _req_rel).is_file():
+            raise RuntimeError(f"Next profile missing required prompt resource: {PROMPTS_DIR / _req_rel}")
+    if not KNOWLEDGE_DIR.is_dir():
+        raise RuntimeError(f"Next profile missing required knowledge directory: {KNOWLEDGE_DIR}")
 
 PROMPT_NAMES = ["agent_core","reasoning","agent_engineering","defect_hunting","agent_collaboration",
   "agent_research","agent_automation","truthfulness","answer_quality","chat","plan","explorer","reviewer",
@@ -56,8 +73,14 @@ for t in _TOOLS:
 # does NOT deny `automation`/`remote` in read-only modes, and DOES deny office_write/
 # office_edit/stop_demo/visual_explain).
 # v3 prompt/tools source: env override lets the frozen bundle point at its bundled
-# `prompts_v3/` (OPENLUMIND_PROMPTS_V3_DIR); dev falls back to product/server/prompts.
-_SERVER_PROMPTS = pathlib.Path(os.environ.get("OPENLUMIND_PROMPTS_V3_DIR") or (_HERE.parent / "server" / "prompts"))
+# `prompts_v3/` (OPENLUMIND_PROMPTS_V3_DIR); Next and default source mode use
+# `next_resources/prompts_v3` (never silently falling back to shared server prompts).
+if os.environ.get("OPENLUMIND_PROMPTS_V3_DIR"):
+    _SERVER_PROMPTS = pathlib.Path(os.environ["OPENLUMIND_PROMPTS_V3_DIR"])
+elif _IS_LEGACY_PROFILE:
+    _SERVER_PROMPTS = _HERE.parent / "server" / "prompts"
+else:
+    _SERVER_PROMPTS = _NEXT_RESOURCES / "prompts_v3"
 
 
 _REPAIR_BLOCK = re.compile(r'<repair_policy>.*?</repair_policy>', re.S)
@@ -66,10 +89,10 @@ _REPAIR_BLOCK = re.compile(r'<repair_policy>.*?</repair_policy>', re.S)
 def _read_repair_policy():
     # v2 回退只换装配图，不得回退全局契约。资源损坏必须在启动时暴露。
     source = _SERVER_PROMPTS / 'truth_core.txt'
-    # 隔离部署可只链接 legacy_resources。只沿真实产品根读取同一文件，
-    # 不改变 v2 工具、图与知识目录的选择，也不替显式指定的损坏资源兜底。
-    if ('OPENLUMIND_PROMPTS_V3_DIR' not in os.environ and not _SERVER_PROMPTS.exists()
-            and _LEGACY_RESOURCES.is_symlink()):
+    # Only explicit legacy profile may traverse a symlinked compatibility bundle;
+    # Next and default modes must fail closed on missing standalone resources.
+    if (_IS_LEGACY_PROFILE and 'OPENLUMIND_PROMPTS_V3_DIR' not in os.environ
+            and not _SERVER_PROMPTS.exists() and _LEGACY_RESOURCES.is_symlink()):
         source = _LEGACY_RESOURCES.resolve(strict=True).parents[1] / 'server/prompts/truth_core.txt'
     text = source.read_text(encoding='utf-8')
     if text.count('<repair_policy>') == text.count('</repair_policy>') == 1:
@@ -176,12 +199,15 @@ def knowledge_index():
     return _KI
 
 # ---------- v3 prompt-graph (0.14.31) ----------
-# The default v3 graph reads product/server/prompts in source mode; the legacy inputs
-# remain available when explicitly switching to v2 or when the v3 graph is unavailable.
+# Next and default source mode load standalone next_resources/prompts_v3 (never
+# silently falling back to shared server prompts or v2 compatibility inputs).
 _V3_CACHE = {"loaded": False, "graph": None, "dir": None}
 _V3_LOCK = threading.Lock()
 def _v3_graph():
-    if _PG3 is None: return None, None
+    if _PG3 is None:
+        if _IS_NEXT_PROFILE:
+            raise RuntimeError("Next profile requires prompt_graph_v3 engine")
+        return None, None
     if not _V3_CACHE["loaded"]:
         with _V3_LOCK:
             if not _V3_CACHE["loaded"]:
@@ -190,12 +216,17 @@ def _v3_graph():
                     _V3_CACHE["graph"], _V3_CACHE["dir"] = g, d
                 except Exception as exc:
                     _V3_CACHE["graph"], _V3_CACHE["dir"] = None, None
+                    if _IS_NEXT_PROFILE:
+                        raise RuntimeError(f"Next profile failed to load v3 prompt graph: {exc}") from exc
                     print(f"[brain] v3 prompt graph load failed: {exc}", file=sys.stderr, flush=True)
                 finally:
                     _V3_CACHE["loaded"] = True
     return _V3_CACHE["graph"], _V3_CACHE["dir"]
 def _v3_enabled():
-    return os.environ.get("OPENLUMIND_PROMPT_GRAPH", "v3").strip().lower() == "v3"
+    enabled = os.environ.get("OPENLUMIND_PROMPT_GRAPH", "v3").strip().lower() == "v3"
+    if _IS_NEXT_PROFILE and not enabled:
+        raise RuntimeError("Next profile requires OPENLUMIND_PROMPT_GRAPH=v3")
+    return enabled
 def _use_consolidated_tools():
     """默认启用 0.14.32 收敛后的 92 工具集；设置 OPENLUMIND_TOOL_CATALOG=legacy144 可退回旧 144 表。"""
     mode = os.environ.get("OPENLUMIND_TOOL_CATALOG", "01431").strip().lower()

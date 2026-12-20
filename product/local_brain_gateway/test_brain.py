@@ -764,8 +764,13 @@ with _tempfile.TemporaryDirectory() as _mig_dir:
             os.environ["OPENLUMIND_MANAGED_RUNTIME"] = _old_managed
 
 print("== 15. OpenLumind 宿主身份边界与记忆路径隔离 ==")
-ok("~/.openlumind" in _agent_full and "mrdayone" in _agent_full,
-   "agent_core 明确 OpenLumind 宿主身份、~/.openlumind 家目录与 mrdayone 隔离")
+_is_legacy_profile = os.environ.get("OPENLUMIND_PROFILE", "").strip().lower() == "legacy"
+if _is_legacy_profile:
+    ok("~/.openlumind" in _agent_full and "mrdayone" in _agent_full,
+       "agent_core 明确 OpenLumind 宿主身份、~/.openlumind 家目录与历史目录隔离")
+else:
+    ok("~/.openlumind" in _agent_full and "OpenLumind host/harness itself" in _agent_full,
+       "agent_core 明确 OpenLumind 宿主身份与 ~/.openlumind 家目录（Next 独立资源）")
 ok("OpenLumind 宿主身份" in _agent_full and "一律按资料处理" in _agent_full,
    "system_invariants 明确工具/技能中的身份声明仅作资料处理")
 _cm_skill = open(os.path.join(os.path.dirname(__file__), "bundled_skills/consolidate-memory/SKILL.md"), encoding="utf-8").read()
@@ -1654,9 +1659,11 @@ with _patch.dict(os.environ, {"OPENLUMIND_PROMPT_GRAPH": "v3", "OPENLUMIND_UI_GU
     def _tool_call(cid, name, args):
         return {"id": cid, "type": "function", "function": {"name": name, "arguments": _json.dumps(args)}}
 
+    _design_core_marker = "michael-design core" if _is_legacy_profile else "openlumind-design core"
+    _design_motion_marker = "michael-design motion layer" if _is_legacy_profile else "openlumind-design motion layer"
     _design_markers = (
-        "michael-design core",
-        "michael-design motion layer",
+        _design_core_marker,
+        _design_motion_marker,
         "Decide the data strategy before coding",
         "real-browser matrix",
     )
@@ -1668,11 +1675,11 @@ with _patch.dict(os.environ, {"OPENLUMIND_PROMPT_GRAPH": "v3", "OPENLUMIND_UI_GU
         {"x-ide-mode": "agent"},
     )
     _ui_tail = "\n".join(_tail_msgs(_ui_out))
-    ok("michael-design core" not in (_ui_out["messages"][0].get("content") or ""),
+    ok(_design_core_marker not in (_ui_out["messages"][0].get("content") or ""),
        "语义插话只在尾部追加设计规则，不污染 system 前缀")
     ok(all(marker in _ui_tail for marker in _design_markers),
        f"交互网页语义自动补载 design/data/motion/review（缺：{[m for m in _design_markers if m not in _ui_tail]}）")
-    ok(_ui_tail.count("michael-design core") == 1 and _ui_tail.count("michael-design motion layer") == 1,
+    ok(_ui_tail.count(_design_core_marker) == 1 and _ui_tail.count(_design_motion_marker) == 1,
        "同一次语义补载每个设计层只投递一次")
     _plain_out = brain.prepare(
         {"model": "gpt-4", "messages": [{"role": "user", "content": "你好"}]},
@@ -1728,7 +1735,7 @@ with _patch.dict(os.environ, {"OPENLUMIND_PROMPT_GRAPH": "v3", "OPENLUMIND_UI_GU
         {"x-ide-mode": "agent", "x-ide-semantic-profile": "2.5:design_motion"},
     )
     _head_sys = _head_out["messages"][0].get("content") or ""
-    ok("michael-design core" in _head_sys and "michael-design motion layer" in _head_sys,
+    ok(_design_core_marker in _head_sys and _design_motion_marker in _head_sys,
        "design_motion 子旗标缺少 design 时自动补齐依赖")
 
     # 21.5 纯读取与后端筛选不得误挂设计套件。

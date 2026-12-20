@@ -78,7 +78,15 @@ def product_block(request, body, headers):
         return None
     facts: dict[str, object] = {"product": "OpenLumind"}
     if "version" in topics or "identity" in topics:
-        docs_root = Path(os.environ.get("OPENLUMIND_PROMPTS_V3_DIR") or Path(__file__).resolve().parent.parent / "server/prompts")
+        here = Path(__file__).resolve().parent
+        if os.environ.get("OPENLUMIND_PROMPTS_V3_DIR"):
+            docs_root = Path(os.environ["OPENLUMIND_PROMPTS_V3_DIR"])
+        elif os.environ.get("OPENLUMIND_PROFILE", "").strip().lower() == "legacy":
+            docs_root = here.parent / "server" / "prompts"
+        else:
+            docs_root = here / "next_resources" / "prompts_v3"
+        if os.environ.get("OPENLUMIND_PROFILE", "").strip().lower() == "next" and not (docs_root / "product_openlumind.json").is_file():
+            raise RuntimeError(f"Next profile missing product_openlumind.json at {docs_root}")
         reference = read_object(docs_root / "product_openlumind.json")
         source = Path(__file__).resolve().parent.parent / "app" / "package.json"
         facts["source_version"] = safe_label(read_object(source).get("version") or reference.get("source_version"))

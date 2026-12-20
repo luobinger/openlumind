@@ -6,7 +6,9 @@ Why: the running gateway (`brain.py`) still assembles prompts with the 0.14.7 **
 graph (26 modules, `modes/agent/design`). The current cloud (0.14.31) uses a **v3**
 graph: every module is a record with `files / head / tail / pull`, and the assembler
 runs one generic loop. This module is that loop, ported faithfully so the gateway can
-consume `product/server/prompts/prompt_graph.json`.
+consume `next_resources/prompts_v3/prompt_graph.json` by default (or an explicit
+override via `OPENLUMIND_PROMPTS_V3_DIR`, or the legacy directory when
+`OPENLUMIND_PROFILE=legacy` is explicitly set).
 
 Ported 1:1 from `prompt_modules.rs`:
   - validate()            graph structural checks (reject bad graphs at load)
@@ -29,8 +31,8 @@ Local gateway hardening beyond the Rust port:
   - `signal_rules` + `tail.signals`：运行中用户插话/语义信号在对应 user 消息后补载
     指南，不改写 messages[0]（前缀缓存稳定）；Rust 端会忽略这些可选字段。
 
-Plaintext note: the repo's `product/server/prompts/*.txt` and `prompt_graph.json` are
-plaintext (verified), so no prompt_crypto decryption is needed for local use.
+Plaintext note: the standalone v3 prompt files and `prompt_graph.json` are
+plaintext, so no prompt_crypto decryption is needed for local use.
 """
 from __future__ import annotations
 
@@ -785,19 +787,35 @@ def compose_tail_message(graph: dict, plan: TailPlan, family: str | None, prompt
     return f"{TAIL_GUIDE_PREFIX}{label}\n\n{text}"
 
 
-DEFAULT_PROMPTS_V3 = os.path.abspath(os.path.join(
-    os.path.dirname(__file__), "..", "server", "prompts"))
+_HERE = os.path.dirname(os.path.abspath(__file__))
+NEXT_PROMPTS_V3 = os.path.abspath(os.path.join(_HERE, "next_resources", "prompts_v3"))
+_LEGACY_PROMPTS_V3 = os.path.abspath(os.path.join(_HERE, "..", "server", "prompts"))
+DEFAULT_PROMPTS_V3 = NEXT_PROMPTS_V3
 
 
 def resolve_prompts_v3_dir() -> str:
-    """Where the v3 graph + prompt files live. Override with OPENLUMIND_PROMPTS_V3_DIR
-    (used when packaging: the frozen app points this at its bundled resources)."""
-    return os.environ.get("OPENLUMIND_PROMPTS_V3_DIR") or DEFAULT_PROMPTS_V3
+    """Resolve the v3 graph + prompt directory.
+
+    Precedence:
+    1. Explicit `OPENLUMIND_PROMPTS_V3_DIR` override (caller/frozen bundle config).
+    2. Explicit `OPENLUMIND_PROFILE=legacy` -> legacy shared prompts directory.
+    3. Default / `OPENLUMIND_PROFILE=next` -> standalone `next_resources/prompts_v3`.
+    Never silently falls back to the legacy shared directory when Next inputs are missing.
+    """
+    override = os.environ.get("OPENLUMIND_PROMPTS_V3_DIR")
+    if override:
+        return override
+    if os.environ.get("OPENLUMIND_PROFILE", "").strip().lower() == "legacy":
+        return _LEGACY_PROMPTS_V3
+    return NEXT_PROMPTS_V3
 
 
 def load_default_graph() -> tuple[dict, str]:
-    """Load the repo's v3 graph + its prompts dir (default product/server/prompts)."""
+    """Load the active v3 graph + its prompts dir (default next_resources/prompts_v3)."""
     d = resolve_prompts_v3_dir()
-    g = load_graph(os.path.join(d, "prompt_graph.json"))
+    graph_path = os.path.join(d, "prompt_graph.json")
+    if not os.path.isfile(graph_path):
+        raise FileNotFoundError(f"missing v3 prompt_graph.json at {graph_path}")
+    g = load_graph(graph_path)
     validate(g)
     return g, d

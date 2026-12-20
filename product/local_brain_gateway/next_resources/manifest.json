@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "track": "next",
-  "description": "Controlled, standalone local gateway resource inputs for OpenLumind Next.",
+  "description": "Controlled, standalone local gateway resource inputs for OpenLumind Next. Development provenance and exclusion records are maintained separately outside the distributed package.",
   "external_inputs": {
     "zh_terms": "product/local_brain_gateway/zh_terms.json",
     "bundled_skills": "product/local_brain_gateway/bundled_skills"
@@ -10,1233 +10,1024 @@
     "files": 127,
     "prompts_v3": 68,
     "knowledge_md": 58,
-    "knowledge_domains": 22,
-    "excluded_groups": 11
+    "knowledge_domains": 22
   },
   "files": [
     {
       "path": "NOTICE.md",
-      "sha256": "b8d1eb7f18fc5da1bc2e31df1221ceb5493b09f9d51675cd1b2e93ebac446c37",
-      "bytes": 1698,
-      "source": "authored-for-next",
-      "transform": "authored",
+      "sha256": "ed0c1b12419acde8518c438619311fc3fe547ed08a6f68a9118b7f7ce118ef16",
+      "bytes": 1569,
       "category": "notice",
-      "license_status": "openlumind-next-notice"
+      "license_status": "openlumind-next-notice",
+      "transform": "authored-neutral"
     },
     {
       "path": "knowledge/backend-api/api-design.md",
       "sha256": "31c96615f8241f8c7af4a50138f697480c669b2a3c14d732072cd8c34e2befe1",
       "bytes": 45931,
-      "source": "product/server/knowledge/backend-api/api-design.md",
-      "transform": "verbatim",
       "category": "knowledge-general",
-      "license_status": "repo-knowledge"
+      "license_status": "repo-knowledge",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/backend-api/auth-patterns.md",
       "sha256": "5525174516ce8bfe35cf9d71c47712e7fe5bb9b58f32ce07e711de7187c4b438",
       "bytes": 2100,
-      "source": "product/server/knowledge/backend-api/auth-patterns.md",
-      "transform": "verbatim",
       "category": "knowledge-general",
-      "license_status": "repo-knowledge"
+      "license_status": "repo-knowledge",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/backend-api/error-handling.md",
       "sha256": "3492f4d5916c117a2e73e293b022c64010278284c5b88c93222838bc9e263703",
       "bytes": 2565,
-      "source": "product/server/knowledge/backend-api/error-handling.md",
-      "transform": "verbatim",
       "category": "knowledge-general",
-      "license_status": "repo-knowledge"
+      "license_status": "repo-knowledge",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/backend-api/microservices.md",
       "sha256": "f7a2a4a5bb41387a60ed4de8e74e25043f16ff88b3d131a241d7cefe03a47966",
       "bytes": 2667,
-      "source": "product/server/knowledge/backend-api/microservices.md",
-      "transform": "verbatim",
       "category": "knowledge-general",
-      "license_status": "repo-knowledge"
+      "license_status": "repo-knowledge",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/blockchain/smart-contracts-and-defi.md",
       "sha256": "70bd1a8d6f453d813b054cf10a13524e2f6213c70564e8b41bf04cab6b4d79f2",
       "bytes": 9152,
-      "source": "product/server/knowledge/blockchain/smart-contracts-and-defi.md",
-      "transform": "verbatim",
       "category": "knowledge-general",
-      "license_status": "repo-knowledge"
+      "license_status": "repo-knowledge",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/data-ml/pipelines-and-features.md",
       "sha256": "6c81d2ab9966e48002e24cb0895c767702a96233c124d1d77737ffd28c007920",
       "bytes": 4986,
-      "source": "product/server/knowledge/data-ml/pipelines-and-features.md",
-      "transform": "verbatim",
       "category": "knowledge-general",
-      "license_status": "repo-knowledge"
+      "license_status": "repo-knowledge",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/database/optimization.md",
       "sha256": "7fe3a3fa629a01b5d037aee7aa41b0ef43b57afd01e5416e4199d86093b19def",
       "bytes": 3521,
-      "source": "product/server/knowledge/database/optimization.md",
-      "transform": "verbatim",
       "category": "knowledge-general",
-      "license_status": "repo-knowledge"
+      "license_status": "repo-knowledge",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/database/schema-and-queries.md",
       "sha256": "e2e7d63d98279e58c120e2b5a0fe9533152c7e12f7791f525a9adae372cd5eb9",
       "bytes": 43537,
-      "source": "product/server/knowledge/database/schema-and-queries.md",
-      "transform": "verbatim",
       "category": "knowledge-general",
-      "license_status": "repo-knowledge"
+      "license_status": "repo-knowledge",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/database/selection-and-patterns.md",
       "sha256": "4a26a893cc59f9cb96fb27b3f4c49abae1676a6fc8d5a217cd223d3ec4268dce",
       "bytes": 15281,
-      "source": "product/server/knowledge/database/selection-and-patterns.md",
-      "transform": "verbatim",
       "category": "knowledge-general",
-      "license_status": "repo-knowledge"
+      "license_status": "repo-knowledge",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/devops/cicd-iac.md",
       "sha256": "900814d6e4bfe0c54996c156d74193b4083ee6d569f1768cd779121625156289",
       "bytes": 3103,
-      "source": "product/server/knowledge/devops/cicd-iac.md",
-      "transform": "verbatim",
       "category": "knowledge-general",
-      "license_status": "repo-knowledge"
+      "license_status": "repo-knowledge",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/devops/deploy-and-ops.md",
       "sha256": "4f32bfe9afc02e670dab3d4d98daa91f530a126a37d3633c12adc66ec359044b",
       "bytes": 32645,
-      "source": "product/server/knowledge/devops/deploy-and-ops.md",
-      "transform": "verbatim",
       "category": "knowledge-general",
-      "license_status": "repo-knowledge"
+      "license_status": "repo-knowledge",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/devops/docker-k8s.md",
       "sha256": "32670eec3613ecd45340457aa7fd82bef63cf33c57033f3f2b3009b3f86699fd",
       "bytes": 2649,
-      "source": "product/server/knowledge/devops/docker-k8s.md",
-      "transform": "verbatim",
       "category": "knowledge-general",
-      "license_status": "repo-knowledge"
+      "license_status": "repo-knowledge",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/ecommerce/catalog-and-orders.md",
       "sha256": "4dbb548376e4c8a135b5e28491b20ae3c646b9fa9e41096672a97e6f696d3a75",
       "bytes": 11745,
-      "source": "product/server/knowledge/ecommerce/catalog-and-orders.md",
-      "transform": "verbatim",
       "category": "knowledge-general",
-      "license_status": "repo-knowledge"
+      "license_status": "repo-knowledge",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/education/lms-and-assessment.md",
       "sha256": "24c3d5d0a640a7242ebb25f42b9703dedbbc89d9d74ccc3e20157f149bc9ed40",
       "bytes": 17786,
-      "source": "product/server/knowledge/education/lms-and-assessment.md",
-      "transform": "verbatim",
       "category": "knowledge-general",
-      "license_status": "repo-knowledge"
+      "license_status": "repo-knowledge",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/finance/payments-and-banking.md",
       "sha256": "845fe538e9ba8c94a63feae3acd5223a5409e140889b974ec81b28df20d84380",
       "bytes": 7835,
-      "source": "product/server/knowledge/finance/payments-and-banking.md",
-      "transform": "verbatim",
       "category": "knowledge-general",
-      "license_status": "repo-knowledge"
+      "license_status": "repo-knowledge",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/finance/trading-and-quant.md",
       "sha256": "8a87fe43a055fe9c2d582e772e1d1ed47259123c0b259d47b2f24454a5326f7a",
       "bytes": 8527,
-      "source": "product/server/knowledge/finance/trading-and-quant.md",
-      "transform": "verbatim",
       "category": "knowledge-general",
-      "license_status": "repo-knowledge"
+      "license_status": "repo-knowledge",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/gaming/game-architecture.md",
       "sha256": "2615096930a71b01a6568105d6945ed1a78c118db5c506d2bca4715b2f306230",
       "bytes": 10728,
-      "source": "product/server/knowledge/gaming/game-architecture.md",
-      "transform": "verbatim",
       "category": "knowledge-general",
-      "license_status": "repo-knowledge"
+      "license_status": "repo-knowledge",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/healthcare/hipaa-and-fhir.md",
       "sha256": "d508e856d77ee0c14ea30fe47c116db8c336ac64244868da5d64177494c625ff",
       "bytes": 4876,
-      "source": "product/server/knowledge/healthcare/hipaa-and-fhir.md",
-      "transform": "verbatim",
       "category": "knowledge-general",
-      "license_status": "repo-knowledge"
+      "license_status": "repo-knowledge",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/iot-embedded/devices-and-protocols.md",
       "sha256": "13a5ebdf63d0cf6285105d77a3e2062688a7c4ecfbccb7b6276568fee87e96ff",
       "bytes": 9646,
-      "source": "product/server/knowledge/iot-embedded/devices-and-protocols.md",
-      "transform": "verbatim",
       "category": "knowledge-general",
-      "license_status": "repo-knowledge"
+      "license_status": "repo-knowledge",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/legal/contracts-and-compliance.md",
       "sha256": "1b9eb53f5afcad6d0d19abf90e59592ee7f39642ecec80b4e1fb004f28efdfe8",
       "bytes": 10086,
-      "source": "product/server/knowledge/legal/contracts-and-compliance.md",
-      "transform": "verbatim",
       "category": "knowledge-general",
-      "license_status": "repo-knowledge"
+      "license_status": "repo-knowledge",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/marketing/seo-analytics-crm.md",
       "sha256": "07dd1cc769f755280881398f4aa21e056332fefcba3837f78a0dc1cd526a589d",
       "bytes": 16384,
-      "source": "product/server/knowledge/marketing/seo-analytics-crm.md",
-      "transform": "verbatim",
       "category": "knowledge-general",
-      "license_status": "repo-knowledge"
+      "license_status": "repo-knowledge",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/mobile/ios-android.md",
       "sha256": "ac4663bd48db370aafa62b04bfbb7bf66adef21747abd765d4e629dec4fc6ae8",
       "bytes": 4735,
-      "source": "product/server/knowledge/mobile/ios-android.md",
-      "transform": "verbatim",
       "category": "knowledge-general",
-      "license_status": "repo-knowledge"
+      "license_status": "repo-knowledge",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/openlumind-design/components-primitives.md",
       "sha256": "7380378e87cce8528fbff5b39ef04c70bf07ace130cfae1a0558ce482960ac46",
       "bytes": 21801,
-      "source": "product/server/knowledge/<legacy-design-domain>/components-primitives.md",
-      "transform": "brand_domain_ref",
       "category": "knowledge-design-standards",
-      "license_status": "openlumind-design-craft"
+      "license_status": "openlumind-design-craft",
+      "transform": "brand_domain_ref"
     },
     {
       "path": "knowledge/openlumind-design/composition-repertoire.md",
       "sha256": "472b15644414d28823ea29ee5b285ac682dd1f0eb63aec97bf62e7f1d7abfb25",
       "bytes": 8141,
-      "source": "product/server/knowledge/<legacy-design-domain>/composition-repertoire.md",
-      "transform": "brand_domain_ref",
       "category": "knowledge-design-standards",
-      "license_status": "openlumind-design-craft"
+      "license_status": "openlumind-design-craft",
+      "transform": "brand_domain_ref"
     },
     {
       "path": "knowledge/openlumind-design/concrete-css-craft.md",
       "sha256": "6b0c504f5c8982dfffe13a4cbd0a98a3e4fb174e16e972caae1523b146cff822",
       "bytes": 24384,
-      "source": "product/server/knowledge/<legacy-design-domain>/concrete-css-craft.md",
-      "transform": "brand_domain_ref",
       "category": "knowledge-design-standards",
-      "license_status": "openlumind-design-craft"
+      "license_status": "openlumind-design-craft",
+      "transform": "brand_domain_ref"
     },
     {
       "path": "knowledge/openlumind-design/design-judgment.md",
       "sha256": "2ae0528eb5ded6a76ff9e3790987dd55efeb668d966dc357480d7e8008b373ff",
       "bytes": 11784,
-      "source": "product/server/knowledge/<legacy-design-domain>/design-judgment.md",
-      "transform": "brand_domain_ref",
       "category": "knowledge-design-standards",
-      "license_status": "openlumind-design-craft"
+      "license_status": "openlumind-design-craft",
+      "transform": "brand_domain_ref"
     },
     {
       "path": "knowledge/openlumind-design/enterprise-standard.md",
       "sha256": "dd01915a0aede8d0e5d7b06cd353a1ed58b3e131431c8a6e15d3f629d025c349",
       "bytes": 12917,
-      "source": "product/server/knowledge/<legacy-design-domain>/enterprise-standard.md",
-      "transform": "brand_domain_ref",
       "category": "knowledge-design-standards",
-      "license_status": "openlumind-design-craft"
+      "license_status": "openlumind-design-craft",
+      "transform": "brand_domain_ref"
     },
     {
       "path": "knowledge/openlumind-design/motion-library-stack.md",
       "sha256": "08ae4176e99fedcf63688b15bebc4b2f5d1856f09b6f2c23f961af2b4b197bcb",
       "bytes": 11898,
-      "source": "product/server/knowledge/<legacy-design-domain>/motion-library-stack.md",
-      "transform": "brand_domain_ref",
       "category": "knowledge-design-standards",
-      "license_status": "openlumind-design-craft"
+      "license_status": "openlumind-design-craft",
+      "transform": "brand_domain_ref"
     },
     {
       "path": "knowledge/openlumind-design/motion-micro-interactions.md",
       "sha256": "f77df2b1304ad59f556273b1a0ee443363c84442954b9f337af87829135d8772",
       "bytes": 20844,
-      "source": "product/server/knowledge/<legacy-design-domain>/motion-micro-interactions.md",
-      "transform": "brand_domain_ref",
       "category": "knowledge-design-standards",
-      "license_status": "openlumind-design-craft"
+      "license_status": "openlumind-design-craft",
+      "transform": "brand_domain_ref"
     },
     {
       "path": "knowledge/openlumind-design/motion-scroll-ambient.md",
       "sha256": "64eb0baf34e10b9621558e2a8ce75878b3cd7b239753f2d5617018cd422162f5",
       "bytes": 17694,
-      "source": "product/server/knowledge/<legacy-design-domain>/motion-scroll-ambient.md",
-      "transform": "brand_domain_ref",
       "category": "knowledge-design-standards",
-      "license_status": "openlumind-design-craft"
+      "license_status": "openlumind-design-craft",
+      "transform": "brand_domain_ref"
     },
     {
       "path": "knowledge/openlumind-design/replicate-and-redesign.md",
       "sha256": "4a6e1300ab317836f7b095ffde49f291b17bb65654833558135e62a0abd9646a",
       "bytes": 10051,
-      "source": "product/server/knowledge/<legacy-design-domain>/replicate-and-redesign.md",
-      "transform": "brand_domain_ref",
       "category": "knowledge-design-standards",
-      "license_status": "openlumind-design-craft"
+      "license_status": "openlumind-design-craft",
+      "transform": "brand_domain_ref"
     },
     {
       "path": "knowledge/penetration-testing/methodology-and-scope.md",
       "sha256": "c4003e2cd1651e974c805a7c3f74c4d5bb6971d2f6985e2b5862116ed3b354a7",
       "bytes": 3078,
-      "source": "product/server/knowledge/penetration-testing/methodology-and-scope.md",
-      "transform": "verbatim",
       "category": "knowledge-restricted-readonly",
-      "license_status": "repo-knowledge-read-only"
+      "license_status": "repo-knowledge-read-only",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/penetration-testing/network-and-services.md",
       "sha256": "ceb88a6b85c615d54bd9d464a64e28e1bdd931c18b6a7311ead60984dbe1969a",
       "bytes": 3217,
-      "source": "product/server/knowledge/penetration-testing/network-and-services.md",
-      "transform": "verbatim",
       "category": "knowledge-restricted-readonly",
-      "license_status": "repo-knowledge-read-only"
+      "license_status": "repo-knowledge-read-only",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/penetration-testing/passwords-and-postexploit.md",
       "sha256": "b5a8f86aa4bb4ae45e135fb09d52d5574cb63e084a1f754c25175a3addaca756",
       "bytes": 3476,
-      "source": "product/server/knowledge/penetration-testing/passwords-and-postexploit.md",
-      "transform": "verbatim",
       "category": "knowledge-restricted-readonly",
-      "license_status": "repo-knowledge-read-only"
+      "license_status": "repo-knowledge-read-only",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/penetration-testing/recon-and-enumeration.md",
       "sha256": "38138c36e49a61b724969b579d503b88d38ca48b76c458521e9aba574e045b55",
       "bytes": 3998,
-      "source": "product/server/knowledge/penetration-testing/recon-and-enumeration.md",
-      "transform": "verbatim",
       "category": "knowledge-restricted-readonly",
-      "license_status": "repo-knowledge-read-only"
+      "license_status": "repo-knowledge-read-only",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/penetration-testing/web-exploitation.md",
       "sha256": "dd7862ed951634c448b4eebe6bdcdea2eb806cace95d5ab49d5f0f254fd00b29",
       "bytes": 3621,
-      "source": "product/server/knowledge/penetration-testing/web-exploitation.md",
-      "transform": "verbatim",
       "category": "knowledge-restricted-readonly",
-      "license_status": "repo-knowledge-read-only"
+      "license_status": "repo-knowledge-read-only",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/reverse-engineering/binary-triage.md",
       "sha256": "cc45a244e84ae1b8f5fba34da0124919a981c292398bcc1c5e96d5dd5922ecab",
       "bytes": 4019,
-      "source": "product/server/knowledge/reverse-engineering/binary-triage.md",
-      "transform": "verbatim",
       "category": "knowledge-restricted-readonly",
-      "license_status": "repo-knowledge-read-only"
+      "license_status": "repo-knowledge-read-only",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/reverse-engineering/deobfuscation.md",
       "sha256": "e7c0e168cb041bf8cb27dd01bd5a77c21f8d937bab7da2c4398fa73ab96afc2a",
       "bytes": 3804,
-      "source": "product/server/knowledge/reverse-engineering/deobfuscation.md",
-      "transform": "verbatim",
       "category": "knowledge-restricted-readonly",
-      "license_status": "repo-knowledge-read-only"
+      "license_status": "repo-knowledge-read-only",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/reverse-engineering/installers-archives.md",
       "sha256": "98e2a8fa570a865a681bf658e68bce6de9a324117762496c61f17cd58b3771b4",
       "bytes": 3351,
-      "source": "product/server/knowledge/reverse-engineering/installers-archives.md",
-      "transform": "verbatim",
       "category": "knowledge-restricted-readonly",
-      "license_status": "repo-knowledge-read-only"
+      "license_status": "repo-knowledge-read-only",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/reverse-engineering/managed-bytecode.md",
       "sha256": "99a12afb7de362a14697a57749ffba83d3c184aa813b652b8ba4445657c9a1f3",
       "bytes": 2890,
-      "source": "product/server/knowledge/reverse-engineering/managed-bytecode.md",
-      "transform": "verbatim",
       "category": "knowledge-restricted-readonly",
-      "license_status": "repo-knowledge-read-only"
+      "license_status": "repo-knowledge-read-only",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/reverse-engineering/native-binaries.md",
       "sha256": "41a81ab93e3fa2c67bd2ab7e6cfbd09317c0d1b961336a187236d296f8c2ef56",
       "bytes": 3439,
-      "source": "product/server/knowledge/reverse-engineering/native-binaries.md",
-      "transform": "verbatim",
       "category": "knowledge-restricted-readonly",
-      "license_status": "repo-knowledge-read-only"
+      "license_status": "repo-knowledge-read-only",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/reverse-engineering/python-js-unpack.md",
       "sha256": "3b96c6a2760d96f9a10933ada41f22877c331e0f59ce3779e7d0a24dc5dd5697",
       "bytes": 3002,
-      "source": "product/server/knowledge/reverse-engineering/python-js-unpack.md",
-      "transform": "verbatim",
       "category": "knowledge-restricted-readonly",
-      "license_status": "repo-knowledge-read-only"
+      "license_status": "repo-knowledge-read-only",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/saas/multi-tenancy-and-billing.md",
       "sha256": "91c0cbb694ecab22c042339e7ed957ef5d645e40a1c93fc25faa43ebf89b727f",
       "bytes": 19348,
-      "source": "product/server/knowledge/saas/multi-tenancy-and-billing.md",
-      "transform": "verbatim",
       "category": "knowledge-general",
-      "license_status": "repo-knowledge"
+      "license_status": "repo-knowledge",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/security/appsec.md",
       "sha256": "a5d94b0a60d2c84f390d6f47d003a6c5a4857403f8cc37953ec458fcf0764e75",
       "bytes": 40185,
-      "source": "product/server/knowledge/security/appsec.md",
-      "transform": "verbatim",
       "category": "knowledge-general",
-      "license_status": "repo-knowledge"
+      "license_status": "repo-knowledge",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/security/secure-coding.md",
       "sha256": "9b846ae27a4fea501186ef5eda5f6983c5453b6289c6f5d0521c50cf02dcff4d",
       "bytes": 3211,
-      "source": "product/server/knowledge/security/secure-coding.md",
-      "transform": "verbatim",
       "category": "knowledge-general",
-      "license_status": "repo-knowledge"
+      "license_status": "repo-knowledge",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/security/vulnerability-detection.md",
       "sha256": "9794a8aa4d626b78c76d0a3d94274985f582d1470ecb134bc8a9143b13ca4d71",
       "bytes": 3417,
-      "source": "product/server/knowledge/security/vulnerability-detection.md",
-      "transform": "verbatim",
       "category": "knowledge-general",
-      "license_status": "repo-knowledge"
+      "license_status": "repo-knowledge",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/systems-programming/rust.md",
       "sha256": "214d4ff9956d0319359b9b2da61a8bdf9d6a81bfc86e934b9f2d933add32e1d2",
       "bytes": 3746,
-      "source": "product/server/knowledge/systems-programming/rust.md",
-      "transform": "verbatim",
       "category": "knowledge-general",
-      "license_status": "repo-knowledge"
+      "license_status": "repo-knowledge",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/ui-ux/design-principles.md",
       "sha256": "82f4785d650858a8233fce715653cfede5a7b3b4dd07179ee24add781a2e1b96",
       "bytes": 35681,
-      "source": "product/server/knowledge/ui-ux/design-principles.md",
-      "transform": "verbatim",
       "category": "knowledge-general",
-      "license_status": "repo-knowledge"
+      "license_status": "repo-knowledge",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/web-frontend/accessibility.md",
       "sha256": "f66647dc33d921b65f010c40d7c458712bfcf7b3351b72b63b8ed2a1e721f9e3",
       "bytes": 2564,
-      "source": "product/server/knowledge/web-frontend/accessibility.md",
-      "transform": "verbatim",
       "category": "knowledge-general",
-      "license_status": "repo-knowledge"
+      "license_status": "repo-knowledge",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/web-frontend/animations.md",
       "sha256": "2eeb7d5c3695c076b9b6c2cb4f5a037bf67e0f64dc7a5f2fe50ab14c84ddfe57",
       "bytes": 31502,
-      "source": "product/server/knowledge/web-frontend/animations.md",
-      "transform": "verbatim",
       "category": "knowledge-general",
-      "license_status": "repo-knowledge"
+      "license_status": "repo-knowledge",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/web-frontend/component-patterns.md",
       "sha256": "567a943cf85f878f7783922a292ea9c0b8d7826ebef3478b3c6987a1c01cea13",
       "bytes": 4278,
-      "source": "product/server/knowledge/web-frontend/component-patterns.md",
-      "transform": "brand_domain_ref",
       "category": "knowledge-general",
-      "license_status": "repo-knowledge"
+      "license_status": "repo-knowledge",
+      "transform": "brand_domain_ref"
     },
     {
       "path": "knowledge/web-frontend/css-effects.md",
       "sha256": "e319cf4fcf9f6c98e7606f770bcbc98c9ca747c9bd06b3054793696d96d0cf71",
       "bytes": 30977,
-      "source": "product/server/knowledge/web-frontend/css-effects.md",
-      "transform": "verbatim",
       "category": "knowledge-general",
-      "license_status": "repo-knowledge"
+      "license_status": "repo-knowledge",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/web-frontend/documentation.md",
       "sha256": "ec0be12a9e48159021102fdebf3c39b1ecb3d92411b6d715b4b3177ba5b681e1",
       "bytes": 3016,
-      "source": "product/server/knowledge/web-frontend/documentation.md",
-      "transform": "verbatim",
       "category": "knowledge-general",
-      "license_status": "repo-knowledge"
+      "license_status": "repo-knowledge",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/web-frontend/performance.md",
       "sha256": "5c9e8027acc120037628c064f4ee0e302f6e988b40246e674733af0f79e03a16",
       "bytes": 2095,
-      "source": "product/server/knowledge/web-frontend/performance.md",
-      "transform": "verbatim",
       "category": "knowledge-general",
-      "license_status": "repo-knowledge"
+      "license_status": "repo-knowledge",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/web-frontend/react-nextjs.md",
       "sha256": "8deac334f99d3db0c13f4ba00037d013cff50a309c4aa612948ee7b2e3ecd6a3",
       "bytes": 34324,
-      "source": "product/server/knowledge/web-frontend/react-nextjs.md",
-      "transform": "verbatim",
       "category": "knowledge-general",
-      "license_status": "repo-knowledge"
+      "license_status": "repo-knowledge",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/web-frontend/svg.md",
       "sha256": "8a55f1b3769362fa71d8804a28f321abee6358be80295ab93d90927eb67e6190",
       "bytes": 39181,
-      "source": "product/server/knowledge/web-frontend/svg.md",
-      "transform": "verbatim",
       "category": "knowledge-general",
-      "license_status": "repo-knowledge"
+      "license_status": "repo-knowledge",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/web-frontend/testing.md",
       "sha256": "23e1f7278eb9da7468bffd6d42b261f5630fdfcc07751d763a34aa296ef5746d",
       "bytes": 3774,
-      "source": "product/server/knowledge/web-frontend/testing.md",
-      "transform": "verbatim",
       "category": "knowledge-general",
-      "license_status": "repo-knowledge"
+      "license_status": "repo-knowledge",
+      "transform": "verbatim"
     },
     {
       "path": "knowledge/web-frontend/vue-nuxt.md",
       "sha256": "d298aada1e9109b92c0d3ec7425659b883970a712b748a3a3dcbc600be41e1d7",
       "bytes": 25104,
-      "source": "product/server/knowledge/web-frontend/vue-nuxt.md",
-      "transform": "verbatim",
       "category": "knowledge-general",
-      "license_status": "repo-knowledge"
+      "license_status": "repo-knowledge",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/agent_automation.txt",
       "sha256": "b15529f55f8b44d8e4c42fdc65a9f33dc1ac9257053e2d63b2c8857c4ed86789",
       "bytes": 7327,
-      "source": "product/server/prompts/agent_automation.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/agent_core.txt",
       "sha256": "3e45420e193b0f15c40770a0b0a71c5adf6e835149453e25b73e9478931cfbac",
       "bytes": 8289,
-      "source": "product/server/prompts/agent_core.txt",
-      "transform": "contract_update",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "contract_update"
     },
     {
       "path": "prompts_v3/answer_core.txt",
       "sha256": "ea73464a248b00e5213aa443111967e6a642b0932dfdcd023fd71ed9bbcca9f1",
       "bytes": 3075,
-      "source": "product/server/prompts/answer_core.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/answer_professional.txt",
       "sha256": "f79aedcd0a54b9f7df1ff24a70ddc7c909ff75e739389f37324a9f1e27d55492",
       "bytes": 3228,
-      "source": "product/server/prompts/answer_professional.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/capture.txt",
       "sha256": "b0300c028a4371babd3786305b9773da0d1436610bb26654f35698bd8c43a4ed",
       "bytes": 600,
-      "source": "product/server/prompts/capture.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/chat.txt",
       "sha256": "1a16e046f661d8ff6b854e76809445bb225e706cc3de8c990baf6e3ef3f16b93",
       "bytes": 2746,
-      "source": "product/server/prompts/chat.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/collaboration_decide.txt",
       "sha256": "172fcdb8ba484f6fd07ad4fd7ec86c8b45ee0bfd2f19775527c1a19424a94e5f",
       "bytes": 929,
-      "source": "product/server/prompts/collaboration_decide.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/collaboration_dispatch.txt",
       "sha256": "ee5d728ffcf2c05e63cd64f236efddefee8268560063e76687e29d0b260edc8f",
       "bytes": 1785,
-      "source": "product/server/prompts/collaboration_dispatch.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/compact.txt",
       "sha256": "8f932b79ccd357576767d6a8a536394b3ea8e905da42e202bdd7a83a8a948276",
       "bytes": 1320,
-      "source": "product/server/prompts/compact.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/corrections.txt",
       "sha256": "1dbfdef7e185b8c8220e92ae128c3fc997e40a804702fd2c50b66133e3927df0",
       "bytes": 2897,
-      "source": "product/server/prompts/corrections.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/debugging.txt",
       "sha256": "b2a9fc682bd40c6d83675cf0bc93c9cd3c1c9c58dbb43c68e852b6d4a889f83d",
       "bytes": 1185,
-      "source": "product/server/prompts/debugging.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/defect_hunting.txt",
       "sha256": "ea122703b03aeef10b9f377043042e9843fa960d5313b500a1ad9e3241a8eea0",
       "bytes": 9319,
-      "source": "product/server/prompts/defect_hunting.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/delivery_contract.txt",
       "sha256": "e66b58368972d8834831b9a61c3fde970f9209812cf70412b62fee8e346d45c7",
       "bytes": 3309,
-      "source": "product/server/prompts/delivery_contract.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/design_components.txt",
       "sha256": "272cc101faefded57d21680bbdae70d9313cc936ae0b6e9220ea441e44c5a3e7",
       "bytes": 3145,
-      "source": "product/server/prompts/design_components.txt",
-      "transform": "brand_domain_ref",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "brand_domain_ref"
     },
     {
       "path": "prompts_v3/design_content.txt",
       "sha256": "db773bb926e45fb7bcc657eb93eb14741a0d0a957b4b7dade948d0d1dd971a05",
       "bytes": 2226,
-      "source": "product/server/prompts/design_content.txt",
-      "transform": "brand_domain_ref",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "brand_domain_ref"
     },
     {
       "path": "prompts_v3/design_core.txt",
       "sha256": "a32b109a2bfe3151d597bfa0f40f92ffc0865591740b087e967d10ae721dfa22",
       "bytes": 5231,
-      "source": "product/server/prompts/design_core.txt",
-      "transform": "brand_domain_ref",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "brand_domain_ref"
     },
     {
       "path": "prompts_v3/design_data.txt",
       "sha256": "d2d2c5b1718982e567e662bf135df0af8edd0af689ee162245d3f36c98cf472b",
       "bytes": 845,
-      "source": "product/server/prompts/design_data.txt",
-      "transform": "brand_domain_ref",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "brand_domain_ref"
     },
     {
       "path": "prompts_v3/design_engineering.txt",
       "sha256": "c9f626dac4d41a9ace317924b4d08649ff412a6a24e7f3f3912fa49ff0c06a36",
       "bytes": 1543,
-      "source": "product/server/prompts/design_engineering.txt",
-      "transform": "brand_domain_ref",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "brand_domain_ref"
     },
     {
       "path": "prompts_v3/design_implementation.txt",
       "sha256": "b3884ff62e1bfc67f7f90debdfef27d31ebb5ea915bec8bf6691918e589cbfa6",
       "bytes": 881,
-      "source": "product/server/prompts/design_implementation.txt",
-      "transform": "brand_domain_ref",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "brand_domain_ref"
     },
     {
       "path": "prompts_v3/design_motion.txt",
       "sha256": "9ddfb534db496f3201a510609bfd4f5553610f78d07395fb60e8b7b1bd28a36a",
       "bytes": 2438,
-      "source": "product/server/prompts/design_motion.txt",
-      "transform": "brand_domain_ref",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "brand_domain_ref"
     },
     {
       "path": "prompts_v3/design_research_prompt.txt",
       "sha256": "4d32f601a524c3b3ae56f772f9e6faebda7bdb6c7728202078f82fb3297dc846",
       "bytes": 5414,
-      "source": "product/server/prompts/design_research_prompt.txt",
-      "transform": "brand_domain_ref",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "brand_domain_ref"
     },
     {
       "path": "prompts_v3/design_restyle.txt",
       "sha256": "7395d33797edee98a244982fe153f2cad580cc586530a6a792c7470da35db139",
       "bytes": 875,
-      "source": "product/server/prompts/design_restyle.txt",
-      "transform": "brand_domain_ref",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "brand_domain_ref"
     },
     {
       "path": "prompts_v3/design_scaffold.txt",
       "sha256": "2df7e18f574632f7ec1c58c89ff0bd35a047434496c305c457030acd5b5ccdcc",
       "bytes": 1617,
-      "source": "product/server/prompts/design_scaffold.txt",
-      "transform": "brand_domain_ref",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "brand_domain_ref"
     },
     {
       "path": "prompts_v3/design_tokens.txt",
       "sha256": "12f8ee0109c5d8cec6f87a0b813e0ab8133a4c469932e239d226baef39ec32ac",
       "bytes": 6026,
-      "source": "product/server/prompts/design_tokens.txt",
-      "transform": "brand_domain_ref",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "brand_domain_ref"
     },
     {
       "path": "prompts_v3/design_verification.txt",
       "sha256": "963c0fe307d89352db08e7c7373de2766503487b96fee065b8d4146e768199cc",
       "bytes": 2289,
-      "source": "product/server/prompts/design_verification.txt",
-      "transform": "brand_domain_ref",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "brand_domain_ref"
     },
     {
       "path": "prompts_v3/edit_rewrite.txt",
       "sha256": "0bbe60046596aebca36d11433a97d759c85525804c63ade169a3e11571138261",
       "bytes": 133,
-      "source": "product/server/prompts/edit_rewrite.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/edit_transform.txt",
       "sha256": "94169a59438d84a2e67601b38577782a60ec9eb0a582b297c200f300fdc6ae79",
       "bytes": 233,
-      "source": "product/server/prompts/edit_transform.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/engineering_core.txt",
       "sha256": "d7ee89d88efc44a743b2876f51ab3082db0dc6f75280d959b2338a753dfb103c",
       "bytes": 4279,
-      "source": "product/server/prompts/engineering_core.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/explorer.txt",
       "sha256": "79b8bcc70e74f213c86611edaca4028a316e7a7123f4e4a522c031b292e2b7a3",
       "bytes": 2510,
-      "source": "product/server/prompts/explorer.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/git_guide.txt",
       "sha256": "82b1d8d948d68d12fbae8bb01be09ce553375aa22cae69d7bedb924db3229e22",
       "bytes": 4368,
-      "source": "product/server/prompts/git_guide.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/humor.txt",
       "sha256": "fa6d52bfac78218e881d802b792b99d340953a827c138f4d61d31cbf2669242e",
       "bytes": 1329,
-      "source": "product/server/prompts/humor.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/images.txt",
       "sha256": "d379ee8702331d0e519575678a05a57edad348990206bef52b78c938a2eb9034",
       "bytes": 1932,
-      "source": "product/server/prompts/images.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/lateral_craft.txt",
       "sha256": "aa5d7724ba7d68d4b4bc377a316fe674dcd9e9bec46921772d7dd62796d56085",
       "bytes": 654,
-      "source": "product/server/prompts/lateral_craft.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/memory.txt",
       "sha256": "5cf50bef7aac47c1f9cdec6c9b80640da13db2da0110f18c192cbaa946bf79b7",
       "bytes": 3299,
-      "source": "product/server/prompts/memory.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/model_notes@deepseek.txt",
       "sha256": "1a0ef6c8e538d80caf490efb4118230f96a08a8c503a7f45ebb109de3035074f",
       "bytes": 1141,
-      "source": "product/server/prompts/model_notes@deepseek.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/model_notes@glm.txt",
       "sha256": "1a41e43ca651dcb6959950fa861ff8c7e79fb2863c577020428f59c2a0a961e9",
       "bytes": 1013,
-      "source": "product/server/prompts/model_notes@glm.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/model_notes@grok.txt",
       "sha256": "b0e15194921f6abaa354882c6ab1c49a6cb93dcde8b69184237c3096a4698579",
       "bytes": 705,
-      "source": "product/server/prompts/model_notes@grok.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/model_notes@openai.txt",
       "sha256": "f70d31dc7d276bb792fe18f3cfdb77a79bc9abd32a3b46728f8d91c15da05d8c",
       "bytes": 754,
-      "source": "product/server/prompts/model_notes@openai.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/model_notes@qwen.txt",
       "sha256": "05252c5b3cadaf9752ed983bfc7ca218f46ed41e117af97cf33d55ee837e46ee",
       "bytes": 806,
-      "source": "product/server/prompts/model_notes@qwen.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/next_action.txt",
       "sha256": "6825461eb0e92fdd83fc6321c319840a5001cf1bc66eae85ba4f199292f63dcf",
       "bytes": 764,
-      "source": "product/server/prompts/next_action.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/no_flattery.txt",
       "sha256": "15c3b5f0a88de7a5fb0a45df57a9181ae7c376818d8c909e65e2030d0be3b2a0",
       "bytes": 3894,
-      "source": "product/server/prompts/no_flattery.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/plan.txt",
       "sha256": "4adf883b76b3ae9d131095c64c1ce1258442bed188cd0d427f67bde72ae25452",
       "bytes": 5230,
-      "source": "product/server/prompts/plan.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/product_openlumind.json",
       "sha256": "a442c319be964636723000c09620bc9c0c3090dfa4b9f0df62e3d14aea64cfd2",
       "bytes": 278,
-      "source": "product/server/prompts/product_openlumind.json",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/prompt_graph.json",
       "sha256": "196cb06ffff8a4f5ee01d343c6661992886268461876d06a49e3a375d12f0f1c",
       "bytes": 16466,
-      "source": "product/server/prompts/prompt_graph.json",
-      "transform": "brand_domain_ref",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "brand_domain_ref"
     },
     {
       "path": "prompts_v3/reader_state.txt",
       "sha256": "a8892a761565e6edb0b7ed18aed60992f3ed23ea1cbc64c69d6253d71b256b03",
       "bytes": 1389,
-      "source": "product/server/prompts/reader_state.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/reasoning.txt",
       "sha256": "130cb6085553927cc90942ead80447bf0f2eb646afaf1fcba61b308d6a6b37a6",
       "bytes": 4605,
-      "source": "product/server/prompts/reasoning.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/research_core.txt",
       "sha256": "4c027ac1f9b25c3c8d228c28718e638a36c8afc4f2eb64c30db64d7f1ee92fb5",
       "bytes": 7645,
-      "source": "product/server/prompts/research_core.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/research_finance.txt",
       "sha256": "8464cae68a28203ba4fa078c3e7e0677457b3f0630bf2518f8d5f17dd1bdf054",
       "bytes": 576,
-      "source": "product/server/prompts/research_finance.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/research_games.txt",
       "sha256": "0468ff0b777af438c8b3989c30d343565505d68fb0b4ea85f4684e8490da7fc8",
       "bytes": 673,
-      "source": "product/server/prompts/research_games.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/research_isolation.txt",
       "sha256": "75cc775265a672b69b4e89a85cead9059941621beee7d9117f4ba0f5bcaeb91e",
       "bytes": 1179,
-      "source": "product/server/prompts/research_isolation.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/research_local.txt",
       "sha256": "3f184c3185cbc03a7f909dac6d860087e25f78e867a20f9d6222efe0183a61ea",
       "bytes": 1144,
-      "source": "product/server/prompts/research_local.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/research_medicine.txt",
       "sha256": "61adddf7576d50eb54fc20714a42ca80fdd0de97db8d2b9816c4bf349a976646",
       "bytes": 665,
-      "source": "product/server/prompts/research_medicine.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/research_prompt.txt",
       "sha256": "67f50abfe717ef24046a866cfd053e9cf0f3b3e818a445faa0f3143040da07ea",
       "bytes": 2666,
-      "source": "product/server/prompts/research_prompt.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/research_realtime.txt",
       "sha256": "61976981afef54719a3cf65e322c5145098c1870a838c5b8ebe2a50249c46653",
       "bytes": 784,
-      "source": "product/server/prompts/research_realtime.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/reviewer.txt",
       "sha256": "5540a39cc5a0772c39ef95efcb4989c8e16bb0b403fa9ecec9ad89566c969e82",
       "bytes": 4238,
-      "source": "product/server/prompts/reviewer.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/rule_leverage.txt",
       "sha256": "39d10886cc1464f47f175cd59ca42c91971c3225a36e31e450eda95135a42cf5",
       "bytes": 2185,
-      "source": "product/server/prompts/rule_leverage.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/scaffold_commands.txt",
       "sha256": "b34381fdab01345034174989e9a008f57fe1f28a0f4911b2f783bb3ef996155d",
       "bytes": 749,
-      "source": "product/server/prompts/scaffold_commands.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/subagent_system.txt",
       "sha256": "3112da82eb6559eb27ff50ae7af7954ae519fe1bc517c6fd998b52eccf6208ef",
       "bytes": 4262,
-      "source": "product/server/prompts/subagent_system.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/system_invariants.txt",
       "sha256": "2cf0044389d351cbef1e58e2b384c49629af6be075d4a99099e96d4ffc0a0aa5",
       "bytes": 1973,
-      "source": "product/server/prompts/system_invariants.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/temperament.txt",
       "sha256": "3552c0dc5ee2950b4cd69743f6eb4ba86af8c4d9c5e0d65f5f7c4c23d7031738",
       "bytes": 2212,
-      "source": "product/server/prompts/temperament.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/tool_batching.txt",
       "sha256": "2a247ffd4bafa60017200bb240d29eda7efdc186a914b583d64729e0c3381861",
       "bytes": 680,
-      "source": "product/server/prompts/tool_batching.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/tools.json",
       "sha256": "46de5a2cd2d3881b522be3d52b7e27b2d7e9c58f47476589601dcc66673b5901",
       "bytes": 209470,
-      "source": "product/server/prompts/tools.json",
-      "transform": "contract_update",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "contract_update"
     },
     {
       "path": "prompts_v3/tools_01431.json",
       "sha256": "996e72b01fd2d68f3787824d22fb3c2576e90f57248722b79b81cc608100df64",
       "bytes": 214483,
-      "source": "product/server/prompts/tools_01431.json",
-      "transform": "contract_update",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "contract_update"
     },
     {
       "path": "prompts_v3/truth_core.txt",
       "sha256": "23dff42678926ef50b1f3c928135778386976dc88c71757f3d1396ae14beb0fc",
       "bytes": 3330,
-      "source": "product/server/prompts/truth_core.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/truth_sources.txt",
       "sha256": "ba18bcddf4fd9a9cbfaca2c42ed97b6cbf7a3504d94dff3d1767ae3f37e45115",
       "bytes": 1698,
-      "source": "product/server/prompts/truth_sources.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/voice.txt",
       "sha256": "18248b047dd9be0b594ac8b27658dda130ab585284c41e7c85e27ddd0a38b452",
       "bytes": 3668,
-      "source": "product/server/prompts/voice.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/worker_system.txt",
       "sha256": "052ce6d6fae3da8c8253ada85b71fecae8a9f9145b96d6859f8d5e08fc1a92c9",
       "bytes": 4977,
-      "source": "product/server/prompts/worker_system.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     },
     {
       "path": "prompts_v3/writing.txt",
       "sha256": "6f7c1b3fbe054d60827ba5563509947112317db4979cbdb7fe480f038e15768f",
       "bytes": 1421,
-      "source": "product/server/prompts/writing.txt",
-      "transform": "verbatim",
       "category": "prompts_v3",
-      "license_status": "openlumind-owned-source"
-    }
-  ],
-  "excluded": [
-    {
-      "source": "product/server/prompts/README.md",
-      "category": "unused-doc",
-      "count": 1,
-      "reason": "Not referenced by v3 prompt_graph.json, IDE_PROMPT_NAMES, model_notes, or gateway runtime."
-    },
-    {
-      "source": "product/server/knowledge/_cloud_knowledge_manifest.json",
-      "category": "shared-metadata",
-      "count": 1,
-      "reason": "Shared server knowledge metadata; Next uses gateway zh_terms.json and its own manifest.json."
-    },
-    {
-      "source": "product/server/knowledge/_zh_terms.json",
-      "category": "shared-metadata",
-      "count": 1,
-      "reason": "Shared server knowledge metadata; Next uses gateway zh_terms.json and its own manifest.json."
-    },
-    {
-      "source": "product/server/knowledge/backend-api/delivery-red-lines.md",
-      "category": "cloud-capture-unverified-provenance",
-      "count": 1,
-      "reason": "Listed in _cloud_knowledge_manifest.json as cloud capture; excluded until independent provenance/ownership is confirmed."
-    },
-    {
-      "source": "product/server/knowledge/<legacy-design-domain>/ (blueprint catalogs)",
-      "category": "legacy-hosted-design-blueprints",
-      "count": 11,
-      "files": [
-        "mobile-apps.md",
-        "sections-app-ui.md",
-        "sections-content-social.md",
-        "sections-cta-footer.md",
-        "sections-features-components.md",
-        "sites-agency-portfolio.md",
-        "sites-components.md",
-        "sites-hero.md",
-        "sites-industry.md",
-        "sites-landing-pages.md",
-        "sites-saas-ai.md"
-      ],
-      "reason": "Contain 421 asset URLs pointing to the legacy product service domain and external catalog provenance (Motion Prompt Library); excluded pending independent OpenLumind asset hosting and licensing review."
-    },
-    {
-      "source": "product/server/knowledge/<legacy-manual-domain>/",
-      "category": "legacy-product-manual",
-      "count": 122,
-      "reason": "Cloud-captured legacy product manual containing old brand names, domains, billing/cloud concepts, and predecessor references. Excluded pending OpenLumind-native docs."
-    },
-    {
-      "source": "product/server/knowledge/office-excel/",
-      "category": "legacy-presigned-cloud-urls",
-      "count": 1,
-      "reason": "Cloud-captured template catalog containing AWS4-HMAC-SHA256 presigned Qiniu S3 URLs belonging to legacy buckets; source/license and hosting cannot be replaced with fake URLs."
-    },
-    {
-      "source": "product/server/knowledge/office-ppt/",
-      "category": "legacy-presigned-cloud-urls",
-      "count": 1,
-      "reason": "Cloud-captured template catalog containing AWS4-HMAC-SHA256 presigned Qiniu S3 URLs belonging to legacy buckets; source/license and hosting cannot be replaced with fake URLs."
-    },
-    {
-      "source": "product/server/knowledge/office-word/",
-      "category": "legacy-presigned-cloud-urls",
-      "count": 1,
-      "reason": "Cloud-captured template catalog containing AWS4-HMAC-SHA256 presigned Qiniu S3 URLs belonging to legacy buckets; source/license and hosting cannot be replaced with fake URLs."
-    },
-    {
-      "source": "product/local_brain_gateway/legacy_resources/",
-      "category": "legacy-v2-compat-bundle",
-      "count": 33,
-      "reason": "Third-party MIT compatibility bundle (v2 142-tool snapshot) kept read-only in place to preserve original copyright/attribution; Next v3 gateway does not read or ship it."
-    },
-    {
-      "source": "product/recon/{mse,protocol}/ docstrings",
-      "category": "shared-recon-docstrings",
-      "count": 9,
-      "reason": "Frozen shared protocol/envelope Python modules kept read-only; docstrings contain legacy short-acronym citations (2 mse files, 7 protocol files). Not modified under frozen-checker boundary."
+      "license_status": "openlumind-owned-source",
+      "transform": "verbatim"
     }
   ]
 }

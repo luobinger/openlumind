@@ -3,7 +3,7 @@
 
 Reads ONLY controlled Next inputs (`product/local_brain_gateway/next_resources/`,
 `product/local_brain_gateway/zh_terms.json`, and `product/local_brain_gateway/bundled_skills/`).
-Never reads `legacy_resources/`, `product/server/prompts/`, or `product/server/knowledge/`.
+Never reads compatibility bundles or shared server prompt/knowledge directories.
 Never modifies release `install_app.sh` or `src-tauri/binaries/` unless explicitly targeted.
 """
 from __future__ import annotations
@@ -15,6 +15,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import runpy
 import subprocess
 import sys
@@ -54,6 +55,54 @@ FORBIDDEN_PREFIXES = (
     "knowledge/office-ppt/",
     "knowledge/office-word/",
 )
+
+
+INPUT_MANIFEST_KEYS = frozenset({
+    "schema",
+    "track",
+    "description",
+    "external_inputs",
+    "stats",
+    "files",
+})
+
+INPUT_ENTRY_KEYS = frozenset({
+    "path",
+    "sha256",
+    "bytes",
+    "category",
+    "license_status",
+    "transform",
+})
+
+INPUT_STATS_KEYS = frozenset({
+    "files",
+    "prompts_v3",
+    "knowledge_md",
+    "knowledge_domains",
+})
+
+RUNTIME_MANIFEST_KEYS = frozenset({
+    "schema",
+    "track",
+    "version",
+    "notice",
+    "files",
+    "stats",
+})
+
+RUNTIME_STATS_KEYS = frozenset({
+    "track",
+    "resource_version",
+    "files",
+    "tools",
+    "tools_legacy_v3",
+    "bundled_skills",
+    "knowledge_domains",
+    "knowledge_chunks",
+})
+
+_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
 def digest(data: bytes) -> str:
@@ -102,7 +151,7 @@ def collect_next_resources(
     resources_dir: Path = DEFAULT_RESOURCES_DIR,
     skills_dir: Path = DEFAULT_SKILLS_DIR,
     zh_terms_path: Path = DEFAULT_ZH_TERMS,
-) -> tuple[dict[str, bytes], list[dict]]:
+) -> dict[str, bytes]:
     """Collect controlled Next inputs strictly verified against next_resources/manifest.json."""
     if not resources_dir.is_dir():
         raise ValueError(f"missing Next resources directory: {resources_dir}")
@@ -113,6 +162,15 @@ def collect_next_resources(
     source_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     if not isinstance(source_manifest, dict) or source_manifest.get("track") != "next":
         raise ValueError("next_resources/manifest.json must declare track='next'")
+    extra_top = sorted(set(source_manifest.keys()) - INPUT_MANIFEST_KEYS)
+    missing_top = sorted(INPUT_MANIFEST_KEYS - set(source_manifest.keys()))
+    if extra_top:
+        raise ValueError("next_resources/manifest.json contains disallowed fields: " + ", ".join(extra_top))
+    if missing_top:
+        raise ValueError("next_resources/manifest.json lacks required fields: " + ", ".join(missing_top))
+    source_stats = source_manifest.get("stats")
+    if not isinstance(source_stats, dict) or set(source_stats.keys()) != INPUT_STATS_KEYS:
+        raise ValueError("next_resources/manifest.json stats schema mismatch")
     entries = source_manifest.get("files")
     if not isinstance(entries, list) or not entries:
         raise ValueError("next_resources/manifest.json must list non-empty files[]")
@@ -123,18 +181,28 @@ def collect_next_resources(
     for entry in entries:
         if not isinstance(entry, dict):
             raise ValueError("invalid entry in next_resources/manifest.json")
+        extra_entry = sorted(set(entry.keys()) - INPUT_ENTRY_KEYS)
+        missing_entry = sorted(INPUT_ENTRY_KEYS - set(entry.keys()))
+        if extra_entry:
+            raise ValueError("next_resources/manifest.json entry contains disallowed fields: " + ", ".join(extra_entry))
+        if missing_entry:
+            raise ValueError("next_resources/manifest.json entry lacks required fields: " + ", ".join(missing_entry))
         rel = entry.get("path", "")
         expected_sha = entry.get("sha256", "")
         if not _is_safe_rel(rel) or rel == "manifest.json":
             raise ValueError(f"invalid resource path in manifest: {rel!r}")
+        if not isinstance(expected_sha, str) or not _SHA256_RE.match(expected_sha):
+            raise ValueError(f"invalid sha256 in manifest for: {rel}")
         if rel in listed_paths:
             raise ValueError(f"duplicate resource path in manifest: {rel}")
         path = resources_dir / rel
         if not path.is_file() or path.is_symlink() or not path.resolve().is_relative_to(root_resolved):
             raise ValueError(f"missing or unsafe Next resource: {rel}")
         raw = path.read_bytes()
-        if not expected_sha or digest(raw) != expected_sha:
+        if digest(raw) != expected_sha:
             raise ValueError(f"corrupt Next resource (sha256 mismatch): {rel}")
+        if entry.get("bytes") != len(raw):
+            raise ValueError(f"corrupt Next resource (byte length mismatch): {rel}")
         files[rel] = raw
         listed_paths.add(rel)
 
@@ -152,8 +220,7 @@ def collect_next_resources(
     for rel, fp in _walk_regular_files(skills_dir).items():
         files["bundled_skills/" + rel] = fp.read_bytes()
 
-    excluded = source_manifest.get("excluded")
-    return files, excluded if isinstance(excluded, list) else []
+    return files
 
 
 def _validate_tools_array(raw: bytes, label: str) -> list[dict]:
@@ -235,8 +302,53 @@ def validate_inputs(files: dict[str, bytes]) -> None:
         raise ValueError("missing bundled_skills/*/SKILL.md entries")
 
 
-def make_manifest(files: dict[str, bytes], excluded: list[dict] | None = None) -> bytes:
-    """Emit deterministic Next resource manifest with content hashes and runtime index stats."""
+def validate_runtime_manifest(manifest: object) -> dict:
+    """Enforce strict allow-listed schema for runtime resource-manifest.json."""
+    if not isinstance(manifest, dict) or manifest.get("track") != "next":
+        raise ValueError("resource manifest is not a valid Next track manifest")
+    extra_keys = sorted(set(manifest.keys()) - RUNTIME_MANIFEST_KEYS)
+    missing_keys = sorted(RUNTIME_MANIFEST_KEYS - set(manifest.keys()))
+    if extra_keys:
+        raise ValueError("resource manifest contains disallowed fields: " + ", ".join(extra_keys))
+    if missing_keys:
+        raise ValueError("resource manifest lacks required fields: " + ", ".join(missing_keys))
+    if manifest.get("schema") != 1 or manifest.get("notice") != "NOTICE.md":
+        raise ValueError("resource manifest has invalid schema or notice field")
+    version = manifest.get("version")
+    if not isinstance(version, str) or not _SHA256_RE.match(version):
+        raise ValueError("resource manifest has invalid version digest")
+    files = manifest.get("files")
+    if not isinstance(files, dict) or not files:
+        raise ValueError("resource manifest has no files")
+    for name, expected in files.items():
+        if not _is_safe_rel(name):
+            raise ValueError(f"invalid resource path: {name}")
+        if name in FORBIDDEN_EXACT or any(name.startswith(prefix) for prefix in FORBIDDEN_PREFIXES):
+            raise ValueError(f"disallowed legacy or excluded resource in Next manifest: {name}")
+        if not isinstance(expected, str) or not _SHA256_RE.match(expected):
+            raise ValueError(f"invalid resource digest for: {name}")
+    missing_req = sorted(REQUIRED_EXACT - set(files.keys()))
+    if missing_req:
+        raise ValueError("resource manifest lacks required Next resources: " + ", ".join(missing_req))
+    computed_version = digest(json.dumps(files, sort_keys=True).encode("utf-8"))
+    if computed_version != version:
+        raise ValueError("resource manifest version digest mismatch")
+    stats = manifest.get("stats")
+    if not isinstance(stats, dict):
+        raise ValueError("resource manifest stats must be an object")
+    extra_stats = sorted(set(stats.keys()) - RUNTIME_STATS_KEYS)
+    missing_stats = sorted(RUNTIME_STATS_KEYS - set(stats.keys()))
+    if extra_stats:
+        raise ValueError("resource manifest stats contains disallowed fields: " + ", ".join(extra_stats))
+    if missing_stats:
+        raise ValueError("resource manifest stats lacks required fields: " + ", ".join(missing_stats))
+    if stats.get("track") != "next" or stats.get("resource_version") != version or stats.get("files") != len(files):
+        raise ValueError("resource manifest stats do not match manifest payload")
+    return manifest
+
+
+def make_manifest(files: dict[str, bytes]) -> bytes:
+    """Emit deterministic Next resource manifest using strict allow-listed runtime fields."""
     knowledge = runpy.run_path(str(GATEWAY / "knowledge.py"))
     chunks = sum(
         sum(bool(body.strip()) for _, body in knowledge["_chunks"](raw.decode("utf-8")))
@@ -256,7 +368,6 @@ def make_manifest(files: dict[str, bytes], excluded: list[dict] | None = None) -
         "schema": 1,
         "track": "next",
         "version": version,
-        "source": "OpenLumind Next standalone inputs (next_resources/, bundled_skills/, zh_terms.json)",
         "notice": "NOTICE.md",
         "files": hashes,
         "stats": {
@@ -269,8 +380,8 @@ def make_manifest(files: dict[str, bytes], excluded: list[dict] | None = None) -
             "knowledge_domains": len(knowledge_domains),
             "knowledge_chunks": chunks,
         },
-        "excluded": excluded or [],
     }
+    validate_runtime_manifest(manifest)
     return (json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\n").encode("utf-8")
 
 
@@ -287,26 +398,34 @@ def export_zip(path: Path, files: dict[str, bytes]) -> str:
     return sha
 
 
-def load_zip(path: Path, expected_digest: str) -> tuple[dict[str, bytes], list[dict]]:
-    """Verify archive digest and every member hash before use; never extractall."""
+def load_zip(path: Path, expected_digest: str) -> dict[str, bytes]:
+    """Verify archive digest, strict manifest schema, exact member set, and every member hash."""
     if not path.is_file():
         raise ValueError(f"missing resources zip: {path}")
     if digest(path.read_bytes()) != expected_digest.strip().lower():
         raise ValueError("resource ZIP SHA256 mismatch")
     with zipfile.ZipFile(path) as archive:
-        manifest = json.loads(archive.read("resource-manifest.json"))
-        if not isinstance(manifest, dict) or manifest.get("track") != "next":
-            raise ValueError("resource ZIP does not contain a Next track manifest")
+        names = archive.namelist()
+        if len(names) != len(set(names)):
+            raise ValueError("resource ZIP contains duplicate archive members")
+        if "resource-manifest.json" not in names:
+            raise ValueError("resource ZIP lacks resource-manifest.json")
+        manifest = validate_runtime_manifest(json.loads(archive.read("resource-manifest.json")))
+        expected_members = set(manifest["files"].keys()) | {"resource-manifest.json"}
+        actual_members = set(names)
+        extra_members = sorted(actual_members - expected_members)
+        if extra_members:
+            raise ValueError("resource ZIP contains unlisted members: " + ", ".join(extra_members[:10]))
+        missing_members = sorted(expected_members - actual_members)
+        if missing_members:
+            raise ValueError("resource ZIP lacks listed members: " + ", ".join(missing_members[:10]))
         files: dict[str, bytes] = {}
         for name, expected in manifest["files"].items():
-            if not _is_safe_rel(name):
-                raise ValueError(f"invalid resource path: {name}")
             raw = archive.read(name)
             if digest(raw) != expected:
                 raise ValueError(f"corrupt resource in ZIP: {name}")
             files[name] = raw
-    excluded = manifest.get("excluded")
-    return files, excluded if isinstance(excluded, list) else []
+    return files
 
 
 def stage_resources(stage: Path, files: dict[str, bytes], manifest: bytes) -> None:
@@ -484,18 +603,23 @@ def main() -> None:
         pin = runpy.run_path(str(stage / "resource_pin.py"))
         fe = runpy.run_path(str(GATEWAY / "frozen_entry_next.py"))
         manifest = fe["validate_resources"](stage / "resources", pin["MANIFEST_SHA256"])
+        expected_members = set(manifest["files"].keys()) | {"resource-manifest.json"}
+        actual_members = set(_walk_regular_files(stage / "resources").keys())
+        extra_members = sorted(actual_members - expected_members)
+        if extra_members:
+            raise ValueError("staged resources contain unlisted files: " + ", ".join(extra_members[:10]))
         print(json.dumps(manifest["stats"], sort_keys=True))
         return
 
     if args.resources_zip:
         if not args.resources_sha256:
             parser.error("--resources-zip requires --resources-sha256")
-        files, excluded = load_zip(args.resources_zip, args.resources_sha256)
+        files = load_zip(args.resources_zip, args.resources_sha256)
     else:
-        files, excluded = collect_next_resources(args.resources_dir, args.skills_dir, args.zh_terms)
+        files = collect_next_resources(args.resources_dir, args.skills_dir, args.zh_terms)
 
     validate_inputs(files)
-    manifest = make_manifest(files, excluded)
+    manifest = make_manifest(files)
     stats = json.loads(manifest)["stats"]
 
     if args.check_inputs:

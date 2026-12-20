@@ -77,7 +77,6 @@ class NextResourceBuilderTests(unittest.TestCase):
             "path": rel,
             "sha256": hashlib.sha256(raw).hexdigest(),
             "bytes": len(raw),
-            "source": "test-fixture",
             "transform": "authored",
             "category": "test",
             "license_status": "test",
@@ -138,8 +137,14 @@ class NextResourceBuilderTests(unittest.TestCase):
         self.assertEqual(stats["track"], "next")
         self.assertEqual(stats["tools"], 92)
 
-        # Verify no legacy v2 prompts/ or excluded files entered the manifest.
+        # Verify no legacy v2 prompts/ or excluded files entered the manifest,
+        # and runtime manifest uses strict allow-listed fields only (no excluded/source).
         manifest = json.loads((stage / "resources" / "resource-manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(manifest.keys()), self.bb.RUNTIME_MANIFEST_KEYS)
+        self.assertEqual(set(manifest["stats"].keys()), self.bb.RUNTIME_STATS_KEYS)
+        self.assertNotIn("excluded", manifest)
+        self.assertNotIn("source", manifest)
+        self.assertNotIn("excluded_groups", manifest["stats"])
         manifest_paths = set(manifest["files"].keys())
         self.assertFalse(any(p.startswith("prompts/") for p in manifest_paths))
         self.assertFalse(any(p.startswith("legacy_resources/") for p in manifest_paths))
@@ -149,7 +154,7 @@ class NextResourceBuilderTests(unittest.TestCase):
         self.assertIn("bundled_skills/code-map/scripts/cli.mjs", manifest_paths)
 
         # Verified ZIP import succeeds with matching SHA-256 and rejects mismatch.
-        files, _ = self.bb.load_zip(zip_path, zip_sha)
+        files = self.bb.load_zip(zip_path, zip_sha)
         self.bb.validate_inputs(files)
         with self.assertRaisesRegex(ValueError, "SHA256 mismatch"):
             self.bb.load_zip(zip_path, "0" * 64)
@@ -160,6 +165,39 @@ class NextResourceBuilderTests(unittest.TestCase):
         export_files["resource-manifest.json"] = (stage / "resources" / "resource-manifest.json").read_bytes()
         zip_sha_2 = self.bb.export_zip(zip_path_2, export_files)
         self.assertEqual(zip_sha, zip_sha_2)
+
+        # Injecting historical fields (excluded / source) into ZIP manifest or extra member must block.
+        import zipfile as _zf
+        poisoned_manifest = dict(manifest)
+        poisoned_manifest["excluded"] = [{"source": "legacy/path", "reason": "must-not-ship"}]
+        poisoned_zip = self.root / "poisoned-excluded.zip"
+        export_poison = dict(export_files)
+        export_poison["resource-manifest.json"] = json.dumps(poisoned_manifest, sort_keys=True).encode("utf-8")
+        p_sha = self.bb.export_zip(poisoned_zip, export_poison)
+        with self.assertRaisesRegex(ValueError, "disallowed fields: excluded"):
+            self.bb.load_zip(poisoned_zip, p_sha)
+
+        extra_zip = self.root / "poisoned-extra.zip"
+        export_extra = dict(export_files)
+        export_extra["unlisted-audit.json"] = b"{}"
+        e_sha = self.bb.export_zip(extra_zip, export_extra)
+        with self.assertRaisesRegex(ValueError, "unlisted members"):
+            self.bb.load_zip(extra_zip, e_sha)
+
+        # Injecting excluded / source into next_resources/manifest.json must block collection.
+        mpath = res / "manifest.json"
+        orig_m = json.loads(mpath.read_text(encoding="utf-8"))
+        bad_m = dict(orig_m)
+        bad_m["excluded"] = []
+        mpath.write_text(json.dumps(bad_m), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "disallowed fields: excluded"):
+            self.bb.collect_next_resources(res, skills, zh)
+        bad_entry_m = json.loads(json.dumps(orig_m))
+        bad_entry_m["files"][0]["source"] = "historical/path"
+        mpath.write_text(json.dumps(bad_entry_m), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "disallowed fields: source"):
+            self.bb.collect_next_resources(res, skills, zh)
+        mpath.write_text(json.dumps(orig_m), encoding="utf-8")
 
     def test_missing_extra_corrupt_and_disallowed_inputs_block(self):
         res, skills, zh = self._copy_next_inputs()
@@ -178,7 +216,7 @@ class NextResourceBuilderTests(unittest.TestCase):
         target.write_bytes(orig)
 
         # Missing required prompt / tool / skill / design anchor blocks validate_inputs.
-        base_files, _ = self.bb.collect_next_resources(res, skills, zh)
+        base_files = self.bb.collect_next_resources(res, skills, zh)
         for drop in (
             "prompts_v3/agent_core.txt",
             "prompts_v3/tools_01431.json",
@@ -210,7 +248,7 @@ class NextResourceBuilderTests(unittest.TestCase):
 
         # Also verify manifest injection via disk fails collect + validate.
         self._refresh_manifest_entry(res, "prompts/tools.json", b"[]")
-        files_with_legacy, _ = self.bb.collect_next_resources(res, skills, zh)
+        files_with_legacy = self.bb.collect_next_resources(res, skills, zh)
         with self.assertRaisesRegex(ValueError, "disallowed legacy or excluded"):
             self.bb.validate_inputs(files_with_legacy)
 
@@ -222,7 +260,7 @@ class NextFrozenEntryTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
 
-    def _run_entry(self, *, missing=None, corrupt=None, bad_manifest=False, inject_legacy=False, track="next"):
+    def _run_entry(self, *, missing=None, corrupt=None, bad_manifest=False, inject_legacy=False, track="next", extra_manifest_fields=None, extra_stats_fields=None):
         files = {
             "prompts_v3/prompt_graph.json": b'{"version":3}',
             "prompts_v3/tools_01431.json": b"[]",
@@ -236,8 +274,31 @@ class NextFrozenEntryTests(unittest.TestCase):
         }
         if inject_legacy:
             files["prompts/tools.json"] = b"[]"
-        hashes = {name: hashlib.sha256(raw).hexdigest() for name, raw in files.items()}
-        manifest = json.dumps({"track": track, "files": hashes, "stats": {"track": track, "tools": 92}}).encode()
+        hashes = {name: hashlib.sha256(raw).hexdigest() for name, raw in sorted(files.items())}
+        version = hashlib.sha256(json.dumps(hashes, sort_keys=True).encode("utf-8")).hexdigest()
+        stats = {
+            "track": track,
+            "resource_version": version,
+            "files": len(hashes),
+            "tools": 92,
+            "tools_legacy_v3": 144,
+            "bundled_skills": 1,
+            "knowledge_domains": 1,
+            "knowledge_chunks": 1,
+        }
+        if extra_stats_fields:
+            stats.update(extra_stats_fields)
+        manifest_obj = {
+            "schema": 1,
+            "track": track,
+            "version": version,
+            "notice": "NOTICE.md",
+            "files": hashes,
+            "stats": stats,
+        }
+        if extra_manifest_fields:
+            manifest_obj.update(extra_manifest_fields)
+        manifest = json.dumps(manifest_obj, sort_keys=True).encode()
         for name, raw in files.items():
             if name == missing:
                 continue
@@ -267,7 +328,10 @@ class NextFrozenEntryTests(unittest.TestCase):
     def test_complete_next_resources_pass(self):
         r = self._run_entry()
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(json.loads(r.stdout), {"track": "next", "tools": 92})
+        stats = json.loads(r.stdout)
+        self.assertEqual(stats["track"], "next")
+        self.assertEqual(stats["tools"], 92)
+        self.assertEqual(stats["files"], 9)
 
     def test_missing_corrupt_legacy_and_wrong_track_block(self):
         self.assertEqual(self._run_entry(missing="prompts_v3/tools_01431.json").returncode, 78)
@@ -275,6 +339,16 @@ class NextFrozenEntryTests(unittest.TestCase):
         self.assertEqual(self._run_entry(bad_manifest=True).returncode, 78)
         self.assertEqual(self._run_entry(inject_legacy=True).returncode, 78)
         self.assertEqual(self._run_entry(track="legacy").returncode, 78)
+        # Historical/disallowed fields in runtime manifest or stats must fail closed.
+        r_excl = self._run_entry(extra_manifest_fields={"excluded": []})
+        self.assertEqual(r_excl.returncode, 78)
+        self.assertIn("disallowed fields: excluded", r_excl.stderr)
+        r_src = self._run_entry(extra_manifest_fields={"source": "legacy"})
+        self.assertEqual(r_src.returncode, 78)
+        self.assertIn("disallowed fields: source", r_src.stderr)
+        r_stat = self._run_entry(extra_stats_fields={"excluded_groups": 11})
+        self.assertEqual(r_stat.returncode, 78)
+        self.assertIn("disallowed fields: excluded_groups", r_stat.stderr)
 
     def test_configure_environment_points_only_at_next_resources(self):
         fe = _load_mod("frozen_entry_next_env_test", ENTRY_NEXT)
@@ -431,6 +505,161 @@ print(json.dumps({
             self.assertEqual(summary["tools_compat"], 144)
             self.assertEqual(summary["knowledge_domains"], 22)
             self.assertGreaterEqual(summary["skills_visible"], 100)
+
+    def test_source_mode_next_uses_next_resources_and_fails_without_fallback(self):
+        ISOLATED_PARENT.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=ISOLATED_PARENT) as tmp:
+            root = Path(tmp)
+            gw_dir = root / "gw"
+            gw_dir.mkdir()
+            for fname in RUNTIME_PY_MODULES:
+                shutil.copy2(GATEWAY / fname, gw_dir / fname)
+            shutil.copy2(GATEWAY / "zh_terms.json", gw_dir / "zh_terms.json")
+            # Copy standalone next_resources into the isolated gateway copy.
+            shutil.copytree(GATEWAY / "next_resources", gw_dir / "next_resources")
+            # Also plant decoy server/prompts & legacy_resources to prove Next never falls back to them.
+            decoy_srv = root / "server" / "prompts"
+            decoy_srv.mkdir(parents=True)
+            (decoy_srv / "prompt_graph.json").write_text('{"version":3,"decoy":true}', encoding="utf-8")
+            (decoy_srv / "truth_core.txt").write_text("<repair_policy>DECOY</repair_policy>", encoding="utf-8")
+            (decoy_srv / "product_openlumind.json").write_text('{"product":"OpenLumind","source_version":"DECOY"}', encoding="utf-8")
+            decoy_legacy = gw_dir / "legacy_resources" / "prompts"
+            decoy_legacy.mkdir(parents=True)
+            (decoy_legacy / "tools.json").write_text("[]", encoding="utf-8")
+
+            home = root / "home"
+            home.mkdir()
+            base_env = {
+                "PATH": os.environ.get("PATH", ""),
+                "HOME": str(home),
+                "TMPDIR": str(root),
+                "PYTHONDONTWRITEBYTECODE": "1",
+                "OPENLUMIND_DATA_DIR": str(home / ".openlumind"),
+                "OPENLUMIND_APPDATA": str(home / "appdata"),
+            }
+
+            # 1) OPENLUMIND_PROFILE=next with NO resource env vars resolves to next_resources, never decoys.
+            check_next = subprocess.run(
+                [sys.executable, "-c", (
+                    "import json, pathlib, sys; sys.path.insert(0, sys.argv[1]); "
+                    "import brain, context_policy, prompt_graph_v3 as pg3; "
+                    "expected_p = pathlib.Path(sys.argv[1]).resolve() / 'next_resources' / 'prompts_v3'; "
+                    "expected_k = pathlib.Path(sys.argv[1]).resolve() / 'next_resources' / 'knowledge'; "
+                    "assert pathlib.Path(pg3.resolve_prompts_v3_dir()).resolve() == expected_p; "
+                    "assert brain.PROMPTS_DIR == expected_p; "
+                    "assert brain.KNOWLEDGE_DIR == expected_k; "
+                    "assert 'DECOY' not in brain._REPAIR_POLICY; "
+                    "pb = context_policy.product_block('What version is OpenLumind?', {'model': 'gpt-4o'}, {}); "
+                    "assert pb and 'DECOY' not in pb; "
+                    "g, d = pg3.load_default_graph(); "
+                    "assert pathlib.Path(d).resolve() == expected_p and 'decoy' not in g; "
+                    "print('OK-NEXT')"
+                ), str(gw_dir)],
+                cwd=root,
+                env=dict(base_env, OPENLUMIND_PROFILE="next"),
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(check_next.returncode, 0, check_next.stderr or check_next.stdout)
+            self.assertIn("OK-NEXT", check_next.stdout)
+
+            # 2) Default unset profile: prompt_graph_v3 and context_policy default to next_resources (not decoy server/prompts).
+            check_default = subprocess.run(
+                [sys.executable, "-c", (
+                    "import pathlib, sys; sys.path.insert(0, sys.argv[1]); "
+                    "import brain, context_policy, prompt_graph_v3 as pg3; "
+                    "expected_p = pathlib.Path(sys.argv[1]).resolve() / 'next_resources' / 'prompts_v3'; "
+                    "assert pathlib.Path(pg3.resolve_prompts_v3_dir()).resolve() == expected_p; "
+                    "assert 'DECOY' not in brain._REPAIR_POLICY; "
+                    "pb = context_policy.product_block('What version is OpenLumind?', {'model': 'gpt-4o'}, {}); "
+                    "assert pb and 'DECOY' not in pb; "
+                    "print('OK-DEFAULT')"
+                ), str(gw_dir)],
+                cwd=root,
+                env=base_env,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(check_default.returncode, 0, check_default.stderr or check_default.stdout)
+            self.assertIn("OK-DEFAULT", check_default.stdout)
+
+            # 3) Explicit OPENLUMIND_PROFILE=legacy keeps legacy shared directory opt-in working.
+            check_legacy = subprocess.run(
+                [sys.executable, "-c", (
+                    "import pathlib, sys; sys.path.insert(0, sys.argv[1]); "
+                    "import brain, prompt_graph_v3 as pg3; "
+                    "assert pathlib.Path(pg3.resolve_prompts_v3_dir()).resolve() == pathlib.Path(sys.argv[2]).resolve(); "
+                    "assert 'DECOY' in brain._REPAIR_POLICY; "
+                    "print('OK-LEGACY')"
+                ), str(gw_dir), str(decoy_srv)],
+                cwd=root,
+                env=dict(base_env, OPENLUMIND_PROFILE="legacy"),
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(check_legacy.returncode, 0, check_legacy.stderr or check_legacy.stdout)
+            self.assertIn("OK-LEGACY", check_legacy.stdout)
+
+            # 4) Explicit user override OPENLUMIND_PROMPTS_V3_DIR is respected even under OPENLUMIND_PROFILE=next.
+            custom_dir = root / "missing_custom_prompts"
+            check_override_missing = subprocess.run(
+                [sys.executable, "-c", (
+                    "import sys; sys.path.insert(0, sys.argv[1]); import brain"
+                ), str(gw_dir)],
+                cwd=root,
+                env=dict(base_env, OPENLUMIND_PROFILE="next", OPENLUMIND_PROMPTS_V3_DIR=str(custom_dir)),
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertNotEqual(check_override_missing.returncode, 0)
+            self.assertIn("missing required prompt resource", check_override_missing.stderr)
+
+            # 5) Removing next_resources under OPENLUMIND_PROFILE=next MUST fail explicitly (never read decoys!).
+            shutil.move(str(gw_dir / "next_resources"), str(root / "next_resources_hidden"))
+            check_missing = subprocess.run(
+                [sys.executable, "-c", (
+                    "import sys; sys.path.insert(0, sys.argv[1]); import brain"
+                ), str(gw_dir)],
+                cwd=root,
+                env=dict(base_env, OPENLUMIND_PROFILE="next"),
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertNotEqual(check_missing.returncode, 0)
+            self.assertIn("missing required prompt resource", check_missing.stderr)
+
+            check_pg3_missing = subprocess.run(
+                [sys.executable, "-c", (
+                    "import sys; sys.path.insert(0, sys.argv[1]); import prompt_graph_v3 as pg3; pg3.load_default_graph()"
+                ), str(gw_dir)],
+                cwd=root,
+                env=base_env,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertNotEqual(check_pg3_missing.returncode, 0)
+            self.assertIn("missing v3 prompt_graph.json", check_pg3_missing.stderr)
+
+            # 6) OPENLUMIND_PROFILE=next with forced OPENLUMIND_PROMPT_GRAPH=v2 must fail explicitly.
+            shutil.move(str(root / "next_resources_hidden"), str(gw_dir / "next_resources"))
+            check_v2_blocked = subprocess.run(
+                [sys.executable, "-c", (
+                    "import sys; sys.path.insert(0, sys.argv[1]); import brain; brain._v3_enabled()"
+                ), str(gw_dir)],
+                cwd=root,
+                env=dict(base_env, OPENLUMIND_PROFILE="next", OPENLUMIND_PROMPT_GRAPH="v2"),
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertNotEqual(check_v2_blocked.returncode, 0)
+            self.assertIn("requires OPENLUMIND_PROMPT_GRAPH=v3", check_v2_blocked.stderr)
 
 
 if __name__ == "__main__":

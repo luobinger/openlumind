@@ -288,7 +288,7 @@ def test_real_graph_head_and_tail_requires_do_not_stall():
     # 只给子层语义旗标（父层缺失）时，build_system 仍把 design core 先装配进去。
     sys_txt, blocks = G.build_system(g, "agent", {"design_motion"}, None, G.DEFAULT_PROMPTS_V3)
     assert "design_core" in blocks and "design_motion" in blocks, blocks
-    assert sys_txt.index("michael-design core") < sys_txt.index("michael-design motion layer")
+    assert sys_txt.index("openlumind-design core") < sys_txt.index("openlumind-design motion layer")
     # load_guide 是显式取指南，不能因父层未投递被 requires 拓扑过滤掉。
     guide_msgs = [
         {"role": "user", "content": "给我验收指南"},
