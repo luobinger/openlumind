@@ -71,8 +71,25 @@ pub(crate) fn probe_shell(shell: &str, script: &str, budget_ms: u64) -> Option<V
     use std::os::unix::process::CommandExt;
     use std::process::Stdio;
     let flags = if shell == "/bin/sh" { "-c" } else { "-lic" };
-    let mut child = std::process::Command::new(shell).args([flags, script])
-        .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).process_group(0).spawn().ok()?;
+    let mut cmd = std::process::Command::new(shell);
+    cmd.args([flags, script])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    // 用 setsid() 而不是 process_group(0)：后者只新建进程组却仍继承父进程的控制终端，
+    // 导致交互式登录 shell（如 zsh -lic）在 source .zshrc 之前因不在前台进程组而触发
+    // SIGTTIN/SIGTTOU 停在 T 状态。setsid() 同时新建会话并脱离控制终端，后台子进程仍
+    // 继承同一个 pgid，超时 kill(-child.id(), SIGKILL) 依旧能整组回收。
+    // Safety: setsid() 是异步信号安全的系统调用，不分配内存也不加锁。
+    unsafe {
+        cmd.pre_exec(|| {
+            if libc::setsid() == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let mut child = cmd.spawn().ok()?;
     let mut output = child.stdout.take()?;
     let (sender, receiver) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
@@ -106,6 +123,58 @@ mod wave2_shell_tests {
         let root = std::env::temp_dir().join(format!("wave2-zshrc-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join(".zshrc"), "sleep 20 &\nprint -r -- $! > \"$ZDOTDIR/child.pid\"\nsleep 20\n").unwrap();
+        let shell = root.join("probe-zsh");
+        std::fs::write(&shell, format!("#!/bin/sh\nexport ZDOTDIR='{}'\nexec /bin/zsh \"$@\"\n", root.display())).unwrap();
+        std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(probe_shell(shell.to_str().unwrap(), "printf done", 500).is_none());
+        let pid: i32 = std::fs::read_to_string(root.join("child.pid")).unwrap().trim().parse().unwrap();
+        let status = std::process::Command::new("/bin/ps").args(["-p", &pid.to_string(), "-o", "stat="]).output().unwrap();
+        let state = String::from_utf8_lossy(&status.stdout);
+        assert!(state.trim().is_empty() || state.trim().starts_with('Z'), "background child remains live: {state}");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn zsh_probe_detaches_ctty_preserves_rc_env_and_recovers_after_failure() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("wave2-zsh-ctty-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let shell = root.join("probe-zsh");
+        std::fs::write(&shell, format!("#!/bin/sh\nexport ZDOTDIR='{}'\nexec /bin/zsh \"$@\"\n", root.display())).unwrap();
+        std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o700)).unwrap();
+
+        // 先模拟失败（超时），随后恢复正常 .zshrc，确认 probe_shell 不会把失败永久缓存。
+        std::fs::write(root.join(".zshrc"), "sleep 5\n").unwrap();
+        assert!(probe_shell(shell.to_str().unwrap(), "command printf ok", 120).is_none());
+
+        std::fs::write(root.join(".zshrc"), "export OL_PROBE_RC_MARKER=recovered\n").unwrap();
+        let raw = probe_shell(
+            shell.to_str().unwrap(),
+            "command printf '%s|%s' \"$OL_PROBE_RC_MARKER\" \"$(/bin/ps -o tty= -p $$)\"",
+            2000,
+        )
+        .expect("zsh probe should succeed after .zshrc recovers");
+        let text = String::from_utf8_lossy(&raw);
+        let (marker, tty) = text.split_once('|').expect("missing delimiter");
+        assert_eq!(marker, "recovered", "expected rc export to survive probe: {text:?}");
+        let tty = tty.trim();
+        assert!(
+            tty.is_empty() || tty == "?" || tty == "??",
+            "probe_shell child retained controlling terminal: {tty:?}"
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn zshrc_timeout_with_monitor_reaps_background_group() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("wave2-zsh-monitor-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(
+            root.join(".zshrc"),
+            "setopt monitor\nsleep 20 &\nprint -r -- $! > \"$ZDOTDIR/child.pid\"\nsleep 20\n",
+        )
+        .unwrap();
         let shell = root.join("probe-zsh");
         std::fs::write(&shell, format!("#!/bin/sh\nexport ZDOTDIR='{}'\nexec /bin/zsh \"$@\"\n", root.display())).unwrap();
         std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o700)).unwrap();

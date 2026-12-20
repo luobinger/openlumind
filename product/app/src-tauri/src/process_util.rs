@@ -256,11 +256,10 @@ pub fn resolve_system_command(cmd: &str) -> String {
 /// searches the augmented PATH so tools in `~/.local/bin`, `~/.cargo/bin`,
 /// etc. are found even from a GUI launch.
 #[cfg(not(windows))]
-pub fn resolve_command(cmd: &str, workspace: Option<&str>) -> String {
+pub(crate) fn resolve_command_in_path(cmd: &str, path: &str) -> String {
     if cmd.contains('/') {
         return cmd.to_string();
     }
-    let path = augmented_path(workspace);
     for dir in path.split(':') {
         let full = format!("{dir}/{cmd}");
         if std::path::Path::new(&full).exists() {
@@ -268,6 +267,15 @@ pub fn resolve_command(cmd: &str, workspace: Option<&str>) -> String {
         }
     }
     cmd.to_string()
+}
+
+#[cfg(not(windows))]
+pub fn resolve_command(cmd: &str, workspace: Option<&str>) -> String {
+    if cmd.contains('/') {
+        return cmd.to_string();
+    }
+    let path = augmented_path(workspace);
+    resolve_command_in_path(cmd, &path)
 }
 
 /// Windows: prepend the workspace's `node_modules\.bin` + Python venv Scripts to the existing PATH.
@@ -337,13 +345,13 @@ pub fn augmented_path_over(base: Option<String>, workspace: Option<&str>) -> Str
 /// 的那份很窄，nvm/volta/用户级 npm 前缀都不在里面。所以这里查的是 `augmented_path`，
 /// 和 `lsp_check_available` 用的是同一份。
 #[cfg(windows)]
-pub fn resolve_command(cmd: &str, workspace: Option<&str>) -> String {
+pub(crate) fn resolve_command_in_path(cmd: &str, path: &str) -> String {
     if windows_command_is_explicit(cmd) {
         return cmd.to_string();
     }
     let pathext = std::env::var("PATHEXT").unwrap_or_default();
     let candidates = windows_command_candidates(cmd, &pathext);
-    for dir in augmented_path(workspace).split(';').filter(|d| !d.is_empty()) {
+    for dir in path.split(';').filter(|d| !d.is_empty()) {
         for name in &candidates {
             let full = format!("{dir}\\{name}");
             if std::path::Path::new(&full).is_file() {
@@ -353,6 +361,15 @@ pub fn resolve_command(cmd: &str, workspace: Option<&str>) -> String {
     }
     // 找不到就退回原名：交给系统再试一次，报错也更像用户预期的那句"不是内部或外部命令"。
     cmd.to_string()
+}
+
+#[cfg(windows)]
+pub fn resolve_command(cmd: &str, workspace: Option<&str>) -> String {
+    if windows_command_is_explicit(cmd) {
+        return cmd.to_string();
+    }
+    let path = augmented_path(workspace);
+    resolve_command_in_path(cmd, &path)
 }
 
 /// 调用方已经给了明确的东西（带路径、或带扩展名），别去改它。
@@ -786,6 +803,19 @@ mod shell_env_probe_tests {
         assert!(parse_env0_output(b"zsh: command not found: env\n").is_none());
         assert!(parse_env0_output(&probe_output(b"")).is_none());
         assert!(parse_env0_output(b"__WE__").is_none(), "只有一个 marker 不算一次完整输出");
+    }
+
+    #[test]
+    fn resolve_command_in_path_uses_supplied_path_directly() {
+        let dir = std::env::temp_dir().join(format!("ol-resolve-in-path-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let bin = dir.join("fake-ol-tool");
+        std::fs::write(&bin, "#!/bin/sh\nexit 0\n").unwrap();
+        let path = format!("{}:/nonexistent", dir.display());
+        assert_eq!(resolve_command_in_path("fake-ol-tool", &path), bin.to_string_lossy());
+        assert_eq!(resolve_command_in_path("/explicit/tool", &path), "/explicit/tool");
+        assert_eq!(resolve_command_in_path("missing-ol-tool", &path), "missing-ol-tool");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// 真跑一次登录 shell。会 spawn 子进程、source 用户的 rc 文件（秒级），所以默认不跑：
