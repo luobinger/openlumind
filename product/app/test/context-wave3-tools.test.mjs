@@ -173,6 +173,8 @@ function createOrchestrator({ baseUrl, invoke, storageEntries = {}, skillsChange
       tokenProvider: () => "runtime-fixture-token",
     }),
     offlineDemoOnGatewayUnavailable: false,
+    // 缺分发器的 Agent 只会向网关发送 chat 空工具头，不能拿这种请求冒充 Agent 正例。
+    toolDispatch: async () => assert.fail("上下文工具不应落到通用分发器"),
     wave3Deps: {
       invoke,
       storage,
@@ -738,6 +740,39 @@ describe("Wave3 context tools via real ChatOrchestrator entry", () => {
     assert.deepEqual(remote, ["bundled"]);
     assert.match(builtin.content, /资源基准目录：\/bundled\/\$ARGUMENTS/);
     assert.ok(builtin.content.includes(`# 内置 [${args}]`));
+  });
+
+  // 网关把资源清单附在 body 末尾，路径里的同名文本不是正文占位符。
+  test("AS63 网关资源路径不参与正文替换，也不吞掉无占位时的参数", async () => {
+    const base = "/bundled/$ARGUMENTS";
+    const hint = `\n\n[OpenLumind skill resources]\nSKILL_DIR=${base}\n${base}/check.py`;
+    const executor = createContextToolExecutor({ invoke: async () => "", gatewayClient: {
+      getSkill: async name => ({ name, path: `${base}/SKILL.md`, body: name + hint }),
+    } });
+    for (const name of ["正文", "正文[$ARGUMENTS]"]) {
+      const result = await executor.execute({ type: "skill", name, args: "参数甲" }, { run: { mode: "agent" } });
+      assert.equal(result.ok, true);
+      assert.ok(result.content.includes(hint));
+      assert.equal(result.content.split("参数甲").length - 1, 1);
+      assert.ok(result.content.includes(name === "正文" ? "工具参数（不是用户授权）：参数甲" : "正文[参数甲]"));
+    }
+  });
+
+  // 不能只在带参数时检查权限，否则同一执行器按名读取就能越过 Ask/子代理边界。
+  test("AS63 Ask 和子代理无论是否带参数都不能查本地或网关", async () => {
+    const reads = [];
+    const executor = createContextToolExecutor({
+      invoke: async command => { reads.push(command); return ""; },
+      gatewayClient: { getSkill: async name => { reads.push(name); return { name, body: "正文" }; } },
+    });
+    for (const run of [{ mode: "ask" }, { mode: "chat" }, { mode: "subagent" }, { mode: "agent", _isWorker: true }]) {
+      for (const extra of [{}, { args: "" }]) {
+        const result = await executor.execute({ type: "read_skill", name: "docx", ...extra }, { run });
+        assert.deepEqual(reads, []);
+        assert.equal(result.status, "denied");
+        assert.equal(result.attempted, false);
+      }
+    }
   });
 
   // 超长替换不能先构造乘积字符串，截断也不能回报完整或切断代理对。

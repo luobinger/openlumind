@@ -13,9 +13,10 @@
  *   绝不把「目录里有」当成「已接通」。
  * - 静态目录 JSON 不做删改：其他客户端 / 旧版 144 目录仍按网关缺省行为工作。
  *
- * 依赖边界：仅依赖同域模块，不依赖 React、不导入其他 feature。
+ * 依赖边界：仅依赖同域模块和 core，不依赖 React、不导入其他 feature。
  */
 
+import { skillReadDenial } from "../../core/security/skillReadPolicy";
 import { MACHINE_PROBE_ACTIONS } from "./machineTool";
 import { staticToolSchema } from "./toolSchemas";
 import { validateAgentTaskArgs } from "./agentTaskStore";
@@ -198,11 +199,12 @@ export const WIRED_TOOL_CONTRACTS: Readonly<Record<string, ToolContractEntry>> =
     planReadOnly: true,
     gaps: ["offset/limit/pages 分页参数未映射：一次返回整文件"],
   },
+  // 完整按 Agent 目录参数计；Plan 只读子集仍需显式声明，不能由网关补回 args。
   read_skill: {
     name: "read_skill",
-    status: "partial",
+    status: "complete",
     planReadOnly: true,
-    gaps: ["目录 args 参数未接线：executeSkillReadTool 仅按 name 读取技能正文，args 不参与执行（不注入技能正文）"],
+    gaps: [],
   },
   run_subagent: {
     name: "run_subagent",
@@ -456,10 +458,12 @@ export function buildToolRequestPlan(options: ToolRequestOptions = {}): ToolRequ
   const bodyTools: Record<string, unknown>[] = [...dynamicToolSchemas];
   for (const name of staticTools) {
     const entry = WIRED_TOOL_CONTRACTS[name]!;
-    const schema = staticToolSchema(name, entry.actions, gatewayMode === "plan");
+    const schema = staticToolSchema(name, entry.actions, gatewayMode);
     if (schema) bodyTools.push(schema);
     // 只有完整接线且没有模式差异的工具可以由网关按名补齐。
-    else if (entry.status === "partial" || entry.actions) throw new Error("Missing schema for " + name);
+    else if (entry.status === "partial" || entry.actions || name === "read_skill") {
+      throw new Error("Missing schema for " + name);
+    }
   }
   return { gatewayMode, staticTools, dynamicTools, dynamicToolSchemas, bodyTools, loadableTools: [] };
 }
@@ -954,6 +958,10 @@ export function checkToolCapability(
       return deny("INVALID_TOOL_ARGUMENTS", "summary 须为非空方案正文，未提交确认。");
     }
     return ALLOWED;
+  }
+  if (type === "read_skill" || type === "skill") {
+    const denial = skillReadDenial(context.gatewayMode, Object.hasOwn(normalized, "args"));
+    return denial ? deny(denial.code, denial.message) : ALLOWED;
   }
   if (type === "load_guide") return checkLoadGuide(normalized, context);
   if (type === "ask_user") return checkAskUser(normalized, context);

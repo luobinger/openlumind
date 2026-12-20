@@ -6,6 +6,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { register } from "tsx/esm/api";
+import { assertToolContractBreakdown } from "./helpers/toolContract.mjs";
 
 register();
 
@@ -206,9 +207,7 @@ test("AL contract: ask_user is partial, narrow-advertised only with interactive 
   assert.equal(entry.planReadOnly === true, false);
 
   const report = buildToolContractReport(catalogNames);
-  assert.equal(report.complete.length, 13);
-  assert.equal(report.partial.length, 19);
-  assert.equal(report.missing.length, 60);
+  assertToolContractBreakdown(report);
   assert.ok(report.partial.includes("ask_user"));
   assert.equal(report.missing.includes("ask_user"), false);
   for (const name of ["terminal", "fs", "task_create", "task_update", "load_guide", "task_get", "task_list"]) {
@@ -560,6 +559,31 @@ test("AL strict approval: asking a question is not a privileged write and never 
   const result = await withTimeout(turn, "strict ask_user turn");
   assert.equal(result.outcome, "success");
   assert.equal(result.receipts.find((item) => item.operationId === "strict_ask")?.status, "executed");
+});
+
+// 桌面子代理有独立的网关工具白名单，不继承主 Agent 的技能或交互权限。
+test("AS63 子代理既不声明也不分发 read_skill 或其别名", async t => {
+  const calls = [
+    { id: "sub-name", name: "read_skill", args: { name: "docx" } },
+    { id: "sub-args", name: "skill", args: { name: "docx", args: "x" } },
+  ];
+  const { gatewayClient, requests } = makeGateway([{ calls }, { text: "完成" }]);
+  const { subagentRunner } = createDesktopAgent({
+    gatewayClient, ipcPorts: {}, resolveModel: () => "fixture", getWorkspaceRoot: () => "/ws/fixture",
+    requestApproval: async () => assert.fail("子代理范围外调用不应进入审批"),
+  });
+  t.after(() => subagentRunner.dispose());
+  const result = await subagentRunner.spawn({ prompt: "检查只读范围" });
+  assert.equal(result.ok, true);
+  assert.equal(requests.length, 2);
+  for (const request of requests) {
+    assert.equal(request.headers.mode, "subagent");
+    const names = request.headers.tools.split(",");
+    assert.ok(names.includes("read_file"));
+    assert.ok(!names.includes("read_skill") && !names.includes("skill"));
+  }
+  assert.deepEqual(result.toolReceipts.map(r => [r.operationId, r.status, r.attempted, r.failure?.code]),
+    calls.map(c => [c.id, "denied", false, "TOOL_NOT_IN_ALLOWED_SCOPE"]));
 });
 
 test("AL subagent: no new interactive permission, no ask_user in scope, main queue untouched", async (t) => {

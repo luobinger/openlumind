@@ -3,6 +3,7 @@
  * 同名覆盖机制声明更小的参数集，避免把 92 项目录一起打进前端。
  * 这里只构造提示给模型的 schema，授权、能力检查及审批仍在本地逐次执行。
  */
+import { skillReadDenial } from "../../core/security/skillReadPolicy";
 import { BROWSER_READ_ACTIONS, isGitReadCall } from "./toolClassification";
 
 type Schema = Record<string, unknown>;
@@ -97,7 +98,8 @@ function subagentFields(): Fields {
   };
 }
 
-export function staticToolSchema(name: string, actions: readonly string[] | undefined, plan: boolean) {
+export function staticToolSchema(name: string, actions: readonly string[] | undefined, gatewayMode: string) {
+  const plan = gatewayMode === "plan";
   const schema = (description: string, properties: Fields, required: string[] = [], constraints: Schema = {}) => ({
     type: "function",
     function: { name, description, parameters: { ...object(properties, required), ...constraints } },
@@ -204,13 +206,11 @@ export function staticToolSchema(name: string, actions: readonly string[] | unde
         ["query"],
       );
     case "read_skill":
-      // 目录原件带 name 与 args。Agent 显式声明必填 name 与可选字符串 args（不再只声明 name
-      // 导致模型看不到目录参数）；Plan 只读规划仍只声明 name，避免把 args 暴露给 Plan；
-      // 两种模式都不声明兼容别名或其他字段。这里只负责三协议静态声明，参数语义与运行时校验
-      // 由执行器与模式守卫在联合接线中处理。
-      return plan
+      // 即使目录参数已完整接线也必须显式声明，避免网关在只读模式补回 args。
+      return skillReadDenial(gatewayMode, true)
         ? schema("Read one installed skill by name.", strings("name"), ["name"])
-        : schema("Read one installed skill by name.", strings("name", "args"), ["name"]);
+        : schema("Read one installed skill by name. Optional args are literal text for $ARGUMENTS, appended once if absent. Read only; no actions are granted.",
+            strings("name", "args"), ["name"]);
     case "task_create":
       // 目录原件的 activeForm/metadata/scope 未接线（旧版与 Next 只存 subject/description），
       // 显式收窄 schema 防止模型以为这些参数会生效；带这些参数调用会被能力门禁拒绝。

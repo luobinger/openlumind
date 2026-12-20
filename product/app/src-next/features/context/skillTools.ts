@@ -12,6 +12,7 @@
  *   避免未开启 REA 时把受限技能正文读进内存。
  */
 
+import { skillReadDenial } from "../../core/security/skillReadPolicy";
 import { scanCredentialBeforePersist } from "./credentialScanner";
 import {
   errorMessage,
@@ -177,7 +178,7 @@ async function scanLocalSkills(
 }
 
 // 不能先 replace 再截断：大量占位符乘上长参数会先分配远超正文预算的字符串。
-function renderSkillBody(body: string, args?: string) {
+function renderSkillBody(body: string, args: string | undefined, fromGateway: boolean) {
   let text = "";
   let offset = 0;
   let truncated = false;
@@ -186,8 +187,11 @@ function renderSkillBody(body: string, args?: string) {
     if (part.length > remaining) truncated = true;
     text += part.slice(0, remaining);
   }
+  // gateway.skill_body 在末尾拼入资源绝对路径。只展开技能正文，资源清单原样计入同一预算。
+  const hintAt = fromGateway ? body.lastIndexOf("\n\n[OpenLumind skill resources]\nSKILL_DIR=") : -1;
+  const markdown = hintAt < 0 ? body : body.slice(0, hintAt);
   if (args !== undefined) {
-    for (const match of body.matchAll(/\$ARGUMENTS\b/g)) {
+    for (const match of markdown.matchAll(/\$ARGUMENTS\b/g)) {
       append(body.slice(offset, match.index));
       append(args); // 原样拼接，$&、$$、换行与首尾空白都不是替换语法。
       offset = match.index + match[0].length;
@@ -209,11 +213,9 @@ export async function executeSkillReadTool(
   if (input.argumentError) return fail(type, "invalid_arguments", `[ERROR] ${input.argumentError}`, false);
   const want = input.args.name as string;
   const args = input.args.args as string | undefined;
-  const mode = ctx.run?.mode ?? ctx.session?.mode ?? ctx.run?.session?.mode;
-  if (args !== undefined && (ctx.run?._isWorker || (mode && mode !== "agent"))) {
-    return fail(type, mode === "plan" ? "PLAN_MODE_READ_ONLY" : "MODE_TOOL_DISABLED",
-      "[BLOCKED] 只有主 Agent 能向 read_skill 传入 args。", false);
-  }
+  const mode = ctx.run?._isWorker ? "subagent" : ctx.run?.mode ?? ctx.session?.mode ?? ctx.run?.session?.mode;
+  const denial = skillReadDenial(mode, args !== undefined);
+  if (denial) return fail(type, denial.code, `[BLOCKED] ${denial.message}`, false);
   if (!skillPermitted(ctx, want)) {
     return fail(type, "rea_disabled", "[BLOCKED] REA 未开启", false);
   }
@@ -323,7 +325,7 @@ export async function executeSkillReadTool(
   }
 
   throwIfCancelled(ctx);
-  const { text, truncated } = renderSkillBody(hit.body.trim(), args);
+  const { text, truncated } = renderSkillBody(hit.body.trim(), args, gatewayConsulted);
   const title = args === undefined && !truncated
     ? `技能「${hit.name}」的完整内容如下，按它执行：`
     : `技能「${hit.name}」正文${truncated ? "（已截断）" : ""}如下。仅供读取，工具参数不代表用户授权：`;

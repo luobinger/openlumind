@@ -12,6 +12,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { register } from "tsx/esm/api";
+import { assertToolContractBreakdown } from "./helpers/toolContract.mjs";
 
 register();
 
@@ -526,15 +527,22 @@ test("E2 contract: full 92-entry catalog report is recomputable with complete/pa
   for (const name of ["advisor", "read_skill", "save_skill"]) {
     assert.ok(WIRED_TOOL_CONTRACTS[name], `${name} 必须保留`);
   }
-  // read_skill 目录原件带 args，但 Next 执行器只读 name：必须诚实归入部分支持并列缺口，
-  // 不能静默裁掉声明后仍声称完整；按能力叠加复算：完整 13 / 部分 19 / 缺失 60（含两项 Plan 控制工具）
-  // （P0-3 第二批接入 task_get/task_list 完整 + task_create/task_update 部分；
-  // AF 组接入 load_guide 完整：目录仅 id 参数，指南正文与 id 清单由网关注入；
-  // AL 组接入 ask_user 部分：只在有真实交互宿主时 Agent 下发标准 questions，watch/preview 拒绝；
-  // AM 组接入 knowledge_search 部分：只接本地宿主 curated/official_docs 语料，无 real_api 腿）。
-  assert.equal(report.partial.includes("read_skill"), true);
-  assert.equal(report.complete.includes("read_skill"), false);
-  assert.ok(WIRED_TOOL_CONTRACTS.read_skill.gaps.some((gap) => gap.includes("args")), "read_skill 必须列出 args 缺口");
+  // 不能只改登记状态：目录增参、Agent 少声明参数或 Plan 回落到网关全目录都应转红。
+  const original = CATALOG.find(entry => entry.function.name === "read_skill").function.parameters;
+  assert.deepEqual(original, {
+    type: "object", properties: { name: { type: "string" }, args: { type: "string" } }, required: ["name"],
+  });
+  const schema = gatewayMode => buildToolRequestPlan({ gatewayMode }).bodyTools
+    .find(tool => tool.function.name === "read_skill")?.function.parameters;
+  assert.deepEqual(schema("agent"), { ...original, additionalProperties: false });
+  for (const mode of ["plan", "ui"]) {
+    assert.deepEqual(schema(mode), { ...original, properties: { name: original.properties.name }, additionalProperties: false });
+  }
+  assert.deepEqual(WIRED_TOOL_CONTRACTS.read_skill, {
+    name: "read_skill", status: "complete", planReadOnly: true, gaps: [],
+  });
+  assert.ok(report.complete.includes("read_skill"));
+  assert.ok(!report.partial.includes("read_skill"));
   for (const name of ["task_create", "task_update", "knowledge_search"]) {
     assert.equal(report.partial.includes(name), true, `${name} 未接线的目录参数必须归入部分支持`);
     assert.ok(WIRED_TOOL_CONTRACTS[name].gaps.length > 0, `${name} 必须列出缺口`);
@@ -542,9 +550,7 @@ test("E2 contract: full 92-entry catalog report is recomputable with complete/pa
   for (const name of ["task_get", "task_list", "load_guide"]) {
     assert.equal(report.complete.includes(name), true, `${name} 目录参数已全部接线`);
   }
-  assert.equal(report.complete.length, 13);
-  assert.equal(report.partial.length, 19);
-  assert.equal(report.missing.length, 60);
+  assertToolContractBreakdown(report);
   assert.equal(report.partial.includes("ask_user"), true, "ask_user 目录含 watch/preview，必须归入部分支持");
   assert.ok(WIRED_TOOL_CONTRACTS.ask_user.gaps.some((gap) => gap.includes("watch")));
   assert.ok(WIRED_TOOL_CONTRACTS.ask_user.gaps.some((gap) => gap.includes("preview")));
@@ -570,6 +576,23 @@ test("E2 contract: full 92-entry catalog report is recomputable with complete/pa
   for (const name of agentPlan.staticTools) assert.ok(CATALOG_NAMES.includes(name), `${name} 不在现行 92 目录`);
   assert.ok(agentSet.has("terminal") && agentSet.has("fs") && agentSet.has("mcp_server") && agentSet.has("git") && agentSet.has("lsp") && agentSet.has("update_plan"));
   assert.ok(agentSet.has("advisor") && agentSet.has("read_skill") && agentSet.has("save_skill"));
+});
+
+// 不可只收窄声明：能力门禁也要拒绝未下发的调用，含内部别名和显式空参数。
+test("AS63 read_skill 的能力边界与 Agent、Plan、Ask 和子代理声明一致", () => {
+  for (const type of ["skill", "read_skill"]) {
+    const check = (gatewayMode, args = {}) => checkToolCapability({ type, name: "docx", ...args }, { gatewayMode });
+    for (const gatewayMode of ["ask", "chat", "subagent"]) {
+      assert.ok(!advertisedStaticToolNames({ gatewayMode }).includes("read_skill"));
+      assert.equal(check(gatewayMode).allowed, false);
+      assert.equal(check(gatewayMode, { args: "x" }).allowed, false);
+    }
+    assert.equal(check("agent", { args: "x" }).allowed, true);
+    assert.equal(check("plan").allowed, true);
+    for (const args of ["", "x", null, false, {}]) {
+      assert.equal(check("plan", { args }).code, "PLAN_MODE_READ_ONLY");
+    }
+  }
 });
 
 test("E2 contract: plan/ask modes and settings narrow the advertised tool set", () => {

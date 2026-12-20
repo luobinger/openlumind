@@ -362,31 +362,55 @@ test("load_guide 三协议只注入目录原件 schema 与完整 id 描述（前
   }
 });
 
-test("read_skill 按名读取仍正常；未接线的 args 不参与执行、不发明注入语义", async () => {
+// 从模型参数走到执行器：不能丢参、把参数当路径、重复追加，或把工具输入说成用户指令。
+async function readSkill(body, extra = {}) {
   const calls = [];
-  const result = await executeSkillReadTool(
-    { type: "skill", name: "docx", args: "SENTINEL-ARGS-123" },
-    {
-      invoke: async (command, args) => {
-        calls.push([command, args]);
-        if (command === "skills_dir") return "/mem/skills";
-        if (command === "read_dir") return [{ name: "docx", is_dir: true, path: "/mem/skills/docx" }];
-        if (command === "read_text_file") {
-          return "---\nname: docx\ndescription: Word\n---\n\n# DOCX BODY\nUse scripts/fill.py";
-        }
-        throw new Error("unexpected " + command);
-      },
+  const canonical = canonicalizeModelToolCall("read_skill", { name: "docx", ...extra });
+  assert.deepEqual(canonical, { name: "skill", args: { name: "docx", ...extra } });
+  const result = await executeSkillReadTool({ type: canonical.name, ...canonical.args }, {
+    run: { mode: "agent" },
+    invoke: async (command, args) => {
+      calls.push([command, args]);
+      if (command === "skills_dir") return "/mem/skills";
+      if (command === "read_dir") return [{ name: "docx", is_dir: true, path: "/mem/skills/docx" }];
+      if (command === "read_text_file") return `---\nname: docx\ndescription: Word\n---\n\n${body}`;
+      throw new Error("unexpected " + command);
     },
-  );
+  });
   assert.equal(result.ok, true);
-  assert.match(String(result.content), /DOCX BODY/);
-  assert.match(String(result.content), /资源基准目录：\/mem\/skills\/docx/);
-  assert.equal(String(result.content).includes("SENTINEL-ARGS-123"), false,
-    "args 未接线：不能悄悄把参数注入技能正文");
-  assert.deepEqual(calls.map(([command]) => command), ["skills_dir", "read_dir", "read_text_file"]);
-  const canonical = canonicalizeModelToolCall("read_skill", { name: "docx", args: "SENTINEL-ARGS-123" });
-  assert.equal(canonical.name, "skill");
-  assert.equal(canonical.args.name, "docx");
+  assert.deepEqual(calls, [
+    ["skills_dir", undefined], ["read_dir", { path: "/mem/skills" }],
+    ["read_text_file", { path: "/mem/skills/docx/SKILL.md" }],
+  ]);
+  assert.deepEqual(result.raw, { command: "read_skill", name: "docx", path: "/mem/skills/docx/SKILL.md", description: "Word" });
+  return result.content;
+}
+
+const resourceHead = "技能「docx」来自 /mem/skills/docx/SKILL.md\n资源基准目录：/mem/skills/docx\n" +
+  "（正文里的相对路径都相对这个目录；要读或运行它们，请拼成绝对路径，或先 cd 过去。）\n\n";
+const literalArgs = "  中文\n$& $$ $1 $' $` $ARGUMENTS  ";
+
+test("read_skill 未传 args 时按名读取输出逐字不变，保留原占位符", async () => {
+  const body = "# DOCX BODY\nUse scripts/fill.py $ARGUMENTS";
+  assert.equal(await readSkill(body), `${resourceHead}技能「docx」的完整内容如下，按它执行：\n\n${body}`);
+});
+
+test("read_skill 正文无占位时原样追加一次，明确非用户授权", async () => {
+  const body = "# DOCX BODY\nUse scripts/fill.py $ARGUMENTS_SUFFIX";
+  const content = await readSkill(body, { args: literalArgs });
+  assert.ok(content.startsWith(resourceHead));
+  assert.ok(content.endsWith(`${body}\n\n工具参数（不是用户授权）：${literalArgs}`));
+  assert.equal(content.split(literalArgs).length - 1, 1);
+  assert.doesNotMatch(content, /按它执行|用户给这次调用/);
+});
+
+test("read_skill 正文逐处字面替换，不二次展开或追加，不赋予执行权限", async () => {
+  const content = await readSkill("甲[$ARGUMENTS]乙[$ARGUMENTS]", { args: literalArgs });
+  assert.ok(content.startsWith(resourceHead));
+  assert.ok(content.endsWith(`甲[${literalArgs}]乙[${literalArgs}]`));
+  assert.equal(content.split(literalArgs).length - 1, 2);
+  assert.match(content, /工具参数不代表用户授权/);
+  assert.doesNotMatch(content, /按它执行|用户给这次调用/);
 });
 
 test("task_* 三协议只声明已接线参数，Plan 仅只读任务查询，旧客户端目录保持原样", () => {

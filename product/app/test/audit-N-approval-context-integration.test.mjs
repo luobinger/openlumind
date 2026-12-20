@@ -748,6 +748,8 @@ async function readSkillRound(t, mode, args, tool = "read_skill") {
   const replay = JSON.parse(declarations[0].function.arguments);
   const replies = messages.filter(m => m.role === "tool");
   assert.deepEqual(replies.map(m => m.tool_call_id), ["call_1"]);
+  // 即使调用号配对，回放内部类型 skill 仍会让下一轮看到目录里不存在的工具。
+  assert.deepEqual([declarations[0].function.name, replies[0].name], ["read_skill", "read_skill"]);
   assert.deepEqual(result.receipts.map(r => r.operationId), ["call_1"]);
   assert.equal(replies[0].content, result.receipts[0].content);
   assert.deepEqual(approval.calls, []);

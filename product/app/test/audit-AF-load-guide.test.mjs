@@ -17,6 +17,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { register } from "tsx/esm/api";
+import { assertToolContractBreakdown } from "./helpers/toolContract.mjs";
 
 register();
 
@@ -274,7 +275,7 @@ async function runScenario(t, options = {}) {
     mcpToolsProvider: () => [],
     wave3Deps: {
       storage,
-      invoke: async () => ({ enabled: false }),
+      invoke: options.invoke ?? (async () => ({ enabled: false })),
       notify: () => {},
     },
   });
@@ -447,9 +448,7 @@ test("AF contract: load_guide is complete/read-only, advertised only in agent/pl
   assert.equal(report.catalogCount, 92);
   assert.deepEqual(report.duplicates, []);
   assert.deepEqual(report.declaredNotInCatalog, []);
-  assert.equal(report.complete.length, 13);
-  assert.equal(report.partial.length, 19);
-  assert.equal(report.missing.length, 60);
+  assertToolContractBreakdown(report);
   assert.ok(report.complete.includes("load_guide"), "load_guide 应登记为完整接通");
   assert.deepEqual(WIRED_TOOL_CONTRACTS.load_guide, {
     name: "load_guide",
@@ -1049,6 +1048,37 @@ test("AF cancel: orchestrator stop during tool-call stream returns cancelled wit
 // ---------------------------------------------------------------------------
 // 7. 三协议：Chat Completions / Responses / Anthropic 的 schema、工具名、参数与回执链路
 // ---------------------------------------------------------------------------
+
+// 两个工具共用一批调用，指南注入不能拆开技能回执，内部名 skill 也不能回流模型。
+test("AS63 read_skill 与 load_guide 同批，三协议下一轮保留公开名、参数、原调用号和正文", async t => {
+  const args = { name: "docx", args: "  甲 $& $$\n乙  " };
+  const batch = [["doc", "read_skill", args], ["guide", "load_guide", { id: "reasoning" }]];
+  const { result, requests, prompts } = await runScenario(t, {
+    turns: [batch, { text: "完成" }],
+    invoke: async command => {
+      if (command === "skills_dir") return "/mem/skills";
+      if (command === "read_dir") return [{ name: "docx" }];
+      if (command === "read_text_file") return "正文[$ARGUMENTS]";
+      return { enabled: false };
+    },
+  });
+  assert.deepEqual(prompts, []);
+  assert.equal(requests.length, 2);
+  assert.deepEqual(result.receipts.map(r => [r.operationId, r.status]), [["doc", "executed"], ["guide", "executed"]]);
+  assert.ok(result.receipts[0].content.endsWith(`正文[${args.args}]`));
+  const replies = result.receipts.map(r => [r.operationId, r.content]);
+  for (const [wire, { messages }] of Object.entries(prepareThreeWires(requests[1].body, requests[1]))) {
+    const blocks = messages.flatMap(m => Array.isArray(m.content) ? m.content : []);
+    const calls = wire === "chat" ? messages.flatMap(m => m.tool_calls ?? []).map(c => [c.id, c.function.name, JSON.parse(c.function.arguments)])
+      : wire === "responses" ? messages.filter(m => m.type === "function_call").map(c => [c.call_id, c.name, JSON.parse(c.arguments)])
+      : blocks.filter(b => b.type === "tool_use").map(b => [b.id, b.name, b.input]);
+    const outputs = wire === "chat" ? messages.filter(m => m.role === "tool").map(m => [m.tool_call_id, m.content])
+      : wire === "responses" ? messages.filter(m => m.type === "function_call_output").map(m => [m.call_id, m.output])
+      : blocks.filter(b => b.type === "tool_result").map(b => [b.tool_use_id, b.content]);
+    assert.deepEqual(calls, batch, wire);
+    assert.deepEqual(outputs, replies, wire);
+  }
+});
 
 test("AF three protocols: catalog load_guide schema injected and call/receipt/guide chain matches across wires", async (t) => {
   // 从真实 Next 编排器逐轮产出（已知 id 后再未知 id），再按三协议原生形状交给真实网关装配。

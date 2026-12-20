@@ -146,9 +146,16 @@ test("AR63 同批进入 Plan 后逐个拦截显式 args，不读技能，下一�
   assert.equal(result.receipts[0].ok, true);
   const messages = f.requests[1].body.messages;
   const ids = [enter, ...skills].map((_, i) => `call-1-${i}`);
-  assert.deepEqual(messages.find(m => m.tool_calls).tool_calls.map(c => c.id), ids);
+  const declarations = messages.find(m => m.tool_calls).tool_calls;
+  assert.deepEqual(declarations.map(c => c.id), ids);
   const replies = messages.filter(m => m.role === "tool");
   assert.deepEqual(replies.map(m => m.tool_call_id), ids);
+  // 不仅要按号拒绝，当轮与收紧后的下一轮都只能使用公开工具名。
+  assert.deepEqual(declarations.slice(1).map(c => c.function.name), skills.map(() => "read_skill"));
+  assert.deepEqual(replies.slice(1).map(m => m.name), skills.map(() => "read_skill"));
+  const props = request => request.body.tools.find(t => t.function.name === "read_skill").function.parameters.properties;
+  assert.deepEqual(Object.keys(props(f.requests[0])).sort(), ["args", "name"]);
+  assert.deepEqual(Object.keys(props(f.requests[1])), ["name"]);
   assert.deepEqual(result.receipts.map(r => r.operationId), ids);
   for (const r of result.receipts.slice(1)) {
     assert.equal(r.failure?.code, "PLAN_MODE_READ_ONLY");
@@ -156,6 +163,25 @@ test("AR63 同批进入 Plan 后逐个拦截显式 args，不读技能，下一�
     assert.match(replies.find(m => m.tool_call_id === r.operationId).content, /PLAN_MODE_READ_ONLY/);
   }
   assert.deepEqual([reads, f.dispatched, f.approvals], [[], [], []]);
+});
+
+// 即使网关违规返回技能调用，Ask 也不能走未经过通用分发器的 Wave3 私有读取链。
+test("AS63 Ask 显式空工具头且不读取技能", async t => {
+  const reads = [];
+  const f = fixture(t, [[["read_skill", { name: "docx" }], ["skill", { name: "docx", args: "x" }]]], {
+    invoke: async command => {
+      if (["skills_dir", "read_dir", "read_text_file"].includes(command)) reads.push(command);
+      return { enabled: false };
+    },
+  });
+  f.chat.setExecutionMode("ask");
+  const result = await f.chat.sendMessage("读取技能");
+  assert.equal(result.outcome, "error");
+  assert.equal(f.requests.length, 1);
+  assert.equal(f.requests[0].mode, "chat");
+  assert.deepEqual(f.requests[0].tools, [""]);
+  assert.equal(f.requests[0].body.tools, undefined);
+  assert.deepEqual([reads, f.dispatched, f.approvals, result.receipts], [[], [], [], []]);
 });
 
 // 问答先成功，接下来同批 enter 必须仍能生效，不能把答案当成待执行方案的授权。

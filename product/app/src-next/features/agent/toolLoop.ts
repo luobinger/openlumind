@@ -124,6 +124,11 @@ function acceptedGuideCalls(
   return accepted;
 }
 
+// Wave3 的内部类型和旧别名都是 skill。只在序列化时恢复目录名，避免污染内部回执或下轮模型的工具列表。
+function wireToolName(name: string): string {
+  return name === "skill" ? "read_skill" : name;
+}
+
 // 网关按 assistant.tool_calls 的 id 配对后续 tool 消息。缺失声明会导致第二轮被拒或丢回执。
 export function formatToolLoopMessages(
   history: readonly ToolLoopMessage[],
@@ -137,7 +142,7 @@ export function formatToolLoopMessages(
       messages.push({
         role: "tool",
         tool_call_id: item.toolCallId,
-        name: item.toolName,
+        name: wireToolName(item.toolName),
         content: item.receipt.content || JSON.stringify({ ok: item.receipt.ok, status: item.receipt.status }),
       });
     } else if (item.role === "assistant" && item.calls?.length) {
@@ -149,7 +154,7 @@ export function formatToolLoopMessages(
           id,
           type: "function",
           function: {
-            name,
+            name: wireToolName(name),
             arguments: JSON.stringify(name === "load_guide" && !accepted.has(id) ? {} : args),
           },
         })),
