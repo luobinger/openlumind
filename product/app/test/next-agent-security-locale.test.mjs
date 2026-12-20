@@ -416,7 +416,7 @@ describe("P1-7 Next settings Agent and Security localization", () => {
   test("通用/智能体/隐私安全/外观/编辑器/快捷键/关于标记为已翻译，英文界面不再对已翻译页显示未翻译提示", () => {
     assert.deepEqual(
       [...TRANSLATED_SETTINGS_TABS].sort(),
-      ["about", "agent", "appearance", "editor", "general", "security", "shortcuts"],
+      ["about", "agent", "appearance", "editor", "general", "labs", "office", "security", "shortcuts"],
     );
     assert.equal(localizeSettingsSectionTitle("agent", "工作流", "en-US"), "Workflow");
     assert.equal(localizeSettingsSectionTitle("security", "工作与数据", "en-US"), "Work & Data");

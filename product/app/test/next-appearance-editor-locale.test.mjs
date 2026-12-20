@@ -656,6 +656,8 @@ describe("P1-7 Next settings Appearance and Editor localization", () => {
       "appearance",
       "editor",
       "general",
+      "labs",
+      "office",
       "security",
       "shortcuts",
     ]);

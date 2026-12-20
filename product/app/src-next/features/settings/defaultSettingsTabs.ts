@@ -355,7 +355,7 @@ export const DEFAULT_SETTINGS_TAB_SPECS: readonly SettingsTabVisualSpec[] =
       id: "office",
       group: "扩展",
       title: "Office",
-      description: "Office 文档能力与加载项安装状态的诚实映射。",
+      description: "查看 Office 文档能力和桌面端报告的加载项状态。此页不提供安装或更新。",
       iconName: "files",
       order: 53,
       keywords: [
@@ -373,7 +373,7 @@ export const DEFAULT_SETTINGS_TAB_SPECS: readonly SettingsTabVisualSpec[] =
       id: "labs",
       group: "高级",
       title: "实验功能",
-      description: "阶段性做法的固定运行态与尚未接入的功能开关。",
+      description: "本页只读。六项实验功能尚未接入，不能单独开关。已生效的功能列在「当前运行态」中。",
       iconName: "beaker",
       order: 70,
       keywords: [
