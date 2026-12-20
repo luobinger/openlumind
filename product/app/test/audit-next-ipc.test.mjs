@@ -19,6 +19,14 @@ function audit(source) {
   return auditNextIpc(files);
 }
 
+// 拆出项目搜索处理器时手写同形端口会抹掉 SDK 签名，搜索面板仍命中，去重总数看不出漏计。
+test("BH63 项目搜索在 Agent 和搜索面板两条业务路径均可静态追溯", () => {
+  const sites = auditNextIpc().commands.search_in_project;
+  for (const feature of ["agent", "search"]) {
+    assert.ok(sites.some(site => site.startsWith(`features/${feature}/`)), `${feature} 未追溯到 search_in_project`);
+  }
+});
+
 test("只统计真实调用，别名、可选端口、裸 invoke 和 Wave3 式参数透传按 Rust 名去重", () => {
   // 旧统计会漏掉局部别名 invokeImpl("session_summary_write") 和非空断言后的调用。
   const result = audit(`

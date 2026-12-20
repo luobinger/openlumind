@@ -1,4 +1,7 @@
-import type { FileMatches, SearchMatch, SearchResponse } from "../../core/ipc";
+import type { createIpcClient, FileMatches, SearchMatch, SearchResponse } from "../../core/ipc";
+import type { ExtraHandlerHelpers } from "./desktopToolExtraHandlers";
+import { makeCancelledReceipt, makeDeniedReceipt, makeInvalidArgumentsReceipt, type ToolReceipt } from "./receipts";
+import { untilCancelled } from "./untilCancelled";
 
 export const SEARCH_OUTPUT_MODES = ["files_with_matches", "content", "count"] as const;
 // 旧产品按命中位置计 HIT_CAP；新分页不能越过 files.rs 的单次返回上限。
@@ -137,4 +140,30 @@ export function searchResult(res: SearchResponse, page?: SearchPage) {
     files: content ? contentPage(files, offset, returned) : files.slice(offset, next).map(({ path, name, rel, matches }) =>
       output_mode === "count" ? { path, name, rel, count: matches.length } : { path, name, rel }),
   };
+}
+
+export async function handleProjectSearch(
+  files: Pick<ReturnType<typeof createIpcClient>["files"], "searchInProject">,
+  signal: AbortSignal,
+  h: Pick<ExtraHandlerHelpers, "operationId" | "toolName" | "call" | "raw" | "resolvePath" | "ok" | "fail">,
+): Promise<ToolReceipt> {
+  const parsed = parseSearchArgs(h.raw);
+  if (!parsed.allowed) {
+    return parsed.code === "UNSUPPORTED_TOOL_ARGUMENT"
+      ? makeDeniedReceipt(h.operationId, h.toolName, h.call, parsed.code, parsed.message)
+      : makeInvalidArgumentsReceipt(h.operationId, h.toolName, h.call, parsed.message);
+  }
+  const { query, path, mode, caseSensitive, page } = parsed.args;
+  const root = h.resolvePath(path);
+  if (!root) return h.fail("NO_WORKSPACE", "未打开工作区，无法搜索项目内容。", { attempted: false });
+  if (typeof files?.searchInProject !== "function") {
+    return h.fail("SEARCH_UNAVAILABLE", "当前宿主不支持项目搜索。", { attempted: false });
+  }
+  const res = await untilCancelled(signal, () => files.searchInProject({ root, query, caseSensitive, mode }));
+  if (signal.aborted) return makeCancelledReceipt(h.operationId, h.toolName, h.call, true);
+  if (!validSearchResponse(res)) {
+    return h.fail("SEARCH_INVALID_RESPONSE", "项目搜索未返回有效的扫描范围或匹配记录，无法判断命中情况。");
+  }
+  const result = searchResult(res, page);
+  return h.ok(JSON.stringify(result, null, page ? 0 : 2), { raw: result });
 }

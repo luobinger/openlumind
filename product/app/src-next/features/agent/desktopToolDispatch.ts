@@ -46,8 +46,7 @@ import { createDefaultAgentTaskStoragePort, type AgentTaskStoragePort } from "./
 import { handleAgentTaskTool } from "./taskToolHandlers";
 import { handleReadFile } from "./readFilePage";
 import { resolveDynamicMcpCall } from "./toolContract";
-import { parseSearchArgs, searchResult, validSearchResponse } from "./projectSearch";
-import { untilCancelled } from "./untilCancelled";
+import { handleProjectSearch } from "./projectSearch";
 import {
   buildAskUserAnswers,
   formatAskUserAnswerContent,
@@ -812,30 +811,12 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
         case "grep_search":
         case "search":
         case "search_in_project": {
-          const parsed = parseSearchArgs(raw);
-          if (!parsed.allowed) {
-            return parsed.code === "UNSUPPORTED_TOOL_ARGUMENT"
-              ? makeDeniedReceipt(operationId, toolName, call, parsed.code, parsed.message)
-              : makeInvalidArgumentsReceipt(operationId, toolName, call, parsed.message);
-          }
-          const { query, path, mode, caseSensitive, page } = parsed.args;
-          const root = resolveWorkspacePath(path, workspaceRoot);
-          if (!root) {
-            return makeFailedReceipt(operationId, toolName, call, "NO_WORKSPACE", "未打开工作区，无法搜索项目内容。", {
-              attempted: false,
-            });
-          }
-          if (typeof options.ipcPorts.files?.searchInProject !== "function") {
-            return makeFailedReceipt(operationId, toolName, call, "SEARCH_UNAVAILABLE", "当前宿主不支持项目搜索。", { attempted: false });
-          }
-          const res = await untilCancelled(signal, () => options.ipcPorts.files.searchInProject({ root, query, caseSensitive, mode }));
-          if (signal.aborted) return makeCancelledReceipt(operationId, toolName, call, true);
-          if (!validSearchResponse(res)) {
-            return makeFailedReceipt(operationId, toolName, call, "SEARCH_INVALID_RESPONSE",
-              "项目搜索未返回有效的扫描范围或匹配记录，无法判断命中情况。");
-          }
-          const result = searchResult(res, page);
-          return makeSuccessReceipt(operationId, toolName, call, JSON.stringify(result, null, page ? 0 : 2), { raw: result });
+          return await handleProjectSearch(options.ipcPorts.files, signal, {
+            operationId, toolName, call, raw,
+            resolvePath: path => resolveWorkspacePath(path, workspaceRoot),
+            ok: (content, opts) => makeSuccessReceipt(operationId, toolName, call, content, opts),
+            fail: (code, message, opts) => makeFailedReceipt(operationId, toolName, call, code, message, opts),
+          });
         }
 
         case "cmd":

@@ -1064,8 +1064,8 @@ export async function runToolLoop(
         const check = inspectReceipt(call, rawReply, deps.root);
         let ok = !starting && rawReply?.ok !== false && !rawReply?.failure && !check?.reason;
         // 宿主可能只给出 status 或 cancelled。拒绝、未执行和取消优先于稀疏回执中的默认成功。
-        const fileRead = isWorkspaceReadTool(call.type);
-        if (fileRead) {
+        const workspaceRead = isSearch || isWorkspaceReadTool(call.type);
+        if (workspaceRead) {
           ok = ok && !!rawReply && !rawReply.cancelled && rawReply.attempted !== false &&
             (rawReply.status === undefined || rawReply.status === "executed");
         }
@@ -1126,7 +1126,7 @@ export async function runToolLoop(
                 : "failed";
         const attempted =
           rawReply?.attempted !== false && rawFailure?.attempted !== false &&
-          !(fileRead && (receiptStatus === "denied" || receiptStatus === "invalid_arguments"));
+          !(workspaceRead && (receiptStatus === "denied" || receiptStatus === "invalid_arguments"));
         const receipt: ToolReceipt = {
           operationId: rawCall.id,
           toolName: rawCall.name,
