@@ -211,7 +211,7 @@ for (const wire of ["chat", "responses", "anthropic"]) {
     test(wire + " " + mode + " parameters match the wired handlers", () => {
       const props = name => tools[name].parameters.properties;
       for (const [name, keys] of Object.entries({
-        read_file: ["offset", "limit", "pages"], list_dir: ["depth"],
+        read_file: ["offset", "limit", "pages"],
         search: ["glob", "context", "output_mode", "head_limit", "offset"],
         update_plan: ["scope", "plan_mode"], web_fetch: ["prompt"],
         browser: ["op", "args", "steps", "paths", "fields", "rpcArgs", "code",
@@ -230,6 +230,11 @@ for (const wire of ["chat", "responses", "anthropic"]) {
           task_update: ["activeForm", "owner", "metadata"],
         }),
       })) for (const k of keys) assert.ok(!(k in props(name)), name + "." + k);
+      assert.equal(props("list_dir").depth.type, "integer", mode + ".list_dir.depth");
+      assert.equal(props("list_dir").depth.minimum, 0, mode + ".list_dir.depth.minimum");
+      assert.equal(props("list_dir").depth.maximum, 10, mode + ".list_dir.depth.maximum");
+      assert.match(props("list_dir").depth.description, /default 1/i, mode + ".list_dir.depth.description");
+      assert.deepEqual(tools.list_dir.parameters.required, ["path"], mode + ".list_dir.required");
       assert.deepEqual(tools.read_skill.parameters,
         mode === "agent" ? AGENT_READ_SKILL_SCHEMA : PLAN_READ_SKILL_SCHEMA, mode + ".read_skill");
       assert.deepEqual(Object.keys(props("read_skill")).sort(),

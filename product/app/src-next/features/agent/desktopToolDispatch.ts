@@ -53,6 +53,7 @@ import {
   type AskUserInteractionOutcome,
   type AskUserInteractionRequest,
 } from "./askUserTool";
+import { executeListDirToolCall } from "./listDirTool";
 import { normalizeAgentToolCall, terminalTaskAction } from "./toolClassification";
 import {
   extractFirstActionableError,
@@ -84,6 +85,7 @@ export interface DesktopToolIpcPorts {
     Partial<Pick<FullIpcClient["tasks"], "list" | "taskCancelCapture" | "taskCancelStaleCaptures">>;
   readonly ai: Pick<FullIpcClient["ai"], "webSearch" | "webFetch">;
   readonly machine: Pick<FullIpcClient["machine"], "probeCommand">;
+  readonly coreZone?: Pick<FullIpcClient["coreZone"], "realpath">;
   readonly browser?: DesktopBrowserIpcPort;
   readonly terminal?: DesktopTerminalIpcPort;
   readonly mcp?: DesktopMcpIpcPort;
@@ -125,6 +127,7 @@ export function createDefaultDesktopToolIpcPorts(): DesktopToolIpcPorts {
     tasks: ipc.tasks,
     ai: ipc.ai,
     machine: ipc.machine,
+    coreZone: ipc.coreZone,
     browser: {
       ...ipc.browser,
       browserPaneTabs: ipc.browserParity.browserPaneTabs,
@@ -728,8 +731,7 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
           });
         }
 
-        case "read_dir":
-        case "list_dir": {
+        case "read_dir": {
           const rawPath = pickString(raw, "path", "dir", "directory", "target_dir") ?? ".";
           const resolved = resolveWorkspacePath(rawPath, workspaceRoot);
           if (!resolved) {
@@ -741,6 +743,20 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
           const lines = entries.map((e) => `${e.is_dir ? "[dir]" : "[file]"} ${e.name}${e.ignored ? " (ignored)" : ""}`);
           return makeSuccessReceipt(operationId, toolName, call, lines.join("\n") || "(empty directory)", {
             raw: entries,
+          });
+        }
+
+        case "list_dir": {
+          return executeListDirToolCall({
+            operationId,
+            toolName,
+            call,
+            raw,
+            workspaceRoot,
+            resolvePath: (rawPath) => resolveWorkspacePath(rawPath, workspaceRoot),
+            readDir: options.ipcPorts.files.readDir,
+            realpath: options.ipcPorts.coreZone?.realpath,
+            signal,
           });
         }
 

@@ -4,6 +4,7 @@
  * 这里只构造提示给模型的 schema，授权、能力检查及审批仍在本地逐次执行。
  */
 import { skillReadDenial } from "../../core/security/skillReadPolicy";
+import { LIST_DIR_MAX_DEPTH } from "./listDirTool";
 import { BROWSER_READ_ACTIONS, isGitReadCall } from "./toolClassification";
 
 type Schema = Record<string, unknown>;
@@ -149,7 +150,19 @@ export function staticToolSchema(name: string, actions: readonly string[] | unde
     case "read_file":
       return schema("Read an entire workspace text file.", strings("path", "about"), ["path"]);
     case "list_dir":
-      return schema("List immediate entries of one directory.", strings("path", "about"), ["path"]);
+      return schema(
+        "List directory entries up to depth levels (default 1, 0 = up to 10). Results include the resolved absolute path for the directory and each entry.",
+        {
+          ...strings("path", "about"),
+          depth: {
+            type: "integer",
+            minimum: 0,
+            maximum: LIST_DIR_MAX_DEPTH,
+            description: "Recursion depth: default 1, 0 maps to the safe maximum of 10.",
+          },
+        },
+        ["path"],
+      );
     case "search":
       return schema("Search workspace text by literal or regex.", { ...strings("query", "path", "about"),
         mode: choice(["literal", "regex"]), case_sensitive: { type: "boolean" } }, ["query"]);

@@ -21,6 +21,7 @@ import { MACHINE_PROBE_ACTIONS } from "./machineTool";
 import { staticToolSchema } from "./toolSchemas";
 import { validateAgentTaskArgs } from "./agentTaskStore";
 import { parseAskUserArgs } from "./askUserTool";
+import { parseListDirArgs } from "./listDirTool";
 import { validateKnowledgeSearchArgs } from "./knowledgeSearchTool";
 import {
   AGENT_TASK_TOOL_NAMES,
@@ -155,7 +156,10 @@ export const WIRED_TOOL_CONTRACTS: Readonly<Record<string, ToolContractEntry>> =
     name: "list_dir",
     status: "partial",
     planReadOnly: true,
-    gaps: ["depth 递归深度未映射：只返回一层目录项"],
+    gaps: [
+      "depth 已接通：缺省 1，0 映射安全上限 10；结果最多 500 条、单行 2048 字符、总输出 64000 字符，超限回执 truncated",
+      "DirEntry 不返回符号链接标记与规范路径：递归前用 coreZone.realpath 逐目录预检当前工作区边界和 visited，规避符号链接越界与循环；但预检到 readDir 之间仍有 TOCTOU 残余风险，底层 files.read_dir 只按全局允许根（含 HOME/临时目录）兜底，且递归遍历在 Next 侧逐目录完成，未下沉为 Rust 单次原子有界遍历",
+    ],
   },
   load_guide: {
     name: "load_guide",
@@ -860,6 +864,26 @@ function checkKnowledgeSearch(
   return ALLOWED;
 }
 
+/**
+ * list_dir 只读目录项：Agent / Plan 可用，Ask 零工具；非法 depth/额外参数在读取前拒绝。
+ * 递归遍历与工作区边界校验由 listDirTool 与分发器共同保证（门禁只做参数与模式前检）。
+ */
+function checkListDir(
+  raw: Record<string, unknown>,
+  context: ToolCapabilityContext,
+): ToolCapabilityDecision {
+  const mode = String(context.gatewayMode ?? "").trim().toLowerCase();
+  if (mode === "chat" || mode === "ask") {
+    return deny("ASK_MODE_NO_TOOLS", "Ask 模式不执行工具，已拦截“list_dir”；未读取目录。");
+  }
+  if (mode && !["agent", "ui", "plan"].includes(mode)) {
+    return deny("MODE_TOOL_DISABLED", `list_dir 在模式 "${mode}" 下未下发且未接通；未读取目录。`);
+  }
+  const parsed = parseListDirArgs(raw);
+  if (!parsed.ok) return deny(parsed.code, parsed.message);
+  return ALLOWED;
+}
+
 function checkAgentTask(
   raw: Record<string, unknown>,
   context: ToolCapabilityContext,
@@ -965,6 +989,7 @@ export function checkToolCapability(
   }
   if (type === "load_guide") return checkLoadGuide(normalized, context);
   if (type === "ask_user") return checkAskUser(normalized, context);
+  if (type === "list_dir") return checkListDir(normalized, context);
   if (type === "knowledge_search") return checkKnowledgeSearch(normalized, context);
   if (type === "browser" || type.startsWith("browser_")) return checkBrowser(normalized, type);
   if (AGENT_TASK_TOOL_NAMES.has(type)) return checkAgentTask(normalized, context);

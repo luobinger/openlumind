@@ -553,9 +553,10 @@ function nominalCall(name, action) {
     Object.assign(call, { name: "fixture", why: "fixture", ...(action === "add" ? { command: "echo" } : {}) });
   }
   if (name === "terminal") Object.assign(call, { id: 7, text: "echo fixture", path: "logs/a.log" });
-  if (name === "read_file" || name === "list_dir" || name === "write_file") {
+  if (name === "read_file" || name === "write_file") {
     Object.assign(call, { path: "a.ts", content: "fixture" });
   }
+  if (name === "list_dir") call.path = "a.ts";
   if (name === "edit_file") Object.assign(call, { path: "a.ts", old_string: "a", new_string: "b" });
   if (name === "multi_edit") Object.assign(call, { path: "a.ts", edits: [{ old_string: "a", new_string: "b" }] });
   if (name === "find_files") call.pattern = "*.ts";
@@ -696,7 +697,9 @@ test("R gateway declarations: Next real requests yield the same wired tool contr
 
     const agentProps = (name) => agent[name].parameters.properties;
     for (const key of ["offset", "limit", "pages"]) assert.ok(!(key in agentProps("read_file")), wire);
-    assert.ok(!("depth" in agentProps("list_dir")), wire);
+    assert.equal(agentProps("list_dir").depth.type, "integer", wire);
+    assert.equal(agentProps("list_dir").depth.minimum, 0, wire);
+    assert.equal(agentProps("list_dir").depth.maximum, 10, wire);
     for (const key of ["glob", "context", "output_mode", "head_limit", "offset"]) {
       assert.ok(!(key in agentProps("search")), wire + "." + key);
     }
