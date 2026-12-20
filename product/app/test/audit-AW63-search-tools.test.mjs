@@ -74,7 +74,7 @@ function harness(t, batches, options = {}) {
     },
   });
   const sessionId = options.host?.sessionId ?? "aw-session";
-  const readSecuritySettings = () => ({ defaultApprovalMode: "strict", blockDangerousCommands: true });
+  const readSecuritySettings = options.readSecuritySettings ?? (() => ({ defaultApprovalMode: "strict", blockDangerousCommands: true }));
   const requestApproval = async call => {
     approvals.push(call.type);
     return options.approve?.(call) ?? false;
@@ -86,7 +86,9 @@ function harness(t, batches, options = {}) {
     getSessionId: () => sessionId,
     ipcPorts: {
       agentTasks: options.host?.agentTasks,
-      mcp: { callFull: async input => { calls.push(input); return { text: "回环调用" }; } },
+      files: options.files,
+      coreZone: options.coreZone,
+      mcp: { callFull: async input => { calls.push(input); return options.mcpResult?.(input) ?? { text: "回环调用" }; } },
     },
   });
   const chat = new ChatOrchestrator({
@@ -387,6 +389,152 @@ test("BC63 主 Agent 检索、技能和任务共存；子代理不继承，Plan 
   }
 });
 
+// 在同一条真实编排链覆盖已检索、刚检索和收紧后的候选。若按工具名而非调用号拼回执，
+// 两个读页和三个同名 MCP 调用就会串位；只看错误码也发现不了 Anthropic 漏标错误。
+function assertMixedReplay(wires, calls, receipts, errors) {
+  assertWireReceipts(wires, calls, receipts);
+  for (const wire of ["anthropic", "translatedAnthropic"]) {
+    const groups = wires[wire].messages.map(m => m.content).filter(c => Array.isArray(c) && c.some(b => b.type === "tool_result"));
+    const results = groups.flat().filter(b => b.type === "tool_result");
+    assert.deepEqual(results.filter(b => b.is_error).map(b => b.tool_use_id), errors, wire);
+    const uses = wires[wire].messages.map(m => Array.isArray(m.content) ? m.content.filter(b => b.type === "tool_use") : [])
+      .filter(c => c.length).map(c => c.map(b => b.id));
+    assert.deepEqual(groups.map(c => c.filter(b => b.type === "tool_result").map(b => b.tool_use_id)), uses, wire);
+  }
+}
+
+test("BE63 主 Agent 同批读页、受限目录、MCP 与 Plan：检索不代替授权，错误逐号回送", async t => {
+  const root = "/ws/fixture", path = "泵.txt", pending = deferred[6];
+  const text = "[ERROR] 文件正文\r\n末行";
+  const first = [search("hit", "轴承 BEARING"), invoke("early")];
+  const second = [
+    ["dir", "list_dir", { path: ".", depth: 2 }], ["page", "read_file", { path, limit: 1 }],
+    invoke("ok"), invoke("failed"), search("pending", pending), ["enter", "enter_plan_mode", {}],
+    invoke("blocked"), search("late", "lookup"), ["bad-dir", "list_dir", { path: ".", depth: 11 }],
+    ["doc", "read_file", { path, pages: "1" }], ["tail", "read_file", { path, offset: 2 }],
+    ["write", "write_file", { path, content: "拒绝" }], ["whole", "read_file", { path }],
+  ];
+  const dirs = [], reads = [];
+  const h = harness(t, [first, second, []], {
+    approve: () => true,
+    mcpResult: () => h.calls.length === 2 ? { isError: true, text: "服务未执行成功" } : { text: "  [DENIED] 日志原文" },
+    coreZone: { realpath: async ({ path }) => path },
+    files: {
+      readWorkspaceDir: async args => {
+        dirs.push(args);
+        return { entries: [{ name: path, is_dir: false }, { name: "other", is_dir: true, outside_workspace: true }], truncated: false };
+      },
+      readTextFile: async args => { reads.push(args); return text; },
+    },
+  });
+  const { receipts } = await h.chat.sendMessage("检索后只读校核");
+  assert.deepEqual(h.requests.map(r => r.headers["x-ide-mode"]), ["agent", "agent", "plan"]);
+  assert.deepEqual(dirs, [{ workspaceRoot: root, path: root, limit: 500 }]);
+  assert.deepEqual(reads, Array(3).fill({ path: `${root}/${path}` }));
+  assert.deepEqual(h.approvals, [selected, selected]);
+  assert.deepEqual(h.calls, Array(2).fill({ name: "large", root, tool: "lookup_3", args: { id: 7 } }));
+  const errors = ["early", "failed", "blocked", "late", "bad-dir", "doc", "write"];
+  assert.deepEqual(receipts.filter(r => !r.ok).map(r => r.operationId), errors);
+  assert.deepEqual(receipts.filter(r => !r.ok).map(r => [r.attempted, r.failure?.code]), [
+    [false, "MCP_TOOL_UNAVAILABLE"], [true, "MCP_TOOL_ERROR"], [false, "PLAN_MODE_READ_ONLY"],
+    [false, "PLAN_MODE_READ_ONLY"], [false, "INVALID_TOOL_ARGUMENTS"], [false, "UNSUPPORTED_TOOL_ARGUMENT"], [false, "PLAN_MODE_READ_ONLY"],
+  ]);
+  const local = Object.fromEntries(receipts.map(r => [r.operationId, r]));
+  assert.match(local.dir.content, /\[skipped\].*other.*outside workspace/);
+  assert.equal(local.page.content + local.tail.content, text);
+  assert.equal(local.whole.content, text);
+  assert.equal(local.ok.content, "  [DENIED] 日志原文");
+  assert.equal(local.page.readPage.nextOffset, 2);
+  assert.equal(local.tail.readPage.nextOffset, null);
+  assert.ok(local.hit.content.includes(selected) && local.pending.content.includes(pending));
+  const [initial, active, plan] = h.requests;
+  assert.deepEqual(loadable(initial), deferred);
+  assert.deepEqual(loadable(active), deferred.filter(n => n !== selected));
+  assert.equal(plan.headers["x-ide-loadable"], undefined);
+  const [before, after, readOnly] = prepare(h.requests);
+  for (const wire of Object.keys(before)) {
+    assert.equal(wireTools(before[wire]).has(selected), false);
+    assert.deepEqual(wireTools(after[wire]).get(selected).parameters, selectedSpec.parameters);
+    const tools = wireTools(readOnly[wire]);
+    assert.ok(![...tools.keys()].some(n => n.startsWith("mcp__") || n === "search_tools" || n === "write_file"));
+    assert.equal(tools.get("list_dir").parameters.properties.depth.maximum, 10);
+    assert.deepEqual(Object.keys(tools.get("read_file").parameters.properties).sort(), ["about", "limit", "offset", "path"]);
+    assert.ok(!JSON.stringify(readOnly[wire]).includes(pending));
+  }
+  const hidden = new Set(["hit", "pending"]);
+  const replay = [...first, ...second].map(([id, name, args]) => [id, name, hidden.has(id) ? {} : args]);
+  const expected = receipts.map(r => {
+    if (hidden.has(r.operationId)) {
+      const content = assertPair(plan, r.operationId, "search_tools");
+      assert.match(content, /失效/);
+      assert.ok(!deferred.some(n => content.includes(n)));
+      return { ...r, content };
+    }
+    if (r.readPage) return { ...r, content: JSON.stringify({ ...r.readPage, content: r.content }) };
+    if (r.operationId === "ok") return { ...r, content: `〔工具输出〕\n${r.content}` };
+    return r;
+  });
+  assertMixedReplay(after, first, receipts.slice(0, first.length), ["early"]);
+  assertMixedReplay(readOnly, replay, expected, errors);
+});
+
+// 服务在异步审批时被撤下，随后读文件期间又恢复：即使公开名与 schema 一模一样，
+// 宿主已经观察到的失效不能在同批后半段或下一次组包时被忘掉。重新检索和重新审批才可执行。
+test("BE63 同批观察到撤销后恢复，不续用旧检索、待激活候选或审批", async t => {
+  let tools = fixture;
+  const other = deferred[6];
+  const h = harness(t, [
+    [search("hit")], [search("pending", other), invoke("stale"), ["resume", "read_file", { path: "a" }], invoke("again")],
+    [invoke("inherited"), invoke("pending-call", other), search("fresh")], [invoke("approved")], [],
+  ], {
+    tools: () => tools,
+    approve: () => { if (h.approvals.length === 1) tools = []; return true; },
+    files: { readTextFile: async () => { tools = fixture; return "恢复时的正文"; } },
+  });
+  const { receipts } = await h.chat.sendMessage("服务恢复后重新检索");
+  assert.deepEqual(receipts.filter(r => !r.ok).map(r => [r.operationId, r.failure?.code, r.attempted]),
+    ["stale", "again", "inherited", "pending-call"].map(id => [id, "MCP_TOOL_UNAVAILABLE", false]));
+  assert.deepEqual(h.approvals, [selected, selected]);
+  assert.equal(h.calls.length, 1);
+  assert.equal(receipts.at(-1).operationId, "approved");
+  assert.equal(receipts.at(-1).ok, true);
+  assert.deepEqual(loadable(h.requests[2]), deferred);
+  for (const req of h.requests.slice(2)) {
+    for (const id of ["hit", "pending"]) assert.match(assertPair(req, id, "search_tools"), /失效/);
+    assert.equal(schema(req, other), undefined);
+  }
+  assert.deepEqual(schema(h.requests[3], selected).parameters, selectedSpec.parameters);
+});
+
+// 语言和搜索不应改写安全设置。审批期间收紧配置只能作废那一次同意，不阻断随后合规的只读页。
+test("BE63 跨语言搜索审批项时收紧设置：作废在途授权，文件只读与下一次逐次审批正常", async t => {
+  const { readSecuritySettings, writeSecuritySettings } = await import("../src-next/features/settings/settingsPrefs.ts");
+  const { searchSettings } = await import("../src-next/features/settings/settingsModel.ts");
+  const { DEFAULT_SETTINGS_TAB_SPECS } = await import("../src-next/features/settings/defaultSettingsTabs.ts");
+  const storage = new MemoryStorage();
+  const settings = () => readSecuritySettings(storage);
+  writeSecuritySettings({ defaultApprovalMode: "strict", blockDangerousCommands: false }, storage);
+  const h = harness(t, [[search("select")], [invoke("old"), ["page", "read_file", { path: "a", limit: 1 }], invoke("new")], []], {
+    readSecuritySettings: settings, files: { readTextFile: async () => "甲\n乙" },
+    approve: () => {
+      if (h.approvals.length === 1) writeSecuritySettings({ ...settings(), blockDangerousCommands: true }, storage);
+      return true;
+    },
+  });
+  for (const [locale, query, label] of [["en-US", "改动前审批", "Approval before changes"], ["zh-CN", "approval", "改动前审批"]]) {
+    assert.ok(searchSettings(DEFAULT_SETTINGS_TAB_SPECS, query, locale).some(x => x.id === "security" && x.label === label));
+  }
+  assert.deepEqual(settings(), { defaultApprovalMode: "strict", blockDangerousCommands: false });
+  const { receipts } = await h.chat.sendMessage("重新确认");
+  assert.deepEqual(receipts.map(r => [r.operationId, r.status]), [["select", "executed"], ["old", "denied"], ["page", "executed"], ["new", "executed"]]);
+  assert.equal(receipts[1].failure.code, "APPROVAL_POLICY_CHANGED");
+  assert.equal(receipts[1].attempted, false);
+  assert.equal(receipts[2].readPage.nextOffset, 2);
+  assert.deepEqual(h.approvals, [selected, selected]);
+  assert.equal(h.calls.length, 1);
+  assert.deepEqual(settings(), { defaultApprovalMode: "strict", blockDangerousCommands: true });
+});
+
 test("AW63 参数或控制字段夹带被拒，缺失目录不会变成候选，零命中和不可检索分开回执", async t => {
   const invalid = [
     search("blank", "  "), search("number", 12), search("empty", null), ["none", "search_tools", {}],
@@ -446,12 +594,20 @@ test("AW63 子代理即使猜中已激活公开名也没有检索、MCP 或审�
   const h = harness(t, [[search("first")], [], [search("child"), invoke("guess")]]);
   await h.chat.sendMessage("先激活");
   assert.ok(schema(h.requests[1], selected));
-  const child = await h.agent.subagentRunner.spawn({ prompt: "仅调查", role: "reviewer" });
+  // 即使宿主复用父请求的工具与补充头，子代理仍应按自己的白名单独立组包。
+  const child = await h.agent.subagentRunner.spawn({
+    prompt: "仅调查", role: "reviewer", tools: h.requests[1].body.tools,
+    headers: {
+      loadable: deferred.join(","), tools: selected,
+      extra: { "X-IDE-Mode": "agent", "X-IDE-Tools": selected, "X-IDE-Loadable": deferred.join(","), "x-safe": "kept" },
+    },
+  });
   assert.deepEqual(child.toolReceipts.map(r => [r.failure?.code, r.attempted]), [
     ["TOOL_NOT_IN_ALLOWED_SCOPE", false], ["TOOL_NOT_IN_ALLOWED_SCOPE", false],
   ]);
   for (const req of h.requests.slice(2)) {
     assert.equal(req.headers["x-ide-mode"], "subagent");
+    assert.equal(req.headers["x-safe"], "kept");
     assert.equal(req.headers["x-ide-loadable"], undefined);
     assert.doesNotMatch(req.headers["x-ide-tools"], /search_tools|mcp__/);
     // 只按名发送会被网关补回 pages；仅允许白名单内两个受限文件声明，不继承主 Agent 的动态窗口。
@@ -493,7 +649,7 @@ for (const trigger of ["stop", "switchSession"]) {
 test("AW63 审批期间撤销服务或同名替换：旧同意无效，下一轮不复用旧激活", async t => {
   // 重新发现同名但不同的输入协议；服务仍应整体超窗，不把新服务正常进入首包误当成激活。
   const changed = fixture.map(t => t.publicName === selected ? { ...t, parameters: { type: "object", properties: {} } } : t);
-  for (const replacement of [[], changed]) {
+  for (const replacement of [[], changed, [...fixture, { ...selectedSpec, tool: "other" }]]) {
     let tools = fixture;
     const h = harness(t, [[search("select")], [invoke("stale")]], {
       tools: () => tools, approve: () => { tools = replacement; return true; },
@@ -510,12 +666,18 @@ test("AW63 审批期间撤销服务或同名替换：旧同意无效，下一轮
 });
 
 test("AW63 最终反查失效不能退回拆公开名执行，不能借通用 MCP 别名自动授权", async t => {
-  const h = harness(t, [[search("one")], [invoke("gone")]], { approve: () => true, resolve: () => null });
+  let lookups = 0;
+  const h = harness(t, [[search("one")], [invoke("gone"), invoke("restored")], []], {
+    approve: () => true, resolve: () => ++lookups === 1 ? null : selectedSpec,
+  });
   const result = await h.chat.sendMessage("服务已断开");
   assert.deepEqual(h.approvals, [selected]);
   assert.deepEqual(h.calls, []);
-  assert.equal(result.receipts[1].attempted, false);
-  assert.match(assertPair(h.requests[2], "gone", selected), /MCP_TOOL_UNAVAILABLE/);
+  assert.equal(lookups, 1);
+  assert.deepEqual(result.receipts.slice(1).map(r => r.attempted), [false, false]);
+  for (const id of ["gone", "restored"]) assert.match(assertPair(h.requests[2], id, selected), /MCP_TOOL_UNAVAILABLE/);
+  assert.match(assertPair(h.requests[2], "one", "search_tools"), /失效/);
+  assert.equal(schema(h.requests[2], selected), undefined);
 });
 
 test("AW63 超长清单按完整公开名截断提示而不截断检索；最后一个候选激活后撤下入口", async t => {

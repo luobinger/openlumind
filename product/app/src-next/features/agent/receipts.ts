@@ -6,6 +6,8 @@
  * - 长日志裁剪只保留首条可行动错误（`extractFirstActionableError`）。
  */
 
+import { TEXT_READ_TOOL_TYPES } from "./toolClassification";
+
 export type ReceiptStatus = "executed" | "denied" | "invalid_arguments" | "failed" | "cancelled";
 
 export interface ToolFailureInfo {
@@ -54,6 +56,24 @@ export interface ToolReceipt {
   readonly artifactVerified?: boolean;
   readonly changedFiles?: number;
   readonly raw?: unknown;
+}
+
+// Python 与 Rust 的 Anthropic 翻译器均按正文开头识别 harness 错误。拒绝可能只有业务码，
+// 成功读取的文件也可能第一行就是 [ERROR]。仅在发送副本里消歧，不覆盖卡片或编辑证据。
+const HARNESS_PREFIX = /^\s*\[(?:ERROR\]|BLOCKED|DENIED|interrupted\]|未执行\]|失败\]|不可用\]|TIMEOUT\]|WORKSPACE_GONE\]|tool-args-invalid\])/;
+
+export function toolReceiptWireContent(name: string, receipt: ToolReceipt): string {
+  const { content, status, readPage: page } = receipt;
+  if (!receipt.ok || status !== "executed") {
+    const marker = status === "denied" ? "[DENIED]" : status === "cancelled" ? "[interrupted]" : "[ERROR]";
+    return content.startsWith(marker) ? content : `${marker} ${content || status}`;
+  }
+  const ambiguous = HARNESS_PREFIX.test(content);
+  if (page && TEXT_READ_TOOL_TYPES.has(name) && (!page.complete || !page.totalLines || ambiguous)) {
+    return JSON.stringify({ ...page, content });
+  }
+  if (ambiguous) return `〔工具输出〕\n${content}`;
+  return content || JSON.stringify({ ok: receipt.ok, status });
 }
 
 const ERROR_LINE_PATTERN =

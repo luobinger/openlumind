@@ -751,7 +751,9 @@ async function readSkillRound(t, mode, args, tool = "read_skill") {
   // 即使调用号配对，回放内部类型 skill 仍会让下一轮看到目录里不存在的工具。
   assert.deepEqual([declarations[0].function.name, replies[0].name], ["read_skill", "read_skill"]);
   assert.deepEqual(result.receipts.map(r => r.operationId), ["call_1"]);
-  assert.equal(replies[0].content, result.receipts[0].content);
+  const receipt = result.receipts[0];
+  const prefix = receipt.status === "denied" ? "[DENIED] " : receipt.status === "invalid_arguments" ? "[ERROR] " : "";
+  assert.equal(replies[0].content, prefix + receipt.content);
   assert.deepEqual(approval.calls, []);
   assert.ok(!ipc.calls.some(c => c.command === "skills_write_file"));
   const reads = ipc.calls.filter(c => ["skills_dir", "read_dir", "read_text_file"].includes(c.command));

@@ -12,7 +12,7 @@
  * 依赖边界：仅依赖 `core/gateway`、`core/security`、`shared/disposable` 与同域 `features/agent` 模块。
  */
 
-import type { GatewayClient, GatewayHeaderOptions, SseEvent } from "../../core/gateway";
+import { GATEWAY_HEADER_NAMES, type GatewayClient, type GatewayHeaderOptions, type SseEvent } from "../../core/gateway";
 import { createLoopApproval, type AgentApprovalOptions } from "./approvalPolicy";
 import type { GateDecision, SecurityGateRequest } from "../../core/security";
 import type { AbortScope } from "../../shared/disposable";
@@ -185,6 +185,11 @@ function safeJsonParse(raw: string): Record<string, unknown> {
   }
 }
 
+// GatewayClient 最后合并 extra，不能让复用的父请求通过大小写不同的头覆盖子代理声明。
+const CHILD_HEADERS = new Set<string>([
+  GATEWAY_HEADER_NAMES.MODE, GATEWAY_HEADER_NAMES.TOOLS, GATEWAY_HEADER_NAMES.LOADABLE, GATEWAY_HEADER_NAMES.SUBAGENT_ROLE,
+]);
+
 export function createGatewaySubagentModelProvider(
   gateway: Pick<GatewayClient, "streamChatCompletions">,
   allowedTools?: ReadonlySet<string>,
@@ -196,13 +201,11 @@ export function createGatewaySubagentModelProvider(
       const schema = allowedTools?.has(name) && staticToolSchema(name, undefined, "subagent");
       return schema ? [schema] : [];
     });
-    const bodyTools = [
-      ...(tools ?? []).filter(tool => {
-        const { name } = (tool.function ?? tool) as { name?: string };
-        return !fileSchemas.some(schema => schema.function.name === name);
-      }),
-      ...fileSchemas,
-    ];
+    // 有宿主白名单时由宿主独立声明，不能把父请求的动态 MCP / search_tools 或覆盖 schema 带进来。
+    const bodyTools = allowedTools ? fileSchemas : (tools ?? []);
+    const extra = headers?.extra && Object.fromEntries(
+      Object.entries(headers.extra).filter(([key]) => !CHILD_HEADERS.has(key.trim().toLowerCase())),
+    );
     const stream = gateway.streamChatCompletions({
       body: {
         model,
@@ -212,6 +215,8 @@ export function createGatewaySubagentModelProvider(
       signal,
       headers: {
         ...headers,
+        extra,
+        loadable: undefined,
         mode: "subagent",
         modelId: model,
         subagentRole: role,

@@ -26,7 +26,12 @@ export async function taskSkillFixture(sessionId) {
 
 // 同一批既有成功也有拒绝：按原始序列逐号比较，不能用 Map 吞掉重号或只检查最后一个结果。
 export function assertWireReceipts(prepared, batch, receipts) {
-  const replies = receipts.map(r => [r.operationId, r.content]);
+  // 本地证据保留业务码；发送副本必须让网关能将失败和拒绝译成 is_error。
+  const replies = receipts.map(r => {
+    if (r.ok) return [r.operationId, r.content];
+    const marker = r.status === "denied" ? "[DENIED]" : r.status === "cancelled" ? "[interrupted]" : "[ERROR]";
+    return [r.operationId, `${marker} ${r.content}`];
+  });
   assert.deepEqual(receipts.map(r => r.operationId), batch.map(([id]) => id));
   for (const [wire, body] of Object.entries(prepared)) {
     const messages = body.input ?? body.messages;

@@ -1725,7 +1725,8 @@ test("AQ combined: same-batch enter_plan_mode keeps knowledge_search read-only a
   assert.deepEqual(toolMessages.map((message) => message.tool_call_id), expectedCalls.map(([id]) => id));
   assert.deepEqual(toolMessages.map((message) => message.name), expectedCalls.map(([, name]) => name));
   for (const [index, [id]] of expectedCalls.entries()) {
-    assert.equal(toolMessages[index].content, receiptById.get(id).content, `${id} 回执必须精确配对`);
+    const r = receiptById.get(id);
+    assert.equal(toolMessages[index].content, r.ok ? r.content : `[DENIED] ${r.content}`, `${id} 回执必须精确配对`);
   }
 });
 

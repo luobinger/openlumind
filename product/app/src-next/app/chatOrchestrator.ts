@@ -748,6 +748,9 @@ export class ChatOrchestrator implements Disposable {
                   if (question?.signal.aborted) {
                     return { ok: false, cancelled: true, attempted: false };
                   }
+                  if (dispatched?.failure?.code === "MCP_TOOL_UNAVAILABLE" && call.type.startsWith("mcp__")) {
+                    toolSearch.revoke(call.type);
+                  }
                   return dispatched ?? { ok: false, content: "桌面工具未返回执行回执。" };
                 }
                 return {

@@ -1,5 +1,4 @@
 import type { ExtraHandlerHelpers } from "./desktopToolExtraHandlers";
-import { isWorkspaceReadTool, TEXT_READ_TOOL_TYPES } from "./toolClassification";
 import { makeCancelledReceipt, makeDeniedReceipt, makeInvalidArgumentsReceipt, type ToolReceipt } from "./receipts";
 
 // read_text_file 最多读取 5 MiB UTF-8，哪怕全是 LF 也不会有更多行。这里不放宽 IPC 限制。
@@ -110,20 +109,6 @@ export async function handleReadFile(
   const meta = { command: "read_text_file", path, ...result.page };
   const receipt = h.ok(result.content, { raw: meta });
   return { ...receipt, truncated: meta.truncated, readPage: result.page };
-}
-
-// 只改下一轮消息，不在原文/部分目录结果里拼提示。两端协议翻译器按行首标记识别失败，
-// [USER_DENIED] 等业务码或以 Resolved path 开头的失败目录本身不会触发 is_error。
-export function readFileWireContent(name: string, receipt: ToolReceipt): string | undefined {
-  if (!isWorkspaceReadTool(name)) return;
-  const { content, readPage: page, status } = receipt;
-  if (!receipt.ok || status !== "executed") {
-    const marker = status === "denied" ? "[DENIED]" : status === "cancelled" ? "[interrupted]" : "[ERROR]";
-    return content.startsWith(marker) ? content : `${marker} ${content || status}`;
-  }
-  // 普通整读仍回送原文；分页和空文件单独封装，避免行号或占位符变成编辑证据。
-  if (!TEXT_READ_TOOL_TYPES.has(name) || !page || (page.complete && page.totalLines)) return;
-  return JSON.stringify({ ...page, content });
 }
 
 export function readFileSummary(page: ReadPage): string | undefined {

@@ -36,10 +36,10 @@ import {
   makeDeniedReceipt,
   makeInvalidArgumentsReceipt,
   summarizeToolArgs,
+  toolReceiptWireContent,
   type ToolReceipt,
 } from "./receipts";
 import { isExecutionUnknown, isTermtaskStarting } from "./termtaskState";
-import { readFileWireContent } from "./readFilePage";
 import {
   BROWSER_TOOL_NAMES,
   TERMINAL_TASK_TOOL_NAMES,
@@ -146,8 +146,7 @@ export function formatToolLoopMessages(
         role: "tool",
         tool_call_id: item.toolCallId,
         name: wireToolName(item.toolName),
-        content: readFileWireContent(item.toolName, item.receipt) ??
-          (item.receipt.content || JSON.stringify({ ok: item.receipt.ok, status: item.receipt.status })),
+        content: toolReceiptWireContent(item.toolName, item.receipt),
       });
     } else if (item.role === "assistant" && item.calls?.length) {
       const accepted = acceptedGuideCalls(history, index, item.calls);

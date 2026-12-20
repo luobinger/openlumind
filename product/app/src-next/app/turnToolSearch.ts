@@ -26,7 +26,10 @@ export class TurnToolSearch {
   private staticCount = 0;
 
   advance(mode: string, tools: readonly DynamicMcpToolSpec[], history: readonly ToolLoopMessage[]) {
-    if (mode !== "agent") this.active.clear();
+    if (this.results.size) {
+      if (mode === "agent") this.current(tools);
+      else this.invalidate(() => true, true);
+    }
     if (mode === "agent" && this.pending.size) {
       for (let i = history.length - 1; i >= 0; i--) {
         const message = history[i];
@@ -36,23 +39,31 @@ export class TurnToolSearch {
         if (!hit || hit.callId !== toolCallId || receipt.operationId !== toolCallId ||
             toolName !== "search_tools" || receipt.toolName !== toolName || receipt.status !== "executed" ||
             !receipt.ok || !receipt.attempted || receipt.failure || receipt.cancelled) continue;
-        for (const name of hit.names) this.active.set(name, this.requested.get(name)!);
+        for (const name of hit.names) {
+          const spec = this.requested.get(name);
+          if (spec !== undefined) this.active.set(name, spec);
+        }
       }
     }
     this.pending.clear();
     this.requested.clear();
     this.visible.clear();
-    if (!this.results.size) return new Set<string>();
-    const current = new Map(mode === "agent" ? tools.map(tool => [tool.publicName, identity(tool)] as const) : []);
-    for (const [name, expected] of this.active) {
-      if (current.get(name) !== expected) this.active.delete(name);
+    return new Set(this.active.keys());
+  }
+
+  // 桌面端最终反查可能比能力门禁更晚看到撤权。不能让同批读文件期间的恢复复活旧检索。
+  revoke(name: string) {
+    this.invalidate(candidate => candidate === name);
+  }
+
+  // 同时收紧本批声明、已激活项和发送提示；切换模式还要收回零命中的检索参数。
+  private invalidate(stale: (name: string, spec: string) => boolean, hideAll = false) {
+    for (const entries of [this.requested, this.active]) {
+      for (const [name, spec] of entries) if (stale(name, spec)) entries.delete(name);
     }
     for (const [receipt, hits] of this.results) {
-      if (hits && (mode !== "agent" || [...hits].some(([name, spec]) => current.get(name) !== spec))) {
-        this.results.set(receipt, null);
-      }
+      if (hits && (hideAll || [...hits].some(([name, spec]) => stale(name, spec)))) this.results.set(receipt, null);
     }
-    return new Set(this.active.keys());
   }
 
   // 仅收回失效的搜索提示，不动本地证据或工具调用号。调用号可能跨批复用，只认相邻结果。
@@ -91,7 +102,13 @@ export class TurnToolSearch {
 
   /** 声明时、能力门禁和异步审批后取交集。即使刚命中，也不能在同批直接调用。 */
   private current(tools: readonly DynamicMcpToolSpec[]) {
-    return tools.filter(tool => this.requested.get(tool.publicName) === identity(tool));
+    const snapshot = new Map<string, string | null>();
+    for (const tool of tools) {
+      const name = tool.publicName;
+      snapshot.set(name, snapshot.has(name) ? null : identity(tool));
+    }
+    this.invalidate((name, spec) => snapshot.get(name) !== spec);
+    return tools.filter(tool => this.requested.has(tool.publicName));
   }
 
   capability(tools: readonly DynamicMcpToolSpec[]) {

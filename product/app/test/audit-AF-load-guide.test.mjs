@@ -1259,7 +1259,7 @@ for (const id of ["reasoning", "ai63_missing"]) {
     }]);
     const tool = request.body.messages.find((item) => item.role === "tool");
     assert.deepEqual(tool, {
-      role: "tool", name: "load_guide", tool_call_id: "rejected", content: result.receipts[0].content,
+      role: "tool", name: "load_guide", tool_call_id: "rejected", content: `[DENIED] ${result.receipts[0].content}`,
     });
     assert.ok(prepared.chat.messages.some((item) => item.tool_call_id === "rejected" && item.content === tool.content));
     assert.ok(prepared.responses.messages.some((item) => item.call_id === "rejected" && item.output === tool.content));
