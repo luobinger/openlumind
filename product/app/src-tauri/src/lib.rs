@@ -570,7 +570,7 @@ pub fn run() {
         .manage(debug::DebugManager::default())
         .manage(proxy::ProxyState::default())
         .manage(watcher::WatcherState::default());
-    let invoke_handler = tauri::generate_handler![
+    let invoke_handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
             cleanup::cleanup_scan,
             cleanup::cleanup_apply,
             files::register_workspace_root,
