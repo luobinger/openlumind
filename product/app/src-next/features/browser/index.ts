@@ -31,3 +31,30 @@ export {
 } from "./boundsSync";
 
 export { BROWSER_PANEL_CONTRIBUTION, registerDefaultBrowserPanel } from "./defaultBrowserPanel";
+
+export {
+  PREVIEW_BRIDGE_GLOBAL_FLAG,
+  PREVIEW_BRIDGE_KEY,
+  PREVIEW_BRIDGE_MAX_LOGS,
+  PREVIEW_LAST_LOCAL_URL_KEY,
+  PreviewBridgeHostController,
+  createPreviewBridgeHostController,
+  formatPickedElementContext,
+  isLocalPreviewUrl,
+  normalizePreviewUrl,
+  parsePreviewBridgeMessage,
+  readLastLocalPreviewUrl,
+  redactPreviewLogText,
+  rememberLastLocalPreviewUrl,
+  sendPreviewBridgeCommand,
+  type PreviewBridgeIncomingMessage,
+  type PreviewBridgeMessageEventLike,
+  type PreviewBridgeOutgoingCommand,
+  type PreviewBridgeSnapshot,
+  type PreviewBridgeTargetWindowLike,
+  type PreviewLogEntry,
+  type PreviewLogLevel,
+  type PreviewPickedElement,
+  type PreviewSourceLocation,
+  type PreviewStorageLike,
+} from "./previewBridge";
