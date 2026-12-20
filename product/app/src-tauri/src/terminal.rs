@@ -1334,8 +1334,8 @@ mod tests {
         let source = include_str!("lib.rs");
         let comments = regex::Regex::new(r"(?s)/\*.*?\*/|//[^\n]*").unwrap();
         let code = comments.replace_all(source, "");
-        let handler = code.split(".invoke_handler(tauri::generate_handler![").nth(1).unwrap()
-            .split("])").next().unwrap();
+        let handler = code.split("tauri::generate_handler![").nth(1).unwrap()
+            .split("];").next().unwrap();
         for command in ["term_history_page", "term_output_spool", "term_attach"] {
             assert!(
                 handler.contains(&format!("terminal::{command},")),

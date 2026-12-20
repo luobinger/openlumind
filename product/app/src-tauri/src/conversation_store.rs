@@ -4469,8 +4469,8 @@ mod tests {
         let source = include_str!("lib.rs");
         let comments = regex::Regex::new(r"(?s)/\*.*?\*/|//[^\n]*").unwrap();
         let code = comments.replace_all(source, "");
-        let handler = code.split(".invoke_handler(tauri::generate_handler![").nth(1).unwrap()
-            .split("])").next().unwrap();
+        let handler = code.split("tauri::generate_handler![").nth(1).unwrap()
+            .split("];").next().unwrap();
         for command in ["conversation_rendered_put", "conversation_rendered_load"] {
             assert!(handler.contains(&format!("conversation_store::{command},")), "missing command: {command}");
         }
@@ -4884,10 +4884,10 @@ mod tests {
         let comments = regex::Regex::new(r"(?s)/\*.*?\*/|//[^\n]*").unwrap();
         let code = comments.replace_all(source, "");
         let handler = code
-            .split(".invoke_handler(tauri::generate_handler![")
+            .split("tauri::generate_handler![")
             .nth(1)
             .unwrap()
-            .split("])")
+            .split("];")
             .next()
             .unwrap();
         for command in ["conversation_session_delete", "conversation_deleted_sessions"] {
@@ -5692,8 +5692,8 @@ mod tests {
         let source = include_str!("lib.rs");
         let comments = regex::Regex::new(r"(?s)/\*.*?\*/|//[^\n]*").unwrap();
         let code = comments.replace_all(source, "");
-        let handler = code.split(".invoke_handler(tauri::generate_handler![").nth(1).unwrap()
-            .split("])").next().unwrap();
+        let handler = code.split("tauri::generate_handler![").nth(1).unwrap()
+            .split("];").next().unwrap();
         for command in [
             "conversation_checklist_read",
             "conversation_checklist_write",
