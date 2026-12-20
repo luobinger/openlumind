@@ -3,7 +3,7 @@
  *
  * 设置页签与搜索索引在中英文下都要能找到真实条目：
  * - 页签标题、分组标题、通用设置页分组/行标签从 shared/i18n 取词；
- * - `general`、`agent`、`security`、`appearance`、`editor` 页提供完整英文翻译；其它页只翻译导航标题，正文仍在 SettingsPage 标出“未翻译”；
+ * - `general`、`agent`、`security`、`appearance`、`editor`、`shortcuts`、`about` 页提供完整英文翻译；其它页只翻译导航标题，正文仍在 SettingsPage 标出“未翻译”；
  * - 搜索条目保留中文原文并附带可选 labelKey/hintKey/sectionKey，英文查询命中时展示英文，
  *   但检索语料同时包含中英文，避免切英文后中文关键词搜不到。
  */
@@ -24,6 +24,7 @@ export interface SettingsSearchEntryLocalizable {
   readonly labelKey?: MessageKey;
   readonly hintKey?: MessageKey;
   readonly sectionKey?: MessageKey;
+  readonly hintParams?: Readonly<Record<string, string | number>>;
 }
 
 const SETTINGS_GROUP_KEY_BY_TITLE: Readonly<Record<string, MessageKey>> = Object.freeze({
@@ -72,6 +73,12 @@ const EDITOR_SECTION_KEY_BY_TITLE: Readonly<Record<string, MessageKey>> = Object
   终端: "editor.section.terminal",
 });
 
+const ABOUT_SECTION_KEY_BY_TITLE: Readonly<Record<string, MessageKey>> = Object.freeze({
+  版本与更新: "about.section.version",
+  运行架构: "about.section.architecture",
+  尚未接入: "about.section.gaps",
+});
+
 const SECTION_KEY_BY_PAGE: Readonly<
   Record<string, Readonly<Record<string, MessageKey>>>
 > = Object.freeze({
@@ -80,6 +87,7 @@ const SECTION_KEY_BY_PAGE: Readonly<
   security: SECURITY_SECTION_KEY_BY_TITLE,
   appearance: APPEARANCE_SECTION_KEY_BY_TITLE,
   editor: EDITOR_SECTION_KEY_BY_TITLE,
+  about: ABOUT_SECTION_KEY_BY_TITLE,
 });
 
 const APPEARANCE_OPTION_KEYS: Readonly<Record<string, MessageKey>> = Object.freeze({
@@ -97,6 +105,43 @@ const APPEARANCE_OPTION_KEYS: Readonly<Record<string, MessageKey>> = Object.free
   跟随界面: "appearance.codeTheme.follow",
   瓷白: "appearance.codeTheme.porcelain",
   石墨: "appearance.codeTheme.graphite",
+});
+
+const SHORTCUT_ACTION_LABEL_KEYS: Readonly<Record<string, MessageKey>> = Object.freeze({
+  "file.openFolder": "shortcuts.action.file.openFolder",
+  "file.newFile": "shortcuts.action.file.newFile",
+  "file.connectRemote": "shortcuts.action.file.connectRemote",
+  "file.newChat": "shortcuts.action.file.newChat",
+  "file.settings": "shortcuts.action.file.settings",
+  "view.toggleTerminal": "shortcuts.action.view.toggleTerminal",
+  "view.quickOpen": "shortcuts.action.view.quickOpen",
+  "file.save": "shortcuts.action.file.save",
+  "file.closeTab": "shortcuts.action.file.closeTab",
+  "view.files": "shortcuts.action.view.files",
+  "view.toggleSidebar": "shortcuts.action.view.toggleSidebar",
+  "view.explorer": "shortcuts.action.view.explorer",
+  "view.globalSearch": "shortcuts.action.view.globalSearch",
+  "tools.openGit": "shortcuts.action.tools.openGit",
+  "view.assistant": "shortcuts.action.view.assistant",
+  "view.commands": "shortcuts.action.view.commands",
+  "view.toggleTheme": "shortcuts.action.view.toggleTheme",
+  "view.toggleMode": "shortcuts.action.view.toggleMode",
+  "view.editor": "shortcuts.action.view.editor",
+  "view.focusChat": "shortcuts.action.view.focusChat",
+  "view.toggleRightPanel": "shortcuts.action.view.toggleRightPanel",
+  "tools.runActiveFile": "shortcuts.action.tools.runActiveFile",
+  "tools.openWorkflow": "shortcuts.action.tools.openWorkflow",
+  "tools.openDatabase": "shortcuts.action.tools.openDatabase",
+  "tools.openRea": "shortcuts.action.tools.openRea",
+  "tools.openSsh": "shortcuts.action.tools.openSsh",
+  "tools.openProxy": "shortcuts.action.tools.openProxy",
+  "tools.refreshModels": "shortcuts.action.tools.refreshModels",
+  "help.shortcuts": "shortcuts.action.help.shortcuts",
+  "help.about": "shortcuts.action.help.about",
+  "help.diagnostics": "shortcuts.action.help.diagnostics",
+  "help.checkUpdates": "shortcuts.action.help.checkUpdates",
+  "tools.openExtensions": "shortcuts.action.tools.openExtensions",
+  "ui.escape": "shortcuts.action.ui.escape",
 });
 
 const TAB_TITLE_KEYS: Readonly<Record<string, MessageKey>> = Object.freeze({
@@ -152,6 +197,8 @@ export const TRANSLATED_SETTINGS_TABS: ReadonlySet<string> = new Set([
   "security",
   "appearance",
   "editor",
+  "shortcuts",
+  "about",
 ]);
 
 export function localizeSettingsGroupLabel(group: string, locale: UiLocale): string {
@@ -216,6 +263,26 @@ export function localizeAppearanceOption(value: string, locale: UiLocale): strin
   return key ? translateFor(locale, key) : value;
 }
 
+export function shortcutActionLabelKey(actionId: string): MessageKey | undefined {
+  return SHORTCUT_ACTION_LABEL_KEYS[actionId];
+}
+
+export function localizeShortcutActionLabel(
+  actionId: string,
+  fallbackLabel: string,
+  locale: UiLocale,
+): string {
+  if (locale === "zh-CN") {
+    return fallbackLabel;
+  }
+  const key = shortcutActionLabelKey(actionId);
+  if (!key) {
+    return fallbackLabel;
+  }
+  const translated = translateFor(locale, key);
+  return translated === key ? fallbackLabel : translated;
+}
+
 export function localizeSettingsTabTitle(
   tab: Pick<SettingsTabLocalizable, "id" | "title">,
   locale: UiLocale,
@@ -254,43 +321,74 @@ export function localizeSettingsSearchEntry(
   entry: SettingsSearchEntryLocalizable,
   locale: UiLocale,
 ): LocalizedSettingsSearchEntry {
-  const label =
-    entry.labelKey && locale !== "zh-CN"
-      ? translateFor(locale, entry.labelKey)
-      : entry.label;
+  const labelFor = (targetLocale: UiLocale): string => {
+    if (!entry.labelKey) {
+      return entry.label;
+    }
+    const translated = translateFor(targetLocale, entry.labelKey);
+    return translated === entry.labelKey ? entry.label : translated;
+  };
   const rawSection = entry.section;
-  const section =
-    entry.sectionKey && locale !== "zh-CN"
-      ? translateFor(locale, entry.sectionKey)
-      : rawSection
-        ? localizeSettingsSectionTitle(pageId, rawSection, locale)
-        : undefined;
-  const hint =
-    entry.hintKey && locale !== "zh-CN"
-      ? translateFor(locale, entry.hintKey)
-      : entry.hint;
+  const sectionFor = (targetLocale: UiLocale): string | undefined => {
+    if (entry.sectionKey) {
+      const translated = translateFor(targetLocale, entry.sectionKey);
+      if (translated !== entry.sectionKey) {
+        return translated;
+      }
+    }
+    if (!rawSection) {
+      return undefined;
+    }
+    return targetLocale === "zh-CN"
+      ? rawSection
+      : localizeSettingsSectionTitle(pageId, rawSection, targetLocale);
+  };
+  const hintFor = (targetLocale: UiLocale, targetLabel: string): string => {
+    if (!entry.hintKey) {
+      return entry.hint;
+    }
+    const params = { ...(entry.hintParams ?? {}), label: targetLabel };
+    const translated = translateFor(targetLocale, entry.hintKey, params);
+    return translated === entry.hintKey ? entry.hint : translated;
+  };
+  const label = locale === "zh-CN" ? entry.label : labelFor(locale);
+  const section = sectionFor(locale);
+  const hint = locale === "zh-CN" ? entry.hint : hintFor(locale, label);
   const searchParts = new Set<string>();
-  const addSearchText = (value: string | undefined, key?: MessageKey) => {
+  const addSearchText = (value: string | undefined) => {
     if (value) {
       searchParts.add(value);
     }
+  };
+  const addKeyTranslations = (
+    key: MessageKey | undefined,
+    resolve?: (targetLocale: UiLocale) => string | undefined,
+  ) => {
     if (!key) {
       return;
     }
     for (const searchLocale of ["zh-CN", "en-US"] as const) {
-      const translated = translateFor(searchLocale, key);
-      if (translated !== key) {
+      const translated: string | undefined = resolve
+        ? resolve(searchLocale)
+        : translateFor(searchLocale, key);
+      if (translated && translated !== key) {
         searchParts.add(translated);
       }
     }
   };
-  addSearchText(tabTitle, TAB_TITLE_KEYS[pageId]);
+  addSearchText(tabTitle);
+  addKeyTranslations(TAB_TITLE_KEYS[pageId]);
+  addSearchText(entry.label);
+  addKeyTranslations(entry.labelKey, labelFor);
   addSearchText(label);
+  addSearchText(rawSection);
+  addKeyTranslations(entry.sectionKey, sectionFor);
   addSearchText(section);
+  addSearchText(entry.hint);
+  addKeyTranslations(entry.hintKey, (searchLocale) =>
+    hintFor(searchLocale, labelFor(searchLocale)),
+  );
   addSearchText(hint);
-  addSearchText(entry.label, entry.labelKey);
-  addSearchText(rawSection, entry.sectionKey);
-  addSearchText(entry.hint, entry.hintKey);
   const searchText = [...searchParts].join(" ").toLowerCase();
   return {
     label,

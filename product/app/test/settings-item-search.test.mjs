@@ -36,7 +36,7 @@ const {
 const { registerDefaultReaPlugin } = await import(
   "../src-next/features/rea/defaultReaPlugin.ts"
 );
-const { localizeSettingsTabTitle } = await import(
+const { localizeSettingsSearchEntry, localizeSettingsTabTitle, TRANSLATED_SETTINGS_TABS } = await import(
   "../src-next/features/settings/settingsLocale.ts"
 );
 const {
@@ -411,7 +411,7 @@ describe("G2 per-item settings index covers every registered page with real cont
             itemHit.where.startsWith(displayTitle),
             `${pageId} 英文结果 where 应使用本地化页名 "${displayTitle}"，实际 "${itemHit.where}"`,
           );
-          // 页面正文未翻译时，英文界面下中文标签查询仍必须能定位同一个真实控件。
+          // 英文界面下中文标签查询仍必须能定位同一个真实控件；已翻译页展示英文标签，未翻译页保持真实中文文案。
           const first = SETTINGS_ITEM_INDEX[pageId][0];
           const zhUnderEn = searchSettings(tabs, first.label, "en-US");
           const zhHit = zhUnderEn.find(
@@ -421,7 +421,15 @@ describe("G2 per-item settings index covers every registered page with real cont
             zhHit,
             `${pageId} 英文界面下中文查询 "${first.label}" 应仍定位 ${first.anchor}`,
           );
-          assert.equal(zhHit.label, first.label, "未翻译页面应展示真实中文控件文案而非伪造英文");
+          if (TRANSLATED_SETTINGS_TABS.has(pageId)) {
+            assert.equal(
+              zhHit.label,
+              localizeSettingsSearchEntry(pageId, displayTitle, first, "en-US").label,
+              "已翻译页面在英文界面下应展示英文标签并保留中文检索",
+            );
+          } else {
+            assert.equal(zhHit.label, first.label, "未翻译页面应展示真实中文控件文案而非伪造英文");
+          }
         }
       } finally {
         setLocale("zh-CN", { persist: false });

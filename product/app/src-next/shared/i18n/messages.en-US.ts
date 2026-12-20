@@ -29,7 +29,7 @@ export const enUS: Record<MessageKey, string> = {
   "settings.loadFailedDefault": "Failed to load settings module",
   "settings.untranslatedTitle": "This page is not translated into English yet",
   "settings.untranslatedBody":
-    "Only General, Appearance, Editor, Agent, Privacy & Security, and the settings shell are translated so far. Other settings pages and some panels remain in Chinese instead of pretending to be supported.",
+    "Only General, Appearance, Editor, Agent, Privacy & Security, Shortcuts, About, and the settings shell are translated so far. Other settings pages and some panels remain in Chinese instead of pretending to be supported.",
   "settings.wholePage": "Whole page",
   "sections.selectPlaceholder": "Select",
   "sections.itemsCount": "{count} items",
@@ -110,7 +110,7 @@ export const enUS: Record<MessageKey, string> = {
   "general.section.team": "Team",
   "general.language.label": "Software language",
   "general.language.hint":
-    "Simplified Chinese by default. Your choice applies immediately and becomes the global preference for AI replies and tool descriptions. Only Simplified Chinese and English are offered: English currently covers General settings, Appearance, Editor, Agent, Privacy & Security, the settings shell, and the workbench core; other settings pages and some panels remain in Chinese.",
+    "Simplified Chinese by default. Your choice applies immediately and becomes the global preference for AI replies and tool descriptions. Only Simplified Chinese and English are offered: English currently covers General settings, Appearance, Editor, Agent, Privacy & Security, Shortcuts, About, the settings shell, and the workbench core; other settings pages and some panels remain in Chinese.",
   "general.language.option.zh": "简体中文 (zh-CN)",
   "general.language.option.en": "English (en-US)",
   "general.language.saved":
@@ -429,6 +429,127 @@ export const enUS: Record<MessageKey, string> = {
     "The real value TerminalPanel uses when creating xterm. 1.4 终端行高 行高 terminal line height",
   "search.editor.scrollback.hint":
     "TerminalPanel currently fixes scrollback; no settings port is connected yet. 终端往上翻最多能看到多少行。3,500 行 回滚行数 回滚 行数 scrollback 终端 scrollback lines",
+
+  // ---- Shortcuts settings ----
+  "shortcuts.title": "Keyboard Shortcuts",
+  "shortcuts.description":
+    "View and customize keyboard shortcuts. Click the Change button, then press a new key combination (press Esc to cancel).",
+  "shortcuts.custom": "Custom",
+  "shortcuts.unbound": "Unbound",
+  "shortcuts.change": "Change",
+  "shortcuts.recording": "Press keys…",
+  "shortcuts.resetAll": "Restore all defaults",
+  "shortcuts.changeAria": "Change shortcut for {label}",
+  "shortcuts.recordingAria": "Recording shortcut for {label}; press Esc to cancel",
+  "shortcuts.loadError":
+    "Failed to read keyboard shortcut settings. Check storage and retry or restore defaults.",
+  "shortcuts.unknownError": "Unknown error",
+  "shortcuts.toast.reset": "Default shortcuts restored",
+  "shortcuts.toast.resetFailed": "Failed to restore default shortcuts",
+  "shortcuts.toast.saveFailed": "Failed to save shortcut: {message}",
+  "shortcuts.action.file.openFolder": "Open Folder",
+  "shortcuts.action.file.newFile": "New File",
+  "shortcuts.action.file.connectRemote": "Connect Remote Machine",
+  "shortcuts.action.file.newChat": "New Chat",
+  "shortcuts.action.file.settings": "Open Settings",
+  "shortcuts.action.view.toggleTerminal": "Toggle Terminal",
+  "shortcuts.action.view.quickOpen": "Quick Open",
+  "shortcuts.action.file.save": "Save File",
+  "shortcuts.action.file.closeTab": "Close File",
+  "shortcuts.action.view.files": "File Manager",
+  "shortcuts.action.view.toggleSidebar": "Toggle Sidebar",
+  "shortcuts.action.view.explorer": "Show Explorer",
+  "shortcuts.action.view.globalSearch": "Show Search",
+  "shortcuts.action.tools.openGit": "Show Source Control",
+  "shortcuts.action.view.assistant": "Toggle AI Assistant",
+  "shortcuts.action.view.commands": "Command Palette",
+  "shortcuts.action.view.toggleTheme": "Toggle Light/Dark Theme",
+  "shortcuts.action.view.toggleMode": "Interface Mode Settings",
+  "shortcuts.action.view.editor": "Return to Editor",
+  "shortcuts.action.view.focusChat": "Ask Assistant",
+  "shortcuts.action.view.toggleRightPanel": "Toggle Browser Preview",
+  "shortcuts.action.tools.runActiveFile": "Run Current File",
+  "shortcuts.action.tools.openWorkflow": "Open Workflow",
+  "shortcuts.action.tools.openDatabase": "Open Database Tool",
+  "shortcuts.action.tools.openRea": "Open REA",
+  "shortcuts.action.tools.openSsh": "SSH Remote",
+  "shortcuts.action.tools.openProxy": "Proxy Capture",
+  "shortcuts.action.tools.refreshModels": "Refresh Model List",
+  "shortcuts.action.help.shortcuts": "Keyboard Shortcuts Page",
+  "shortcuts.action.help.about": "About OpenLumind",
+  "shortcuts.action.help.diagnostics": "System Diagnostics",
+  "shortcuts.action.help.checkUpdates": "Check for Updates",
+  "shortcuts.action.tools.openExtensions": "Open Extensions",
+  "shortcuts.action.ui.escape": "Close Overlay / Go Back",
+  "shortcuts.search.actionWithDefaults":
+    "{label}: keyboard shortcut action, defaults {combos}; click Change on this row to record a new binding. shortcut keybinding {englishWords}",
+  "shortcuts.search.actionNoDefault":
+    "{label}: keyboard shortcut action, no default binding; click Change on this row to record a new binding. shortcut keybinding {englishWords}",
+  "shortcuts.search.reset":
+    "Clear all custom keybindings and restore default shortcut bindings. shortcut reset restore defaults",
+
+  // ---- About settings ----
+  "about.title": "About",
+  "about.description": "Version, update checks, documentation, and runtime architecture.",
+  "about.heroAria": "{brand} version",
+  "about.heroTitle":
+    "Version v{version} · {track} · AI-native code editor and local development workbench",
+  "about.section.version": "Version & Updates",
+  "about.section.architecture": "Runtime Architecture",
+  "about.section.gaps": "Not Yet Connected",
+  "about.version.label": "App version",
+  "about.version.hint":
+    "Read dynamically from build metadata; hard-coding version numbers in settings is forbidden.",
+  "about.updates.label": "Check for Updates",
+  "about.updates.defaultHint": "Click Check for Updates to view the real update service status.",
+  "about.updates.noPortHint":
+    "updaterPort is not injected, so update check results cannot be fabricated.",
+  "about.updates.button.downloadAndInstall": "Download & Install",
+  "about.updates.button.relaunch": "Restart Now",
+  "about.updates.button.check": "Check",
+  "about.updates.button.checking": "Checking…",
+  "about.updates.badge.idle": "Not Checked Yet",
+  "about.updates.badge.checking": "Checking…",
+  "about.updates.badge.available": "Update Available",
+  "about.updates.badge.upToDate": "Up to Date",
+  "about.updates.badge.downloading": "Downloading",
+  "about.updates.badge.ready": "Restart to Apply",
+  "about.updates.badge.error": "Check Failed",
+  "about.updates.badge.disabled": "Disabled",
+  "about.docs.label": "Documentation",
+  "about.docs.hint":
+    "The original online documentation entry needs an external-link opening port; only the gap is shown here, with no unusable Open button.",
+  "about.docs.value": "Pending integration",
+  "about.track.label": "Frontend Track",
+  "about.track.hint": "Source-only build and architecture boundary gates.",
+  "about.track.value": "{track} (source-only build)",
+  "about.developer.label": "Development & Maintenance",
+  "about.developer.hint": "Current build metadata.",
+  "about.platform.label": "Runtime Host",
+  "about.platform.hint": "Host platform and UI stack.",
+  "about.gaps.onlineDocs.title": "Online Documentation Entry",
+  "about.gaps.onlineDocs.detail":
+    "Missing a security-validated port for opening local documents or websites.",
+  "about.gaps.legacyCleanup.title": "Clean Up Legacy Leftovers",
+  "about.gaps.legacyCleanup.detail":
+    "Cleanup deletes files on the user's machine and requires a separate maintenance flow with explicit authorization.",
+
+  // ---- Search index (about rows) ----
+  "search.about.version.hint":
+    "Read dynamically from build metadata; version numbers must not be hard-coded in settings. Version App version",
+  "search.about.updates.hint":
+    "Click Check for Updates to view the real update service status. Prompts you to install when a new version is available. Check for Updates Update Upgrade Version",
+  "search.about.docs.hint":
+    "User guide and FAQ. The original online documentation entry needs an external-link opening port. Documentation Help User Guide",
+  "search.about.track.hint":
+    "Source-only build and architecture boundary gates. Frontend Track track next",
+  "search.about.developer.hint":
+    "Current build metadata. Development & Maintenance developer luobinger",
+  "search.about.platform.hint": "Host platform and UI stack. Runtime Host platform",
+  "search.about.onlineDocs.hint":
+    "Missing a security-validated port for opening local documents or websites. Online Documentation Documentation Entry",
+  "search.about.legacyCleanup.hint":
+    "Cleanup deletes files on the user's machine and requires a separate maintenance flow with explicit authorization. Cleanup Legacy Leftovers",
 
   // ---- Agent settings ----
   "agent.description":
