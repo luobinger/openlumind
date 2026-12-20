@@ -80,6 +80,7 @@ ruzstd = "0.8"
 sevenz-rust2 = "0.21.4"
 csv = "1"
 chardetng = "0.1"
+openlumind-legacy-compat = { path = "../../legacy-compat", optional = true }
 
 [target.'cfg(windows)'.dependencies]
 # 读 HKLM/HKCU 的 Environment 键。Windows 从不改写运行中进程的环境块，只广播
@@ -101,7 +102,7 @@ macos-private-api = ["tauri/macos-private-api"]
 custom-protocol = ["tauri/custom-protocol"]
 devtools = ["tauri/devtools"]
 # Compatibility aliases strictly for the frozen legacy frontend; never enabled in Next builds.
-legacy-compat = []
+legacy-compat = ["dep:openlumind-legacy-compat"]
 
 [dev-dependencies]
 # 仅测试用：直接构造 reqwest::Response（reqwest 实现了 From<http::Response<T>>），

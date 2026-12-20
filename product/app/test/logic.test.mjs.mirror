@@ -25831,7 +25831,7 @@ test("debate 工具会保留立场参数并走并行报告 + 裁判汇总路径"
 });
 
 test("Rust tauri::command 全部在 lib.rs invoke_handler 注册", () => {
-  const handler = TAURI_LIB.match(/\.invoke_handler\(tauri::generate_handler!\[([\s\S]*?)\]\)/)?.[1] || "";
+  const handler = TAURI_LIB.match(/tauri::generate_handler!\[([\s\S]*?)\]/)?.[1] || "";
   assert.ok(handler, "找不到 tauri::generate_handler! 注册表");
   const registered = new Set(
     [...handler.matchAll(/(?:^|,)\s*(?:#\[[\s\S]*?\]\s*)?(?:[a-z_][a-z0-9_]*::)*([a-z_][a-z0-9_]*)\s*(?=,|$)/gm)]

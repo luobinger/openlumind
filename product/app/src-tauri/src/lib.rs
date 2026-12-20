@@ -386,7 +386,7 @@ pub fn run() {
         });
     }
 
-    builder
+    let builder = builder
         .setup(|app| {
             #[cfg(desktop)]
             app.handle()
@@ -569,8 +569,8 @@ pub fn run() {
         .manage(lsp::LspManager::default())
         .manage(debug::DebugManager::default())
         .manage(proxy::ProxyState::default())
-        .manage(watcher::WatcherState::default())
-        .invoke_handler(tauri::generate_handler![
+        .manage(watcher::WatcherState::default());
+    let invoke_handler = tauri::generate_handler![
             cleanup::cleanup_scan,
             cleanup::cleanup_apply,
             files::register_workspace_root,
@@ -1104,10 +1104,6 @@ pub fn run() {
             media_tools::skills_fetch_file,
             media_tools::openlumind_pack,
             media_tools::openlumind_unpack,
-            #[cfg(feature = "legacy-compat")]
-            media_tools::mdo_pack,
-            #[cfg(feature = "legacy-compat")]
-            media_tools::mdo_unpack,
             media_tools::software_inventory,
             media_tools::run_ffmpeg,
             media_tools::transform_image,
@@ -1143,7 +1139,11 @@ pub fn run() {
             rea_module::rea_install_managed,
             rea_module::rea_uninstall_managed,
             rea_module::rea_run_doctor,
-        ])
+        ];
+    #[cfg(feature = "legacy-compat")]
+    let invoke_handler = wrap_legacy_compat_handler(invoke_handler);
+    builder
+        .invoke_handler(invoke_handler)
         .build(context)
         .expect("error while building OpenLumind")
         .run(|handle, event| {
@@ -1224,6 +1224,55 @@ pub fn run() {
                 _ => {}
             }
         });
+}
+
+#[cfg(feature = "legacy-compat")]
+fn wrap_legacy_compat_handler(
+    base: impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static,
+) -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
+    move |invoke| {
+        let Some(cmd) = openlumind_legacy_compat::match_pack_command(invoke.message.command())
+        else {
+            return base(invoke);
+        };
+        let payload = match invoke.message.payload() {
+            tauri::ipc::InvokeBody::Json(value) => value.clone(),
+            tauri::ipc::InvokeBody::Raw(_) => {
+                invoke
+                    .resolver
+                    .invoke_error(tauri::ipc::InvokeError::from("invalid JSON payload"));
+                return true;
+            }
+        };
+        let resolver = invoke.resolver;
+        tauri::async_runtime::spawn(async move {
+            match cmd {
+                openlumind_legacy_compat::LegacyPackCommand::Pack => {
+                    match openlumind_legacy_compat::parse_pack_args(&payload) {
+                        Ok((files, out_path)) => {
+                            resolver.respond(
+                                media_tools::openlumind_pack(files, out_path)
+                                    .map_err(tauri::ipc::InvokeError::from),
+                            );
+                        }
+                        Err(err) => resolver.invoke_error(tauri::ipc::InvokeError::from(err)),
+                    }
+                }
+                openlumind_legacy_compat::LegacyPackCommand::Unpack => {
+                    match openlumind_legacy_compat::parse_unpack_args(&payload) {
+                        Ok(path) => {
+                            resolver.respond(
+                                media_tools::openlumind_unpack(path)
+                                    .map_err(tauri::ipc::InvokeError::from),
+                            );
+                        }
+                        Err(err) => resolver.invoke_error(tauri::ipc::InvokeError::from(err)),
+                    }
+                }
+            }
+        });
+        true
+    }
 }
 
 #[cfg(all(test, desktop))]

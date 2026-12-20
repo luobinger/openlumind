@@ -3425,6 +3425,7 @@ dependencies = [
  "objc2-core-location",
  "objc2-foundation",
  "once_cell",
+ "openlumind-legacy-compat",
  "p384",
  "pdf-extract",
  "portable-pty",
@@ -4191,6 +4192,14 @@ dependencies = [
  "dunce",
  "is-wsl",
  "libc",
+]
+
+[[package]]
+name = "openlumind-legacy-compat"
+version = "1.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

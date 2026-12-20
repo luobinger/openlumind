@@ -278,10 +278,6 @@ export function parseGenerateHandler(libRsPath) {
       const modulePath = lastSep >= 0 ? entry.slice(0, lastSep) : "root";
       const commandName = lastSep >= 0 ? entry.slice(lastSep + 2) : entry;
       const topModule = modulePath === "root" ? "root" : modulePath.split("::")[0];
-      if (pendingCfg && /feature\s*=\s*"legacy-compat"/.test(pendingCfg)) {
-        pendingCfg = null;
-        continue;
-      }
       commands.push({
         fullPath: entry,
         modulePath,
@@ -602,6 +598,7 @@ export function extractRustStructsAndEnums(srcDir) {
       for (const rawField of splitTopLevelComma(body)) {
         const lines = rawField.trim();
         if (!lines || /#\[serde\([^)]*\bskip\b/.test(lines)) continue;
+        if (/#\[cfg\([^)]*feature\s*=\s*"legacy-compat"/.test(lines)) continue;
         const fieldRenameMatch = lines.match(/#\[serde\([^)]*rename\s*=\s*"([^"]+)"/);
         const withoutAttrs = lines.replace(/(?:#\[[^\]]*\]\s*)+/g, "").trim();
         const fieldMatch = withoutAttrs.match(

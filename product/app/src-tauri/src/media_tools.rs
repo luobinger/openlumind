@@ -167,18 +167,6 @@ pub fn openlumind_unpack(path: String) -> Result<Value, String> {
     Ok(json!({ "ok": true, "files": entries }))
 }
 
-#[cfg(feature = "legacy-compat")]
-#[tauri::command(async)]
-pub fn mdo_pack(files: Vec<String>, out_path: String) -> Result<String, String> {
-    openlumind_pack(files, out_path)
-}
-
-#[cfg(feature = "legacy-compat")]
-#[tauri::command(async)]
-pub fn mdo_unpack(path: String) -> Result<Value, String> {
-    openlumind_unpack(path)
-}
-
 /// Probe installed local developer runtimes and CLI tools.
 #[tauri::command(async)]
 pub fn software_inventory() -> Value {

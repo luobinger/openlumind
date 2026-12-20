@@ -362,8 +362,10 @@ pub struct AiConfig {
     pub ide_route_id: Option<String>,
     /// 上下文压缩档位（"1m"/"2m"/"5m"），仅向本地受信任网关透传。
     #[serde(default)]
-    #[cfg_attr(feature = "legacy-compat", serde(alias = "michaelCompression"))]
     pub openlumind_compression: Option<String>,
+    #[cfg(feature = "legacy-compat")]
+    #[serde(flatten, default)]
+    pub compat: openlumind_legacy_compat::AiConfigCompat,
     /// 上一轮网关签发的前缀引用，本轮原样回发。
     ///
     /// 这条腿决定 2m/5m 能不能真的达到：有它，线路体积正比于**新增内容**；没有它，
@@ -929,6 +931,18 @@ fn deliver_relay_events(events: Vec<serde_json::Value>, redaction: &crate::secre
     let events = restore_relay_events(events, redaction)?;
     for event in events { on_event.send(event).map_err(|_| "AI_EVENT_DELIVERY")?; }
     Ok(())
+}
+
+fn effective_compression(config: &AiConfig) -> Option<&str> {
+    let primary = config.openlumind_compression.as_deref();
+    #[cfg(feature = "legacy-compat")]
+    {
+        primary.or(config.compat.compression())
+    }
+    #[cfg(not(feature = "legacy-compat"))]
+    {
+        primary
+    }
 }
 
 async fn ai_chat_inner(mut config: AiConfig, messages: Vec<serde_json::Value>, tools: Option<Vec<serde_json::Value>>, on_event: Channel<AiEvent>) -> Result<(), String> {
@@ -1549,9 +1563,7 @@ fn with_ide_headers(rb: reqwest::RequestBuilder, config: &AiConfig) -> reqwest::
     }
     // 只放行已知档位。网关侧还会按配置再钳一次，这里的白名单是防止把任意字符串
     // 当档位发出去。
-    if let Some(tier) = config
-        .openlumind_compression
-        .as_deref()
+    if let Some(tier) = effective_compression(config)
         .map(str::trim)
         .filter(|s| matches!(*s, "1m" | "2m" | "5m"))
     {
@@ -2250,6 +2262,8 @@ mod ide_header_tests {
             ide_semantic_profile: Some("2.5:engineering,design,existing_project".into()),
             ide_region: None,
             openlumind_compression: None,
+            #[cfg(feature = "legacy-compat")]
+            compat: Default::default(),
             mc_prefix: None,
             mc_prefix_covered: None,
             ide_timezone: Some("America/Los_Angeles".into()),
@@ -2823,6 +2837,8 @@ mod stream_timeout_tests {
             ide_semantic_profile: None,
             ide_region: None,
             openlumind_compression: None,
+            #[cfg(feature = "legacy-compat")]
+            compat: Default::default(),
             mc_prefix: None,
             mc_prefix_covered: None,
             ide_timezone: None,
@@ -5035,7 +5051,9 @@ async fn ai_chat_stream(
             .or_else(|| {
                 #[cfg(feature = "legacy-compat")]
                 {
-                    resp.headers().get("x-mide-retry-elsewhere")
+                    resp.headers().get(openlumind_legacy_compat::legacy_header_name(
+                        openlumind_legacy_compat::LegacyHeader::RetryElsewhere,
+                    ))
                 }
                 #[cfg(not(feature = "legacy-compat"))]
                 {
@@ -5064,7 +5082,9 @@ async fn ai_chat_stream(
         .or_else(|| {
             #[cfg(feature = "legacy-compat")]
             {
-                resp.headers().get("x-michael-compression-prefix")
+                resp.headers().get(openlumind_legacy_compat::legacy_header_name(
+                    openlumind_legacy_compat::LegacyHeader::CompressionPrefix,
+                ))
             }
             #[cfg(not(feature = "legacy-compat"))]
             {
@@ -5084,7 +5104,9 @@ async fn ai_chat_stream(
             .or_else(|| {
                 #[cfg(feature = "legacy-compat")]
                 {
-                    resp.headers().get("x-michael-compression-covered")
+                    resp.headers().get(openlumind_legacy_compat::legacy_header_name(
+                        openlumind_legacy_compat::LegacyHeader::CompressionCovered,
+                    ))
                 }
                 #[cfg(not(feature = "legacy-compat"))]
                 {
@@ -5108,7 +5130,9 @@ async fn ai_chat_stream(
         .or_else(|| {
             #[cfg(feature = "legacy-compat")]
             {
-                resp.headers().get("x-mide-endpoint")
+                resp.headers().get(openlumind_legacy_compat::legacy_header_name(
+                    openlumind_legacy_compat::LegacyHeader::Endpoint,
+                ))
             }
             #[cfg(not(feature = "legacy-compat"))]
             {
