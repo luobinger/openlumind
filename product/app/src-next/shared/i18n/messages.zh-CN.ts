@@ -25,7 +25,7 @@ export const zhCN = {
   "settings.loadFailed": "设置页加载失败：{message}",
   "settings.loadFailedDefault": "设置模块加载失败",
   "settings.untranslatedTitle": "此页尚未提供 English 翻译",
-  "settings.untranslatedBody": "当前仅通用设置与设置页框架支持英文；本页内容仍以简体中文显示，未翻译部分不会伪装成已支持。",
+  "settings.untranslatedBody": "当前仅通用设置、智能体、隐私与安全与设置页框架支持英文；其他设置页与部分面板仍为中文，未翻译部分不会伪装成已支持。",
   "settings.wholePage": "整页",
   "sections.selectPlaceholder": "请选择",
   "sections.itemsCount": "{count} 项",
@@ -88,7 +88,7 @@ export const zhCN = {
   "general.section.team": "团队",
   "general.language.label": "软件语言",
   "general.language.hint":
-    "默认简体中文；选择后会立即应用并作为 AI 回复与工具说明的全局语言偏好。当前仅提供简体中文与 English：English 已覆盖通用设置、设置页框架与工作台核心，其他设置页与部分面板仍为中文。",
+    "默认简体中文；选择后会立即应用并作为 AI 回复与工具说明的全局语言偏好。当前仅提供简体中文与 English：English 已覆盖通用设置、智能体、隐私与安全、设置页框架与工作台核心，其他设置页与部分面板仍为中文。",
   "general.language.option.zh": "简体中文 (zh-CN)",
   "general.language.option.en": "English (en-US)",
   "general.language.saved": "界面语言偏好已保存；编辑器自带菜单在下次重载后生效。",
@@ -143,6 +143,236 @@ export const zhCN = {
     "开启后，OpenLumind 可将任务拆分为多个子智能体并行处理，多模型并行。团队 多智能体 子智能体 team",
   "search.general.reset.hint":
     "外观和编辑器的选项回到初始值，AI 模型相关的开关不受影响。恢复默认设置 恢复默认 重置 语言 缩放 通知 主题 阅读 编辑器 外观",
+
+  // ---- Agent settings ----
+  "agent.description": "AI 怎么跟你说话、干活前问不问你、让不让你看着、一次派几个智能体。",
+  "agent.section.speaking": "说话时",
+  "agent.section.working": "干活时",
+  "agent.section.workflow": "工作流",
+  "agent.section.worktrees": "留下来的工作树",
+  "agent.speakingStyle.label": "说话风格",
+  "agent.speakingStyle.hint":
+    "AI 跟你说话的方式：照现在这样、更像真人，或者再带上梗和玩笑。标准 / 自然 / 活泼三档尚未持久化到设置端口，也不会在本页伪造切换结果。",
+  "agent.approvalNotice.title": "当前真实审批策略",
+  "agent.approvalNotice.body":
+    "工具执行默认经过五项安全门禁与审批队列；危险命令在非 full 模式下必须确认或被「高危命令拦截」直接阻断，工作区外写入按路径门禁直接拒绝或请求审批。",
+  "agent.approval.label": "改动前审批",
+  "agent.approval.hint":
+    "写文件、删除、运行命令前先问你。自动 / 询问 / 严格三档默认审批模式与高危命令拦截在「隐私与安全」页签保存。",
+  "agent.approval.value": "真实门禁 · 审批队列",
+  "agent.riskCheck.label": "直接改时先判风险",
+  "agent.riskCheck.hint":
+    "不需要审批时，跑命令、删除、推送、碰项目外面这类步骤，先让当前模型看一眼：有风险的拦下、把原因告诉智能体。next 尚未接入风险判定开关。",
+  "agent.follow.label": "实时跟随",
+  "agent.follow.hint":
+    "开启后，智能体干活时会自动打开相关文件、终端或面板，让你看到每一步。当前由用户手动切换文件、终端与右侧面板，自动跟随尚未接入。",
+  "agent.newTask.label": "新任务",
+  "agent.newTask.hint":
+    "你让 AI 做一件和这段对话无关的新活时怎么办（每次问我 / 总在当前会话做 / 总开新会话）。目前固定使用当前会话与手动新建对话。",
+  "agent.initiative.label": "主动性",
+  "agent.initiative.hint":
+    "AI 在你说的之外多做多少（中（默认） / 高）。缺少偏好持久化与运行时读取端口。",
+  "agent.git.label": "Git",
+  "agent.git.hint":
+    "智能体提交、推送、开 PR 之前问不问你。Git 面板支持真实操作，但尚未暴露可持久化的提交/推送审批策略。",
+  "agent.coauthor.label": "提交署名",
+  "agent.coauthor.hint":
+    "AI 建的提交和 PR 里署上 OpenLumind（Co-authored-by）。缺少提交署名开关与写入链路。",
+  "agent.dynamicWorkflow.label": "动态工作流",
+  "agent.dynamicWorkflow.hint":
+    "让 AI 一次编排一批智能体去做。next 已装配 declarative workflow 与 test_flow 运行器，但缺少自动编排开关与每轮模型调用入口。",
+  "agent.ultracode.label": "ultracode 关键词",
+  "agent.ultracode.hint":
+    "消息里写 ultracode，这一轮就编排一批智能体去做。缺少前端关键词消费和规模策略端口。",
+  "agent.workflowScale.label": "工作流规模",
+  "agent.workflowScale.hint":
+    "AI 写工作流时一次大约派几个智能体（中（10 个以内））。缺少规模策略持久化端口。",
+  "agent.worktrees.label": "留下来的工作树",
+  "agent.worktrees.hint":
+    "会话、子智能体在这个文件夹里开的工作树，还在磁盘上的都在这里。缺少工作树清理与「清理干净的」列表接口。",
+  "agent.dailyReminder.label": "每天一张提醒卡",
+  "agent.dailyReminder.hint":
+    "开着时，对话区那句「接下来做什么？」下面列出最近停在半路的活、昨天以来跑过的定时任务。不推通知。尚未实现半途任务与定时任务汇总卡。",
+  "agent.connections.label": "它能用的连接",
+  "agent.connections.hint":
+    "接上的每个服务（邮箱、日历……）：服务声明只读的工具一直能用；会发送或修改东西的，由你定它能做到哪一步。MCP 的真实连接与审批配置已接入 MCP 页，但原版逐服务策略模型尚未落地。",
+
+  // ---- Search index (agent rows) ----
+  "search.agent.speakingStyle.hint":
+    "AI 跟你说话的方式：照现在这样、更像真人，或者再带上梗和玩笑。标准 自然 活泼 说话风格 语气 风格",
+  "search.agent.approval.hint":
+    "写文件、删除、运行命令前先问你。自动 / 询问 / 严格三档默认审批模式与高危命令拦截在隐私与安全页签保存。审批 改动前审批 门禁 审批队列 自动 询问 严格 approval command dangerous",
+  "search.agent.riskCheck.hint":
+    "不需要审批时，跑命令、删除、推送、碰项目外面这类步骤，先让当前模型看一眼：有风险的拦下、把原因告诉智能体。未接入 风险 拦截 模型",
+  "search.agent.follow.hint":
+    "开启后，智能体干活时会自动打开相关文件、终端或面板，让你看到每一步。未接入 跟随 自动跟随",
+  "search.agent.newTask.hint":
+    "你让 AI 做一件和这段对话无关的新活时怎么办。每次问我 总在当前会话做 总开新会话 新任务 新会话",
+  "search.agent.initiative.hint":
+    "AI 在你说的之外多做多少。中（默认） 高 主动性",
+  "search.agent.git.hint":
+    "智能体提交、推送、开 PR 之前问不问你。单个会话可以在 Git 窗格最底下另设。Git 提交 推送 PR 审批 不问",
+  "search.agent.coauthor.hint":
+    "AI 建的提交和 PR 里署上 OpenLumind。提交署名 Co-authored-by 署名 提交",
+  "search.agent.dynamicWorkflow.hint":
+    "让 AI 一次编排一批智能体去做。动态工作流 编排 智能体 工作流",
+  "search.agent.ultracode.hint":
+    "消息里写 ultracode，这一轮就编排一批智能体去做。ultracode 关键词 工作流",
+  "search.agent.workflowScale.hint":
+    "AI 写工作流时一次大约派几个智能体。中（10 个以内） 工作流规模 规模 子智能体",
+  "search.agent.worktrees.hint":
+    "会话、子智能体在这个文件夹里开的工作树，还在磁盘上的都在这里。未接入 工作树 worktree 清理",
+  "search.agent.dailyReminder.hint":
+    "开着时，对话区那句「接下来做什么？」下面列出最近停在半路的活、昨天以来跑过的定时任务。不推通知。提醒卡 提醒 定时任务 停在半路",
+  "search.agent.connections.hint":
+    "接上的每个服务（邮箱、日历……）：服务声明只读的工具一直能用；会发送或修改东西的，由你定它能做到哪一步。连接 服务权限 邮箱 日历 MCP",
+
+  // ---- Privacy & Security settings ----
+  "security.description":
+    "哪些内容能发给模型，AI 的命令能连到哪里，以及本机权限、边界与密钥引用。",
+  "security.refresh": "刷新安全状态",
+  "security.section.companyData": "公司资料保护",
+  "security.section.workData": "工作与数据",
+  "security.section.beforeModel": "发给模型之前",
+  "security.section.vault": "密钥库",
+  "security.section.network": "AI 的网络",
+  "security.section.devices": "我的设备",
+  "security.section.logs": "运行日志",
+  "security.section.desktop": "桌面权限与沙箱",
+  "security.companyData.label": "保护公司资料",
+  "security.companyData.hint":
+    "开启后打码更严，你列出的文件也不会发给云端模型。关着时照常打码密钥、口令和敏感词。缺少云端模型禁读路径、核心代码模型路由与公司资料策略存储。",
+  "security.approvalNotice.title": "审批与高危命令策略",
+  "security.approvalNotice.body":
+    "工具调用按“作用域 → 凭据 → 路径 → 命令 → 出网”顺序经过五项门禁。危险命令在 default / auto 模式下始终请求审批或按下方开关直接阻断；工作区外写入默认拒绝，跨域出网或凭据泄漏会优先拦截。",
+  "security.workspaceRoots.label": "工作区可写根目录",
+  "security.workspaceRoots.hintEmpty":
+    "当前尚未打开工作区；没有登记根目录时，写入类路径门禁会 fail-closed。",
+  "security.workspaceRoots.countZero": "0 个",
+  "security.badge.registered": "已登记",
+  "security.gates.label": "五项安全门禁",
+  "security.gates.hint":
+    "core/security/gates.ts 已被 ChatOrchestrator 与子智能体运行时直接调用。",
+  "security.badge.active": "真实生效",
+  "security.approval.label": "改动前审批",
+  "security.approval.hint":
+    "选择会立即保存到本机安全设置；决定写入文件、运行命令等敏感工具时默认先询问还是直接执行。",
+  "security.approval.groupAria": "默认审批模式",
+  "security.approval.auto.title": "自动",
+  "security.approval.auto.desc": "低风险工具直接执行，仅拦截高危命令",
+  "security.approval.ask.title": "询问（推荐）",
+  "security.approval.ask.desc": "写入文件或执行命令前请求确认",
+  "security.approval.strict.title": "严格",
+  "security.approval.strict.desc": "所有外部修改与 Shell 操作均需人工审批",
+  "security.dangerous.label": "高危命令拦截",
+  "security.dangerous.hint":
+    "开启后直接阻断递归强删、提权、磁盘擦除及覆盖远端历史等危险指令；关闭后危险指令仍需人工审批，不会自动放行。",
+  "security.sandbox.label": "本地沙箱",
+  "security.sandbox.hint":
+    "sandbox_available 返回当前宿主是否具备隔离执行能力。",
+  "security.badge.undetected": "未检测",
+  "security.badge.available": "可用",
+  "security.badge.unavailable": "不可用",
+  "security.sensitiveTerms.label": "发出前替换的敏感词",
+  "security.sensitiveTerms.hint":
+    "公司名、客户名这类词先换成代号再发给模型。core/security 具备凭据脱敏，但尚未接入用户自定义敏感词表。",
+  "security.machineProfile.label": "把这台电脑的状况告诉 AI",
+  "security.machineProfile.hint":
+    "机型、内存、电量、装了哪些浏览器和软件、连着的设备；说到桌面和下载时带上文件名。缺少机器画像采集与注入开关。",
+  "security.accountProfile.label": "把我登录着的账号告诉 AI",
+  "security.accountProfile.hint":
+    "gh、git、云和部署命令行、shell 里的密钥变量名、存过的 SSH 服务器和数据库。缺少账号画像采集与注入开关。",
+  "security.rawConversation.label": "对话里的内容不打码",
+  "security.rawConversation.hint":
+    "打开后你在对话里贴的密钥原样交给模型。未实现对话原文放行开关；当前默认始终打码。",
+  "security.vault.errorTitle": "密钥引用读取失败",
+  "security.vault.errorDetail": "读取凭据引用列表失败：{message}",
+  "security.vaultStored.label": "存着的密钥",
+  "security.vaultStored.hintLoading": "正在通过 secret_vault_list 读取名称与状态。",
+  "security.vaultStored.hintEmptyList":
+    "存在系统钥匙串里，每个对话都能用；AI 只知道名字。凭据库中暂无已登记的密钥引用（只展示名称和备注，绝不回显明文）。",
+  "security.vaultStored.hintEmptyPreview":
+    "存在系统钥匙串里，每个对话都能用；AI 只知道名字。网页预览无法读取桌面凭据库；连接桌面端后展示真实引用名称与状态。",
+  "security.vaultStored.hintReady":
+    "存在系统钥匙串里，每个对话都能用；AI 只知道名字（只展示名称和备注，绝不回显明文）。",
+  "security.vault.loading": "读取中…",
+  "security.badge.configured": "已配置",
+  "security.vault.hintPrefix": "提示：{hint}",
+  "security.vault.fallbackHint": "已登记凭据引用",
+  "security.allowlist.label": "允许 AI 发送到的地址",
+  "security.allowlist.hint":
+    "往这些地址发项目文件和密钥不拦。SSRF 守卫真实生效，但缺少用户维护的允许名单。",
+  "security.blocklist.label": "AI 不许打开的网站",
+  "security.blocklist.hint":
+    "名单上的网站，AI 在内置浏览器和你的 Chrome 里都不打开、不读。SSRF 守卫真实生效，但缺少用户维护的阻止名单。",
+  "security.lockdown.label": "锁定模式：AI 的命令不许联网",
+  "security.lockdown.hint":
+    "AI 跑的命令连不出外网，npm install 这类也会断。缺少系统级网络隔离运行态与切换端口。",
+  "security.deviceName.label": "这台电脑叫什么",
+  "security.deviceName.hint":
+    "你的其他设备和 AI 用这个名字叫它。缺少设备发现、命名与配对码连接接口。",
+  "security.remoteDevice.label": "允许我的其他设备操作这台电脑",
+  "security.remoteDevice.hint":
+    "默认不允许，只有坐在这台电脑前的人能打开。缺少远程设备连接接口。",
+  "security.helpOthers.label": "帮别人",
+  "security.helpOthers.hint":
+    "输入对方念给你的码。他的电脑会出现在上面的列表里，一个钟头后自己消失。缺少设备发现与配对码连接接口。",
+  "security.runtimeLogs.label": "发送运行日志",
+  "security.runtimeLogs.hint":
+    "你说哪里出了问题时，我们能直接看到当时发生了什么。本地日志尾可读，但远端遥测上传与 30 天留存链路尚未接入。",
+  "security.accessibility.label": "辅助功能",
+  "security.accessibility.hint": "控制鼠标键盘与可访问性树的系统权限。",
+  "security.screenRecording.label": "屏幕录制",
+  "security.screenRecording.hint": "截屏与 OCR 所需的系统权限。",
+  "security.automation.label": "自动化（Apple Events）",
+  "security.automation.hint": "驱动 System Events 所需权限。",
+  "security.badge.authorized": "已授权",
+  "security.badge.unauthorized": "未授权",
+  "security.badge.identityPinned": "签名绑定本次构建",
+
+  // ---- Search index (security rows) ----
+  "search.security.companyData.hint":
+    "开启后打码更严，你列出的文件也不会发给云端模型。关着时照常打码密钥、口令和敏感词。公司资料保护 打码 密钥 敏感词 云端模型",
+  "search.security.workspaceRoots.hint":
+    "当前尚未打开工作区；没有登记根目录时，写入类路径门禁会 fail-closed。工作区 根目录 可写 边界 0 个",
+  "search.security.gates.hint":
+    "core/security/gates.ts 已被 ChatOrchestrator 与子智能体运行时直接调用。五项安全门禁 作用域 凭据 路径 命令 出网 真实生效",
+  "search.security.approval.hint":
+    "写入文件、运行命令前先询问。自动 / 询问 / 严格三档默认审批模式保存在本机安全设置。审批 改动前审批 自动模式 自动 询问 严格 approval mode auto ask strict",
+  "search.security.dangerous.hint":
+    "直接阻断递归强删、提权、磁盘擦除及覆盖远端历史等危险指令；关闭后危险指令仍需人工审批。高危命令 拦截 危险指令 递归强删 提权 磁盘擦除 dangerous command block",
+  "search.security.sandbox.hint":
+    "sandbox_available 返回当前宿主是否具备隔离执行能力。本地沙箱 沙箱 sandbox",
+  "search.security.sensitiveTerms.hint":
+    "公司名、客户名这类词先换成代号再发给模型。发出前替换的敏感词 敏感词 打码 占位符 云端模型",
+  "search.security.machineProfile.hint":
+    "机型、内存、电量、装了哪些浏览器和软件、连着的设备；说到桌面和下载时带上文件名。电脑状况 设备信息 系统信息 模型",
+  "search.security.accountProfile.hint":
+    "gh、git、云和部署命令行、shell 里的密钥变量名、存过的 SSH 服务器和数据库。账号 登录 密钥 令牌 SSH 模型",
+  "search.security.rawConversation.hint":
+    "打开后你在对话里贴的密钥原样交给模型。对话 内容 打码 密钥 模型",
+  "search.security.vaultStored.hint":
+    "存在系统钥匙串里，每个对话都能用；AI 只知道名字。值不进模型、不进对话记录。密钥 密钥库 钥匙串 凭据 凭据库 secret vault",
+  "search.security.allowlist.hint":
+    "往这些地址发项目文件和密钥不拦。允许 发送 地址 出网 密钥 SSRF",
+  "search.security.blocklist.hint":
+    "名单上的网站，AI 在内置浏览器和你的 Chrome 里都不打开、不读。禁止 网站 名单 浏览器 网址",
+  "search.security.lockdown.hint":
+    "AI 跑的命令连不出外网，npm install 这类也会断。锁定模式 联网 网络 命令",
+  "search.security.deviceName.hint":
+    "你的其他设备和 AI 用这个名字叫它。设备 电脑名 本机名称 我的设备",
+  "search.security.remoteDevice.hint":
+    "默认不允许，只有坐在这台电脑前的人能打开。远程 设备 操作 不允许（默认） 密钥 账号 凭据",
+  "search.security.helpOthers.hint":
+    "输入对方念给你的码。他的电脑会出现在上面的列表里，一个钟头后自己消失。配对码 设备 连上",
+  "search.security.runtimeLogs.hint":
+    "你说哪里出了问题时，我们能直接看到当时发生了什么。密钥、密码和敏感词先换成代号。运行日志 日志 遥测 诊断 密钥 敏感词",
+  "search.security.accessibility.hint":
+    "控制鼠标键盘与可访问性树所需权限。辅助功能 可访问性 TCC 权限",
+  "search.security.screenRecording.hint":
+    "截屏与 OCR 所需的系统权限。屏幕录制 截屏 TCC 权限",
+  "search.security.automation.hint":
+    "驱动 System Events 与系统菜单所需权限。自动化 Apple Events TCC 权限",
 
   // ---- Menus / window frame ----
   "menu.group.file": "文件",

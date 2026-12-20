@@ -391,22 +391,58 @@ describe("Q 联测 · P 审批偏好与 G2 设置搜索定位", () => {
     assert.equal(sections[zhPlan.sectionIndex].title, "工作与数据");
     assert.ok(sections[zhPlan.sectionIndex].rows.includes("改动前审批"));
 
-    // G2 的中英文搜索：英文界面下 approval / dangerous 必须定位到 D 组新增的审批与高危命令控件。
+    // G2 的中英文搜索：切英文后 approval / dangerous 必须定位到 D 组新增的英文行与英文分组，
+    // 中文原词（改动前审批 / 高危命令拦截）也要能找回同一条目并落在真实英文行上。
     setLocale("en-US", { persist: false });
+    const enRendered = renderSecurityTab(storage);
+    assert.ok(enRendered.rows.includes("Approval before changes"));
+    assert.ok(enRendered.rows.includes("Dangerous command blocking"));
+    assert.equal(
+      enRendered.root.querySelector('[data-testid="security-approval-strict"]')?.getAttribute("aria-pressed"),
+      "true",
+    );
+    assert.equal(
+      enRendered.root.querySelector('[data-testid="security-block-dangerous"]')?.getAttribute("aria-checked"),
+      "false",
+    );
+    const enSectionLikes = enRendered.sections.map(({ title }) => ({ title, collapsible: true }));
+
     const enApproval = searchSettings(DEFAULT_SETTINGS_TAB_SPECS, "approval", "en-US").find(
-      (hit) => hit.id === "security" && hit.label === "改动前审批",
+      (hit) => hit.id === "security" && hit.label === "Approval before changes",
     );
     assert.ok(enApproval, "英文查询 approval 必须命中安全页改动前审批");
-    assert.equal(enApproval.section, "工作与数据");
-    assert.match(enApproval.where, /^Privacy & Security/);
+    assert.equal(enApproval.section, "Work & Data");
+    assert.equal(enApproval.where, "Privacy & Security · Work & Data");
     const enDangerous = searchSettings(DEFAULT_SETTINGS_TAB_SPECS, "dangerous", "en-US").find(
-      (hit) => hit.id === "security" && hit.label === "高危命令拦截",
+      (hit) => hit.id === "security" && hit.label === "Dangerous command blocking",
     );
     assert.ok(enDangerous, "英文查询 dangerous 必须命中安全页高危命令拦截");
-    assert.equal(enDangerous.section, "工作与数据");
-    const enPlan = planSettingsSearchReveal(sectionLikes, enApproval);
+    assert.equal(enDangerous.section, "Work & Data");
+    const enPlan = planSettingsSearchReveal(enSectionLikes, enApproval);
     assert.ok(enPlan && enPlan.sectionIndex >= 0);
-    assert.equal(sections[enPlan.sectionIndex].title, "工作与数据");
+    assert.equal(enRendered.sections[enPlan.sectionIndex].title, "Work & Data");
+    assert.ok(enRendered.sections[enPlan.sectionIndex].rows.includes("Approval before changes"));
+
+    const zhQueryInEn = searchSettings(DEFAULT_SETTINGS_TAB_SPECS, "改动前审批", "en-US").find(
+      (hit) => hit.id === "security" && hit.label === "Approval before changes",
+    );
+    assert.ok(zhQueryInEn, "英文界面下中文原词必须仍能命中英文渲染行");
+    assert.equal(zhQueryInEn.section, "Work & Data");
+    const zhQueryInEnPlan = planSettingsSearchReveal(enSectionLikes, zhQueryInEn);
+    assert.ok(zhQueryInEnPlan && zhQueryInEnPlan.sectionIndex >= 0);
+    assert.equal(enRendered.sections[zhQueryInEnPlan.sectionIndex].title, "Work & Data");
+    assert.ok(enRendered.sections[zhQueryInEnPlan.sectionIndex].rows.includes("Approval before changes"));
+
+    // 反向同样成立：中文界面下英文查询仍命中中文行并定位到中文分组。
+    setLocale("zh-CN", { persist: false });
+    const enQueryInZh = searchSettings(DEFAULT_SETTINGS_TAB_SPECS, "approval", "zh-CN").find(
+      (hit) => hit.id === "security" && hit.label === "改动前审批",
+    );
+    assert.ok(enQueryInZh, "中文界面下英文查询必须仍能命中中文渲染行");
+    assert.equal(enQueryInZh.section, "工作与数据");
+    const enQueryInZhPlan = planSettingsSearchReveal(sectionLikes, enQueryInZh);
+    assert.ok(enQueryInZhPlan && enQueryInZhPlan.sectionIndex >= 0);
+    assert.equal(sections[enQueryInZhPlan.sectionIndex].title, "工作与数据");
 
     // 索引不能残留 D 组已经接通的旧“未注入”说明，也不能有幽灵条目。
     const securityEntries = SETTINGS_SEARCH_INDEX.security ?? [];

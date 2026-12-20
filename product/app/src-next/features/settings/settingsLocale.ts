@@ -3,7 +3,7 @@
  *
  * 设置页签与搜索索引在中英文下都要能找到真实条目：
  * - 页签标题、分组标题、通用设置页分组/行标签从 shared/i18n 取词；
- * - 仅 `general` 页提供完整英文翻译；其它页只翻译导航标题，正文仍在 SettingsPage 标出“未翻译”；
+ * - `general`、`agent`、`security` 页提供完整英文翻译；其它页只翻译导航标题，正文仍在 SettingsPage 标出“未翻译”；
  * - 搜索条目保留中文原文并附带可选 labelKey/hintKey/sectionKey，英文查询命中时展示英文，
  *   但检索语料同时包含中英文，避免切英文后中文关键词搜不到。
  */
@@ -37,6 +37,32 @@ const GENERAL_SECTION_KEY_BY_TITLE: Readonly<Record<string, MessageKey>> = Objec
   语言: "general.section.language",
   对话: "general.section.conversation",
   团队: "general.section.team",
+});
+
+const AGENT_SECTION_KEY_BY_TITLE: Readonly<Record<string, MessageKey>> = Object.freeze({
+  说话时: "agent.section.speaking",
+  干活时: "agent.section.working",
+  工作流: "agent.section.workflow",
+  留下来的工作树: "agent.section.worktrees",
+});
+
+const SECURITY_SECTION_KEY_BY_TITLE: Readonly<Record<string, MessageKey>> = Object.freeze({
+  公司资料保护: "security.section.companyData",
+  工作与数据: "security.section.workData",
+  发给模型之前: "security.section.beforeModel",
+  密钥库: "security.section.vault",
+  "AI 的网络": "security.section.network",
+  我的设备: "security.section.devices",
+  运行日志: "security.section.logs",
+  桌面权限与沙箱: "security.section.desktop",
+});
+
+const SECTION_KEY_BY_PAGE: Readonly<
+  Record<string, Readonly<Record<string, MessageKey>>>
+> = Object.freeze({
+  general: GENERAL_SECTION_KEY_BY_TITLE,
+  agent: AGENT_SECTION_KEY_BY_TITLE,
+  security: SECURITY_SECTION_KEY_BY_TITLE,
 });
 
 const TAB_TITLE_KEYS: Readonly<Record<string, MessageKey>> = Object.freeze({
@@ -85,8 +111,12 @@ const TAB_DESCRIPTION_KEYS: Readonly<Record<string, MessageKey>> = Object.freeze
   "rea-module": "settings.tab.rea-module.description",
 });
 
-/** 目前只有通用设置页正文完成英文翻译；SettingsPage 据此显示诚实提示。 */
-export const TRANSLATED_SETTINGS_TABS: ReadonlySet<string> = new Set(["general"]);
+/** 已完成英文翻译的设置页正文；SettingsPage 据此显示诚实提示。 */
+export const TRANSLATED_SETTINGS_TABS: ReadonlySet<string> = new Set([
+  "general",
+  "agent",
+  "security",
+]);
 
 export function localizeSettingsGroupLabel(group: string, locale: UiLocale): string {
   const key = SETTINGS_GROUP_KEY_BY_TITLE[group];
@@ -101,10 +131,11 @@ export function localizeSettingsSectionTitle(
   title: string,
   locale: UiLocale,
 ): string {
-  if (pageId !== "general") {
+  const sectionKeys = SECTION_KEY_BY_PAGE[pageId];
+  if (!sectionKeys) {
     return title;
   }
-  const key = GENERAL_SECTION_KEY_BY_TITLE[title];
+  const key = sectionKeys[title];
   if (!key) {
     return title;
   }

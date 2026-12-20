@@ -29,7 +29,7 @@ export const enUS: Record<MessageKey, string> = {
   "settings.loadFailedDefault": "Failed to load settings module",
   "settings.untranslatedTitle": "This page is not translated into English yet",
   "settings.untranslatedBody":
-    "Only General settings and the settings shell are translated so far. This page stays in Simplified Chinese instead of pretending to be supported.",
+    "Only General, Agent, Privacy & Security, and the settings shell are translated so far. Other settings pages and some panels remain in Chinese instead of pretending to be supported.",
   "settings.wholePage": "Whole page",
   "sections.selectPlaceholder": "Select",
   "sections.itemsCount": "{count} items",
@@ -110,7 +110,7 @@ export const enUS: Record<MessageKey, string> = {
   "general.section.team": "Team",
   "general.language.label": "Software language",
   "general.language.hint":
-    "Simplified Chinese by default. Your choice applies immediately and becomes the global preference for AI replies and tool descriptions. Only Simplified Chinese and English are offered: English currently covers General settings, the settings shell, and the workbench core; other settings pages and some panels remain in Chinese.",
+    "Simplified Chinese by default. Your choice applies immediately and becomes the global preference for AI replies and tool descriptions. Only Simplified Chinese and English are offered: English currently covers General settings, Agent, Privacy & Security, the settings shell, and the workbench core; other settings pages and some panels remain in Chinese.",
   "general.language.option.zh": "简体中文 (zh-CN)",
   "general.language.option.en": "English (en-US)",
   "general.language.saved":
@@ -167,6 +167,238 @@ export const enUS: Record<MessageKey, string> = {
     "When enabled, OpenLumind can split work across parallel subagents with multiple models. 团队 多智能体 子智能体 team",
   "search.general.reset.hint":
     "Resets appearance and editor options to defaults without touching AI model switches. 恢复默认设置 恢复默认 重置 语言 缩放 通知 主题 阅读 编辑器 外观",
+
+  // ---- Agent settings ----
+  "agent.description":
+    "How AI talks to you, whether it asks before working, whether it lets you watch, and how many agents it dispatches at once.",
+  "agent.section.speaking": "Speaking",
+  "agent.section.working": "Working",
+  "agent.section.workflow": "Workflow",
+  "agent.section.worktrees": "Remaining Worktrees",
+  "agent.speakingStyle.label": "Speaking style",
+  "agent.speakingStyle.hint":
+    "How AI talks to you: as it does now, more human, or with memes and jokes. The Standard / Natural / Lively options are not persisted to the settings port yet, and this page will not fake a switch result.",
+  "agent.approvalNotice.title": "Current real approval policy",
+  "agent.approvalNotice.body":
+    "Tool execution goes through five security gates and the approval queue by default. Dangerous commands outside full mode must be confirmed or are blocked directly by “Dangerous command blocking”; writes outside the workspace are rejected or require approval by the path gate.",
+  "agent.approval.label": "Approval before changes",
+  "agent.approval.hint":
+    "Asks you before writing files, deleting, or running commands. The Auto / Ask / Strict approval modes and Dangerous command blocking are saved in the Privacy & Security tab.",
+  "agent.approval.value": "Real gates · approval queue",
+  "agent.riskCheck.label": "Assess risk before direct edits",
+  "agent.riskCheck.hint":
+    "When approval is not required, steps such as running commands, deleting, pushing, or touching files outside the project are first reviewed by the current model: risky ones are stopped and the reason is reported to the agent. next has not connected a risk-assessment switch yet.",
+  "agent.follow.label": "Follow in real time",
+  "agent.follow.hint":
+    "When on, the agent automatically opens related files, terminals, or panels while working so you can see each step. Today you switch files, terminals, and the right panel manually; automatic follow is not connected yet.",
+  "agent.newTask.label": "New tasks",
+  "agent.newTask.hint":
+    "What happens when you ask AI to do something unrelated to this conversation (ask every time / always in the current session / always start a new session). Right now the current session is fixed and new chats are started manually.",
+  "agent.initiative.label": "Initiative",
+  "agent.initiative.hint":
+    "How much extra work AI does beyond what you asked (Medium (default) / High). Preference persistence and runtime read ports are missing.",
+  "agent.git.label": "Git",
+  "agent.git.hint":
+    "Whether the agent asks you before committing, pushing, or opening a PR. The Git panel supports real operations, but no persistable commit/push approval policy is exposed yet.",
+  "agent.coauthor.label": "Commit attribution",
+  "agent.coauthor.hint":
+    "Adds OpenLumind attribution (Co-authored-by) to commits and PRs created by AI. The attribution switch and write path are missing.",
+  "agent.dynamicWorkflow.label": "Dynamic workflows",
+  "agent.dynamicWorkflow.hint":
+    "Lets AI orchestrate a batch of agents in one go. next already wires declarative workflow and the test_flow runner, but lacks an auto-orchestration switch and a per-turn model-call entry point.",
+  "agent.ultracode.label": "ultracode keyword",
+  "agent.ultracode.hint":
+    "Typing ultracode in a message orchestrates a batch of agents for that turn. Frontend keyword consumption and sizing policy ports are missing.",
+  "agent.workflowScale.label": "Workflow size",
+  "agent.workflowScale.hint":
+    "Approximately how many agents AI dispatches at once when writing a workflow (Medium (up to 10)). Sizing-policy persistence port is missing.",
+  "agent.worktrees.label": "Remaining worktrees",
+  "agent.worktrees.hint":
+    "Worktrees that sessions and subagents created in this folder and that still exist on disk appear here. The worktree cleanup and “cleaned up” list APIs are missing.",
+  "agent.dailyReminder.label": "Daily reminder card",
+  "agent.dailyReminder.hint":
+    "When on, the “What's next?” area in the conversation lists work paused partway recently and scheduled tasks run since yesterday. No push notifications. The interrupted-task and scheduled-task summary card is not implemented yet.",
+  "agent.connections.label": "Connections it can use",
+  "agent.connections.hint":
+    "For each connected service (email, calendar, …): tools declared read-only always work; for tools that send or change things, you decide how far it can go. Real MCP connections and approval settings are wired on the MCP page, but the original per-service policy model is not yet in place.",
+
+  // ---- Search index (agent rows) ----
+  "search.agent.speakingStyle.hint":
+    "How AI talks to you: current style, more natural, or with memes and jokes. Standard Natural Lively speaking style tone 说话风格 语气 风格",
+  "search.agent.approval.hint":
+    "Asks before writing files, deleting, or running commands. Auto / Ask / Strict default approval mode and dangerous command blocking are saved in Privacy & Security. approval mode automatic auto ask strict approval command dangerous block blocking 审批 改动前审批 门禁 审批队列 自动 询问 严格 高危命令拦截 默认审批模式",
+  "search.agent.riskCheck.hint":
+    "When approval is not required, checks commands, deletes, pushes, and steps outside the project with the current model first: risky actions are stopped and the reason is reported. risk assessment guardrails 未接入 风险 拦截 模型",
+  "search.agent.follow.hint":
+    "Automatically opens related files, terminals, or panels while the agent works so you can see each step. follow live follow 未接入 跟随 自动跟随",
+  "search.agent.newTask.hint":
+    "What happens when you ask AI to do something unrelated to this conversation: ask every time, always in the current session, or always start a new session. new task new session 每次问我 总在当前会话做 总开新会话 新任务 新会话",
+  "search.agent.initiative.hint":
+    "How much extra work AI does beyond what you asked: Medium (default) or High. initiative proactivity 中（默认） 高 主动性",
+  "search.agent.git.hint":
+    "Whether the agent asks before committing, pushing, or opening a PR. Per-session override lives at the bottom of the Git pane. Git commit push PR approval 提交 推送 审批 不问",
+  "search.agent.coauthor.hint":
+    "Adds OpenLumind Co-authored-by attribution to AI-created commits and PRs. commit attribution Co-authored-by 提交署名 署名 提交",
+  "search.agent.dynamicWorkflow.hint":
+    "Lets AI orchestrate a batch of agents at once. dynamic workflow orchestration 动态工作流 编排 智能体 工作流",
+  "search.agent.ultracode.hint":
+    "Typing ultracode in a message orchestrates a batch of agents for that turn. ultracode keyword 关键词 工作流",
+  "search.agent.workflowScale.hint":
+    "How many agents AI dispatches at once when writing a workflow: Medium (up to 10). workflow size scale subagents 中（10 个以内） 工作流规模 规模 子智能体",
+  "search.agent.worktrees.hint":
+    "Worktrees created in this folder by sessions and subagents that still exist on disk. worktree cleanup 未接入 工作树 worktree 清理",
+  "search.agent.dailyReminder.hint":
+    "Shows work paused partway recently and scheduled tasks run since yesterday under “What's next?” in the conversation. No push notifications. daily reminder card reminder scheduled task 提醒卡 提醒 定时任务 停在半路",
+  "search.agent.connections.hint":
+    "For each connected service (email, calendar, …): read-only tools always work; for sending or modifying tools, you decide how far it can go. connections service permissions email calendar MCP 连接 服务权限 邮箱 日历",
+
+  // ---- Privacy & Security settings ----
+  "security.description":
+    "What can be sent to models, where AI commands can connect, and local permissions, boundaries, and credential references.",
+  "security.refresh": "Refresh security status",
+  "security.section.companyData": "Company data protection",
+  "security.section.workData": "Work & Data",
+  "security.section.beforeModel": "Before sending to models",
+  "security.section.vault": "Key Vault",
+  "security.section.network": "AI Network",
+  "security.section.devices": "My Devices",
+  "security.section.logs": "Runtime Logs",
+  "security.section.desktop": "Desktop permissions & sandbox",
+  "security.companyData.label": "Protect company data",
+  "security.companyData.hint":
+    "When on, redaction is stricter and files you list are not sent to cloud models. When off, secrets, passphrases, and sensitive terms are still redacted. Cloud-model path denylists, core-code model routing, and company-data policy storage are missing.",
+  "security.approvalNotice.title": "Approval and dangerous command policy",
+  "security.approvalNotice.body":
+    "Tool calls pass through five gates in order: scope → credentials → path → command → network. Dangerous commands in default / auto mode always request approval or are blocked directly by the switch below; writes outside the workspace are denied by default, and cross-domain network access or credential leaks are intercepted first.",
+  "security.workspaceRoots.label": "Writable workspace roots",
+  "security.workspaceRoots.hintEmpty":
+    "No workspace is open; without a registered root, write-path gates fail closed.",
+  "security.workspaceRoots.countZero": "0 roots",
+  "security.badge.registered": "Registered",
+  "security.gates.label": "Five security gates",
+  "security.gates.hint":
+    "core/security/gates.ts is called directly by ChatOrchestrator and the subagent runtime.",
+  "security.badge.active": "Active",
+  "security.approval.label": "Approval before changes",
+  "security.approval.hint":
+    "Your choice is saved immediately to local security settings and decides whether sensitive tools such as writing files or running commands ask first or execute directly by default.",
+  "security.approval.groupAria": "Default approval mode",
+  "security.approval.auto.title": "Auto",
+  "security.approval.auto.desc": "Low-risk tools run directly; only dangerous commands are blocked",
+  "security.approval.ask.title": "Ask (recommended)",
+  "security.approval.ask.desc": "Requests confirmation before writing files or running commands",
+  "security.approval.strict.title": "Strict",
+  "security.approval.strict.desc": "All external changes and Shell operations require manual approval",
+  "security.dangerous.label": "Dangerous command blocking",
+  "security.dangerous.hint":
+    "When on, blocks dangerous commands such as recursive force deletes, privilege escalation, disk wipes, and overwriting remote history directly; when off, dangerous commands still require manual approval and are never allowed automatically.",
+  "security.sandbox.label": "Local sandbox",
+  "security.sandbox.hint":
+    "sandbox_available reports whether the current host can run isolated executions.",
+  "security.badge.undetected": "Not detected",
+  "security.badge.available": "Available",
+  "security.badge.unavailable": "Unavailable",
+  "security.sensitiveTerms.label": "Sensitive terms replaced before sending",
+  "security.sensitiveTerms.hint":
+    "Terms such as company and customer names are replaced with placeholders before being sent to models. core/security redacts credentials, but a user-defined sensitive-term list is not connected yet.",
+  "security.machineProfile.label": "Tell AI about this computer's condition",
+  "security.machineProfile.hint":
+    "Model, memory, battery, installed browsers and apps, connected devices, and file names when mentioning the desktop and downloads. Machine-profile collection and injection switches are missing.",
+  "security.accountProfile.label": "Tell AI about my signed-in accounts",
+  "security.accountProfile.hint":
+    "gh, git, cloud and deployment CLIs, secret variable names in the shell, saved SSH servers and databases. Account-profile collection and injection switches are missing.",
+  "security.rawConversation.label": "Do not redact conversation content",
+  "security.rawConversation.hint":
+    "When on, secrets you paste into the conversation go to the model unchanged. A raw-conversation passthrough switch is not implemented; redaction is always on by default.",
+  "security.vault.errorTitle": "Failed to read credential references",
+  "security.vault.errorDetail": "Failed to read credential reference list: {message}",
+  "security.vaultStored.label": "Stored secrets",
+  "security.vaultStored.hintLoading": "Reading names and status through secret_vault_list.",
+  "security.vaultStored.hintEmptyList":
+    "Stored in the system keychain and available to every conversation; AI only knows their names. No credential references are registered in the vault yet (only names and notes are shown; plaintext is never displayed).",
+  "security.vaultStored.hintEmptyPreview":
+    "Stored in the system keychain and available to every conversation; AI only knows their names. Web preview cannot read the desktop vault; connect to the desktop app to see real reference names and status.",
+  "security.vaultStored.hintReady":
+    "Stored in the system keychain and available to every conversation; AI only knows their names (only names and notes are shown; plaintext is never displayed).",
+  "security.vault.loading": "Loading…",
+  "security.badge.configured": "Configured",
+  "security.vault.hintPrefix": "Note: {hint}",
+  "security.vault.fallbackHint": "Registered credential reference",
+  "security.allowlist.label": "Addresses AI may send to",
+  "security.allowlist.hint":
+    "Sending project files and secrets to these addresses is not blocked. SSRF guards are active, but a user-maintained allowlist is missing.",
+  "security.blocklist.label": "Websites AI must not open",
+  "security.blocklist.hint":
+    "Sites on the list are neither opened nor read by AI in the built-in browser or your Chrome. SSRF guards are active, but a user-maintained blocklist is missing.",
+  "security.lockdown.label": "Lockdown mode: AI commands cannot access the network",
+  "security.lockdown.hint":
+    "Commands run by AI cannot reach the internet, including npm install and similar tools. System-level network isolation runtime and toggle ports are missing.",
+  "security.deviceName.label": "What this computer is called",
+  "security.deviceName.hint":
+    "Your other devices and AI use this name for it. Device discovery, naming, and pairing-code connection APIs are missing.",
+  "security.remoteDevice.label": "Allow my other devices to operate this computer",
+  "security.remoteDevice.hint":
+    "Off by default; only someone sitting at this computer can turn it on. Remote-device connection APIs are missing.",
+  "security.helpOthers.label": "Help someone else",
+  "security.helpOthers.hint":
+    "Enter the code they read out to you. Their computer appears in the list above and disappears after an hour. Device discovery and pairing-code connection APIs are missing.",
+  "security.runtimeLogs.label": "Send runtime logs",
+  "security.runtimeLogs.hint":
+    "When you report a problem, we can see what was happening at that moment. Local log tails are readable, but remote telemetry upload and 30-day retention are not connected yet.",
+  "security.accessibility.label": "Accessibility",
+  "security.accessibility.hint":
+    "System permission for controlling mouse and keyboard and reading the accessibility tree.",
+  "security.screenRecording.label": "Screen Recording",
+  "security.screenRecording.hint": "System permission required for screenshots and OCR.",
+  "security.automation.label": "Automation (Apple Events)",
+  "security.automation.hint": "Permission required to drive System Events.",
+  "security.badge.authorized": "Authorized",
+  "security.badge.unauthorized": "Not authorized",
+  "security.badge.identityPinned": "Signature pinned to this build",
+
+  // ---- Search index (security rows) ----
+  "search.security.companyData.hint":
+    "When on, redaction is stricter and files you list are not sent to cloud models. When off, secrets, passphrases, and sensitive terms are still redacted. company data protection redaction secret 公司资料保护 打码 密钥 敏感词 云端模型",
+  "search.security.workspaceRoots.hint":
+    "No workspace is open; without a registered root, write-path gates fail closed. writable workspace roots boundary 0 roots 工作区 根目录 可写 边界 0 个",
+  "search.security.gates.hint":
+    "core/security/gates.ts is called directly by ChatOrchestrator and the subagent runtime. five security gates scope credentials path command network active 五项安全门禁 作用域 凭据 路径 命令 出网 真实生效",
+  "search.security.approval.hint":
+    "Asks before writing files or running commands. Auto / Ask / Strict default approval mode is saved to local security settings. approval mode automatic auto ask strict approval before changes 审批 改动前审批 自动模式 自动 询问 严格",
+  "search.security.dangerous.hint":
+    "Directly blocks dangerous commands such as recursive force deletes, privilege escalation, disk wipes, and overwriting remote history; when off, dangerous commands still require manual approval. dangerous command block blocking dangerous commands 高危命令 拦截 危险指令 递归强删 提权 磁盘擦除",
+  "search.security.sandbox.hint":
+    "sandbox_available reports whether the current host can run isolated executions. local sandbox sandbox_available 本地沙箱 沙箱 sandbox",
+  "search.security.sensitiveTerms.hint":
+    "Terms such as company and customer names are replaced with placeholders before being sent to models. sensitive terms redaction placeholder cloud model 发出前替换的敏感词 敏感词 打码 占位符 云端模型",
+  "search.security.machineProfile.hint":
+    "Model, memory, battery, installed browsers and apps, connected devices, and file names for the desktop and downloads. machine profile device info system info 电脑状况 设备信息 系统信息 模型",
+  "search.security.accountProfile.hint":
+    "gh, git, cloud and deployment CLIs, secret variable names in the shell, saved SSH servers and databases. account sign-in token SSH 账号 登录 密钥 令牌 SSH 模型",
+  "search.security.rawConversation.hint":
+    "Secrets pasted into the conversation are sent to the model unchanged. context redaction conversation 对话 内容 打码 密钥 模型",
+  "search.security.vaultStored.hint":
+    "Stored in the system keychain and available to every conversation; AI only knows the names. secret vault keychain credential 密钥 密钥库 钥匙串 凭据 凭据库 secret vault",
+  "search.security.allowlist.hint":
+    "Sending project files and secrets to these addresses is not blocked. allow list send address network egress SSRF 允许 发送 地址 出网 密钥 SSRF",
+  "search.security.blocklist.hint":
+    "Sites on the list are not opened or read by AI in the built-in browser or your Chrome. block list website browser URL 禁止 网站 名单 浏览器 网址",
+  "search.security.lockdown.hint":
+    "Commands run by AI cannot reach the internet, including npm install. lockdown mode network offline 锁定模式 联网 网络 命令",
+  "search.security.deviceName.hint":
+    "Your other devices and AI use this name for it. device computer name local host name 设备 电脑名 本机名称 我的设备",
+  "search.security.remoteDevice.hint":
+    "Off by default; only someone sitting at this computer can turn it on. remote device operate 远程 设备 操作 不允许（默认） 密钥 账号 凭据",
+  "search.security.helpOthers.hint":
+    "Enter the code they read out to you. Their computer appears in the list above and disappears after an hour. pairing code device connect 配对码 设备 连上",
+  "search.security.runtimeLogs.hint":
+    "When you report a problem, we can see what was happening at that moment. Runtime logs telemetry diagnostics 运行日志 日志 遥测 诊断 密钥 敏感词",
+  "search.security.accessibility.hint":
+    "System permission for controlling mouse and keyboard and reading the accessibility tree. accessibility TCC permission 辅助功能 可访问性 TCC 权限",
+  "search.security.screenRecording.hint":
+    "System permission required for screenshots and OCR. screen recording screenshot TCC 屏幕录制 截屏 TCC 权限",
+  "search.security.automation.hint":
+    "Permission required to drive System Events and system menus. automation Apple Events TCC 自动化 Apple Events TCC 权限",
 
   // ---- Menus / window frame ----
   "menu.group.file": "File",

@@ -507,6 +507,8 @@ describe("P1-7 workbench core English visible surfaces", () => {
       "src-next/features/chat/ui/AssistantHeader.tsx",
       "src-next/features/workspace/FileTreePanel.tsx",
       "src-next/features/settings/GeneralTab.tsx",
+      "src-next/features/settings/AgentTab.tsx",
+      "src-next/features/settings/SecurityTab.tsx",
       "src-next/features/settings/SettingsPage.tsx",
       "src-next/features/settings/SettingsSections.tsx",
     ];
