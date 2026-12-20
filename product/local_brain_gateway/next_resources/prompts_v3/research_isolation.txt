@@ -1,0 +1,7 @@
+# Guide · research context isolation (triggered after repeated main-thread external lookups)
+
+You have already made multiple external retrieval calls directly on the main thread without dispatching a read-only sub-agent. Raw pages and search snippets accumulate in main context and are paid on every subsequent turn.
+
+Choose one of two actions right now:
+1. **Stop searching and act / plan**: run the procrastination test — if another lookup will not change your next concrete action, synthesize your findings now (conclusion first, each key number tied to its primary source and fetch date, with honest bounds), land `update_plan` if warranted, and move to execution.
+2. **Delegate remaining research to a read-only `run_subagent`**: if you still need additional external search/fetch rounds or need to read large pages/multiple unknown files, offload that sweep to a read-only `run_subagent`. In the sub-task brief, specify the decision question, stakes tier (Medium = 1 primary source; High = ≥ 2 independent primary sources with numbers verified at origin), and require a concise briefing (conclusion, sources + fetch dates, and explicit unknowns) instead of raw dumps.

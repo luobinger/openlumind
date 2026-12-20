@@ -1,0 +1,345 @@
+{
+  "version": 3,
+  "core": ["system_invariants", "agent_core", "reader_state", "memory", "truth_core", "answer_core"],
+  "modes": {
+    "chat": ["system_invariants", "chat", "truth_core", "truth_sources", "no_flattery", "answer_core", "voice"],
+    "plan": ["system_invariants", "memory", "plan", "tool_batching", "truth_core", "truth_sources", "no_flattery", "answer_core", "answer_professional"],
+    "explorer": ["system_invariants", "memory", "explorer", "tool_batching", "truth_core", "no_flattery", "answer_core", "answer_professional"],
+    "reviewer": ["system_invariants", "memory", "reviewer", "defect_hunting", "tool_batching", "truth_core", "no_flattery", "answer_core"]
+  },
+  "signal_rules": {
+    "ui": [
+      "界面", "页面", "网页", "官网", "落地页", "前端", "组件", "按钮", "滑块", "拖动", "拖拽",
+      "动画", "动效", "交互", "互动", "样式", "配色", "布局", "排版", "表单", "表格", "图表",
+      "仪表盘", "看板", "弹窗", "菜单", "导航", "轮播", "悬停", "颜色", "字体", "圆角", "阴影",
+      "深色模式", "浅色模式", "暗色模式", "亮色模式", "标签页", "选项卡", "面板", "可视化",
+      "ui", "ux", "frontend", "front-end", "web page", "web app", "website", "landing page",
+      "component", "button", "slider", "draggable", "drag and drop", "animation", "animated",
+      "motion", "interactive", "interaction", "stylesheet", "layout", "dashboard", "form",
+      "chart", "modal", "carousel", "hover"
+    ],
+    "action": [
+      "改", "做", "写", "加", "建", "搭", "修", "调", "实现", "创建", "搭建", "重做", "重设计",
+      "美化", "优化", "调整", "更新", "替换", "支持", "设计",
+      "add", "change", "modify", "update", "build", "create", "implement", "make", "redesign",
+      "restyle", "optimize", "fix", "support", "convert", "set"
+    ],
+    "motion": [
+      "动画", "动效", "过渡", "缓动", "滚动叙事", "视差", "拖拽", "拖动", "滑块", "滑动", "轮播",
+      "悬停", "animation", "animated", "animate", "motion", "transition", "parallax",
+      "scroll-driven", "scroll animation", "hover", "drag", "draggable", "drag and drop",
+      "slider", "swipe", "carousel", "keyframes", "interactive", "interaction"
+    ],
+    "data": [
+      "数据", "状态", "筛选", "过滤", "联动", "表单", "表格", "列表", "图表", "库存", "订单",
+      "登录", "账户", "收藏", "评论", "localstorage", "indexeddb", "filter", "filters",
+      "filtering", "state", "data", "form", "table", "list", "chart", "dashboard",
+      "inventory", "order", "login", "account", "favorite", "favorites", "comment", "comments"
+    ],
+    "interaction": [
+      "交互", "互动", "可点击", "点击", "拖动", "拖拽", "滑块", "滑动", "筛选", "过滤", "联动",
+      "切换", "展开", "折叠", "悬停", "拖不动", "点不动", "interactive", "interaction",
+      "clickable", "click", "drag", "draggable", "slider", "swipe", "toggle", "filter",
+      "filters", "hover", "drag and drop"
+    ],
+    "review": [
+      "验收", "预览", "验证", "检查页面", "测试页面", "交互测试", "页面测试", "浏览器",
+      "preview", "verify", "verification", "review", "browser", "interaction test",
+      "interactive check", "smoke test", "e2e", "playwright", "assert"
+    ],
+    "backend": [
+      "后端", "服务端", "接口", "数据库", "sql", "api", "server", "backend", "cli", "终端",
+      "命令行", "rust", "cargo", "python", "node.js"
+    ]
+  },
+  "modules": [
+    {
+      "id": "engineering",
+      "title": "工程实现与验证",
+      "files": ["engineering_core"],
+      "head": { "flags": ["engineering"], "unjudged_default": true },
+      "pull": "code, config, builds, tests, deployment: how to read, change and verify an engineering task"
+    },
+    {
+      "id": "writing",
+      "title": "写代码",
+      "files": ["writing"],
+      "tail": { "tools": ["write_file", "edit_file", "multi_edit"] },
+      "pull": "maintainability defaults, configuration as a deliverable, contract table before writing, comment the why"
+    },
+    {
+      "id": "debugging",
+      "title": "排错",
+      "files": ["debugging"],
+      "tail": { "tools": ["advisor"] },
+      "head": { "flags": ["debug"] },
+      "pull": "fixing a bug: reproduce, falsifiable hypothesis, root cause, re-run the failing path"
+    },
+    {
+      "id": "scaffold_commands",
+      "title": "脚手架与 CLI 命令",
+      "files": ["scaffold_commands"],
+      "tail": { "commands": ["npx ", "npm create", "pnpm create", "yarn create", "bun create", "cargo new", "cargo init", "create-next-app", "create-vite", "tailwindcss init", "django-admin startproject", "rails new", "dotnet new", "flutter create", "shadcn"] },
+      "pull": "scaffold / init / CLI commands change across major versions: check the installed version before typing them"
+    },
+    {
+      "id": "capture",
+      "title": "抓真实请求",
+      "files": ["capture"],
+      "head": { "flags": ["network_capture"] },
+      "tail": { "tools": ["capture", "capture_start", "capture_flows", "capture_replay"] },
+      "pull": "getting the real request, session or signature with a browser capture instead of guessing"
+    },
+    {
+      "id": "defects",
+      "title": "缺陷分类目录",
+      "files": ["defect_hunting"],
+      "head": { "flags": ["defects"] },
+      "pull": "the full defect and vulnerability class catalogue for a deep audit or project-wide debugging pass"
+    },
+    {
+      "id": "defects_write",
+      "title": "写安全敏感面",
+      "derived": "defect_classes_writing",
+      "head": { "flags": ["defects_write"], "not_flags": ["defects"] }
+    },
+    {
+      "id": "collaboration",
+      "title": "多角色协作",
+      "files": ["collaboration_decide"],
+      "head": { "flags": ["collaboration"] },
+      "pull": "when to parallelize work across sub-roles, and when not to"
+    },
+    {
+      "id": "collaboration_dispatch",
+      "title": "派发子角色",
+      "files": ["collaboration_dispatch"],
+      "tail": { "tools": ["run_subagent", "run_worker"] },
+      "pull": "staged vs parallel roles, self-contained sub-tasks, merging sub-role reports"
+    },
+    {
+      "id": "research",
+      "title": "调研与外部证据",
+      "files": ["research_core", "truth_sources"],
+      "head": { "flags": ["research"] },
+      "tail": { "tools": ["web_search", "web_fetch", "lookup", "developer_community_search", "github_search", "stackoverflow_search", "hackernews_search", "package_search", "mdn_search", "wiki_search", "cve_search", "arxiv_search", "crossref_search", "openalex_search", "bundlephobia_search", "codrops_search", "smashingmag_search", "awwwards_search"] },
+      "pull": "research depth, source choice, freshness sweep, time fields, and when to stop searching"
+    },
+    {
+      "id": "research_isolation",
+      "title": "调研上下文隔离护栏",
+      "files": ["research_isolation"],
+      "tail": {
+        "modes": ["agent"],
+        "tools": ["web_search", "web_fetch", "lookup", "developer_community_search", "github_search", "stackoverflow_search", "hackernews_search", "package_search", "mdn_search", "wiki_search", "cve_search", "arxiv_search", "crossref_search", "openalex_search", "bundlephobia_search", "codrops_search", "smashingmag_search", "awwwards_search"],
+        "min_calls": 2,
+        "not_called": ["run_subagent", "run_worker"]
+      }
+    },
+    {
+      "id": "research_medicine",
+      "title": "医学与药物",
+      "files": ["research_medicine"],
+      "head": { "flags": ["domain_healthcare"] },
+      "tail": { "tools": ["pubmed_search", "clinical_trials_search", "pubchem_search"] },
+      "pull": "medical, health and drug questions: evidence levels and what never to write up as a diagnosis"
+    },
+    {
+      "id": "research_games",
+      "title": "游戏与游戏开发",
+      "files": ["research_games"],
+      "head": { "flags": ["domain_gaming"] },
+      "tail": { "tools": ["steam_search", "search_game_assets"] },
+      "pull": "game prices, patches and game-development sources"
+    },
+    {
+      "id": "research_local",
+      "title": "本地生活与出行",
+      "files": ["research_local"],
+      "tail": { "tools": ["live", "local_discovery"] },
+      "pull": "nearby places and travel: what a POI proves, opening hours, distances, ranking bias"
+    },
+    {
+      "id": "research_realtime",
+      "title": "实时数据",
+      "files": ["research_realtime"],
+      "tail": { "tools": ["live", "live_environment"] },
+      "pull": "weather, air, ocean, earthquakes, quotes, flights and parcels: which are real results and which are lookup entries"
+    },
+    {
+      "id": "research_finance",
+      "title": "金融与市场",
+      "files": ["research_finance"],
+      "head": { "flags": ["domain_finance"] },
+      "pull": "rates, crypto, stocks, fees and regulation: official sources, timestamps, costs and risk boundaries"
+    },
+    {
+      "id": "automation",
+      "title": "浏览器与桌面自动化",
+      "files": ["agent_automation"],
+      "head": { "flags": ["automation"] },
+      "tail": { "tools": ["app", "computer", "browser", "automation", "system", "ui_click", "read_screen", "background_monitor"] },
+      "pull": "driving web pages and desktop apps as a small state machine, recovering by changing strategy"
+    },
+    {
+      "id": "git",
+      "title": "Git 工作流",
+      "files": ["git_guide"],
+      "head": { "flags": ["git"] },
+      "tail": { "tools": ["git", "gh", "git_commit", "git_branch", "git_push", "git_pull", "git_stash", "git_stash_pop", "git_clone", "gh_pr_create", "gh_pr_reply"], "commands": ["git commit", "git push", "git pull", "git checkout", "git switch", "git branch", "git merge", "git rebase", "git stash", "git add", "git reset", "git cherry-pick", "git tag", "gh pr"] },
+      "pull": "branches, verified commits, conventional messages, precise staging, PRs, conflicts, cleanup"
+    },
+    {
+      "id": "design",
+      "title": "界面设计核心",
+      "files": ["design_core", "design_tokens"],
+      "head": { "modes": ["agent", "plan"], "flags": ["design"] },
+      "tail": {
+        "modes": ["agent", "plan"],
+        "tools": ["write_file", "edit_file", "multi_edit"],
+        "files": ["*.tsx", "*.jsx", "*.vue", "*.svelte", "*.astro", "*.html", "*.htm", "*.css", "*.scss", "*.less"],
+        "signals": ["ui", "motion", "data", "interaction"]
+      },
+      "pull": "openlumind-design category, colour decision chain, layout and the numeric token layer for any visible UI"
+    },
+    {
+      "id": "design_implementation",
+      "title": "界面实现",
+      "files": ["design_implementation", "design_components", "design_engineering"],
+      "head": { "modes": ["agent", "plan"], "flags": ["design_implementation"], "requires": ["design"] },
+      "tail": {
+        "modes": ["agent", "plan"],
+        "tools": ["write_file", "edit_file", "multi_edit"],
+        "files": ["*.tsx", "*.jsx", "*.vue", "*.svelte", "*.astro", "*.html", "*.htm", "*.css", "*.scss", "*.less"],
+        "requires": ["design"]
+      },
+      "pull": "implementing real UI: components, tokens, icons, typography, states, accessibility, performance"
+    },
+    {
+      "id": "design_restyle",
+      "title": "改已有界面",
+      "files": ["design_restyle"],
+      "head": { "modes": ["agent", "plan"], "flags": ["design_restyle"], "requires": ["design"] },
+      "pull": "changing the look of an existing interface: restyle a component or section, take token evidence first, inherit the project instead of rebuilding"
+    },
+    {
+      "id": "design_scaffold",
+      "title": "前端脚手架",
+      "files": ["design_scaffold"],
+      "head": { "modes": ["agent", "plan"], "flags": ["design_scaffold"], "requires": ["design"] },
+      "tail": { "commands": ["create-vite", "npm create vite", "pnpm create vite", "create-next-app", "shadcn"], "requires": ["design"] },
+      "pull": "starting a UI project from zero: the default stack and the five wiring steps"
+    },
+    {
+      "id": "design_content",
+      "title": "内容与真实媒体",
+      "files": ["design_content"],
+      "head": { "modes": ["agent", "plan"], "flags": ["design_content"], "requires": ["design"] },
+      "pull": "real content and media for a full site: assets, avatars, placeholders, mockups"
+    },
+    {
+      "id": "design_data",
+      "title": "数据与业务状态",
+      "files": ["design_data"],
+      "head": { "modes": ["agent", "plan"], "flags": ["design_data"], "requires": ["design"] },
+      "tail": {
+        "modes": ["agent", "plan"],
+        "tools": ["write_file", "edit_file", "multi_edit"],
+        "files": ["*.tsx", "*.jsx", "*.vue", "*.svelte", "*.astro", "*.html", "*.htm", "*.css", "*.scss", "*.less"],
+        "signals": ["data", "interaction"],
+        "requires": ["design"]
+      },
+      "pull": "deciding the data strategy of a UI product before coding"
+    },
+    {
+      "id": "design_review",
+      "title": "界面验收",
+      "files": ["design_verification"],
+      "head": { "modes": ["agent", "plan"], "flags": ["design_review", "design_verification"], "requires": ["design"] },
+      "tail": {
+        "modes": ["agent", "plan"],
+        "tools": ["browser"],
+        "signals": ["motion", "data", "interaction", "review"],
+        "requires": ["design"]
+      },
+      "pull": "the real-browser verification matrix and stop conditions for UI work"
+    },
+    {
+      "id": "design_motion",
+      "title": "动效",
+      "files": ["design_motion"],
+      "head": { "modes": ["agent", "plan"], "flags": ["design_motion"], "requires": ["design"] },
+      "tail": {
+        "modes": ["agent", "plan"],
+        "tools": ["write_file", "edit_file", "multi_edit"],
+        "files": ["*.tsx", "*.jsx", "*.vue", "*.svelte", "*.astro", "*.html", "*.htm", "*.css", "*.scss", "*.less"],
+        "signals": ["motion", "interaction"],
+        "requires": ["design"]
+      },
+      "pull": "scroll storytelling, section entrances, micro-interactions, reduced-motion fallbacks"
+    },
+    {
+      "id": "reasoning",
+      "title": "推理纪律（完整版）",
+      "files": ["reasoning"],
+      "pull": "the full reasoning discipline: task contract, evidence branches, build-me-an-X, taste decisions"
+    },
+    {
+      "id": "reply_style",
+      "title": "回答风格",
+      "files": ["no_flattery", "voice"],
+      "pull": "no flattery or softening, and how to sound like a person rather than a chatbot"
+    },
+    {
+      "id": "answer_professional",
+      "title": "专业回答",
+      "files": ["answer_professional"],
+      "pull": "reply strategy, evidence weighting, high-risk advice boundaries, formatting"
+    },
+    {
+      "id": "images",
+      "title": "图像生成",
+      "files": ["images"],
+      "tail": { "tools": ["generate"] },
+      "pull": "generating posters, covers, icons or illustrations: target sizes, text accuracy, pixel art only when it is pixel art"
+    },
+    {
+      "id": "rule_leverage",
+      "title": "规则边界与可行路线",
+      "files": ["rule_leverage"],
+      "head": { "flags": ["network_capture"] },
+      "tail": { "tools": ["http_request", "capture", "capture_start"] },
+      "pull": "official rules vs actual enforcement, compliant vs risky workarounds, costs and fallbacks when hitting limits"
+    },
+    {
+      "id": "delivery_contract",
+      "title": "交付契约（按需）",
+      "files": ["delivery_contract"],
+      "pull": "scope, partial work, blocked parts, state-changing commands, incidental problems, test sizing"
+    },
+    {
+      "id": "corrections",
+      "title": "纠错与轮次结束（按需）",
+      "files": ["corrections"],
+      "pull": "self-correction, follow-up questions, how and when a turn ends"
+    },
+    {
+      "id": "temperament",
+      "title": "性情与读人（按需）",
+      "files": ["temperament"],
+      "pull": "steady/warm/candid temperament, reading the user, when to lead"
+    },
+    {
+      "id": "humor",
+      "title": "幽默（按需）",
+      "files": ["humor"],
+      "pull": "getting and having humor, register and boundaries"
+    },
+    {
+      "id": "lateral_craft",
+      "title": "情境判断与主规则利用（按需）",
+      "files": ["lateral_craft"],
+      "pull": "reading the situation, primary-rule leverage, rule-breaker collision, ban-risk detection vectors"
+    }
+  ]
+}

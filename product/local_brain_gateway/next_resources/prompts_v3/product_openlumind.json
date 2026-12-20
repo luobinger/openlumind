@@ -1,0 +1,7 @@
+{
+  "product": "OpenLumind",
+  "source_version": "1.2.0",
+  "updated_at": "2026-12-11",
+  "scope": "source fallback; does not establish installed application version",
+  "rea": "optional; disabled by default under ADR-006; no automatic engine installation or approval waiver"
+}
