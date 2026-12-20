@@ -240,9 +240,12 @@ test("四条取环境符号的路都要过工作区信任门，且缺省 fail cl
   const py = fnBody("lsp_detect_python");
   assert.match(py, /trust_workspace_binaries: Option<bool>/, "lsp_detect_python 没有信任参数");
   assert.match(py, /let scope = if trusted \{ ws \} else \{ None \};/,
-    "不信任时还把工作区传给了 pick_python —— 那就会挑中仓库自带的 .venv/bin/python 并执行它");
-  assert.match(py, /pick_python\(scope\)/, "pick_python 没走 scope");
-  assert.match(py, /augmented_path\(scope\)/, "PATH 没走 scope");
+    "不信任时还把工作区传给了 pick_python_in_path —— 那就会挑中仓库自带的 .venv/bin/python 并执行它");
+  const pyCode = py.replace(/\/\/[^\n]*/g, "");
+  assert.match(pyCode, /let aug_path = process_util::augmented_path\(scope\);/, "PATH 没走 scope");
+  assert.match(pyCode, /pick_python_in_path\(scope, &aug_path\)/, "pick_python_in_path 没走 scope 与同一次 aug_path");
+  assert.doesNotMatch(pyCode, /pick_python(?:_in_path)?\(None\b/, "pick_python 绕开了 scope");
+  assert.equal((pyCode.match(/augmented_path\(/g) || []).length, 1, "lsp_detect_python_blocking 重复探测了登录 shell PATH");
 
   // node：列包名（读目录）安全，require 不安全。
   const nd = fnBody("lsp_node_env_symbols");
@@ -371,10 +374,13 @@ test("补全用的 Python 解释器要和 pyright 用的是同一个", () => {
   const i = RS.indexOf("fn run_python_script(");
   const fn = RS.slice(i, RS.indexOf("\n}\n", i));
   assert.match(fn, /scope: Option<&str>/, "还是恒定跑系统解释器");
-  assert.match(fn, /pick_python\(scope\)/, "解释器没跟着作用域走");
-  assert.doesNotMatch(fn, /pick_python\(None\)/,
+  const fnCode = fn.replace(/\/\/[^\n]*/g, "");
+  assert.match(fnCode, /let aug_path = process_util::augmented_path\(scope\);/, "PATH 没跟着作用域走");
+  assert.match(fnCode, /pick_python_in_path\(scope, &aug_path\)/, "解释器没跟着作用域与同一次 aug_path 走");
+  assert.doesNotMatch(fnCode, /pick_python(?:_in_path)?\(None\b/,
     "同一个编辑器里会出现两套互相矛盾的「这个包存不存在」：pyright 认得项目 venv 里 "
     + "pip 装的 requests，而模块名补全一片空白");
+  assert.equal((fnCode.match(/augmented_path\(/g) || []).length, 1, "run_python_script 重复探测了登录 shell PATH");
   // 失败不许落缓存。
   const g = RS.slice(RS.indexOf("fn lsp_python_env_symbols_blocking("), RS.indexOf("pub struct NodeEnvSymbols"));
   // 形状变强了：上一版用 get_or_insert_with **无条件**建了一条 fetched_at=now 的空条目，
