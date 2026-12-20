@@ -286,6 +286,8 @@ export const LSP_READ_ACTIONS = new Set([
   "symbols",
 ]);
 
+export const PROJECT_SEARCH_TOOLS = new Set(["grep_search", "search", "search_in_project"]);
+
 /** 明确只读的工具名单；未列入且无专门分支的调用一律 fail-closed 不当只读。 */
 export const READ_ONLY_TOOL_TYPES = new Set([
   "read_file",
@@ -299,9 +301,7 @@ export const READ_ONLY_TOOL_TYPES = new Set([
   "find_by_name",
   "find_files",
   "find_files_scan",
-  "grep_search",
-  "search",
-  "search_in_project",
+  ...PROJECT_SEARCH_TOOLS,
   "semantic_search",
   "knowledge_search",
   "web_search",

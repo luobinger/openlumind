@@ -41,6 +41,7 @@ import {
 import { isExecutionUnknown, isTermtaskStarting } from "./termtaskState";
 import {
   BROWSER_TOOL_NAMES,
+  PROJECT_SEARCH_TOOLS,
   TERMINAL_TASK_TOOL_NAMES,
   browserActionOf,
   commandForCall,
@@ -838,13 +839,14 @@ export async function runToolLoop(
         }
         let capability = deps.capabilityGate?.(call);
         // toAgentToolCall 会覆盖 type、剥离 MCP 声明。不能让这些额外参数因此变成合法请求。
-        if ((call.type === "enter_plan_mode" || call.type === "exit_plan_mode") &&
+        const isSearch = PROJECT_SEARCH_TOOLS.has(call.type);
+        if ((isSearch || call.type === "enter_plan_mode" || call.type === "exit_plan_mode") &&
             capability?.allowed !== false && Object.keys(rawCall.args).some(key =>
               key === "type" || key === "mcpReadOnly" || key === "mcpAutoApprove")) {
           capability = {
             allowed: false,
             code: "UNSUPPORTED_TOOL_ARGUMENT",
-            message: "规划工具含未声明的控制字段，未执行。",
+            message: `${isSearch ? "搜索" : "规划"}工具含未声明的控制字段，未执行。`,
           };
         }
         if ((call.type === "load_guide" || call.type === "search_tools") && capability?.allowed !== false) {

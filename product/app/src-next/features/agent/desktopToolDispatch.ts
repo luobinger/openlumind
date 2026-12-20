@@ -45,6 +45,8 @@ import {
 import { createDefaultAgentTaskStoragePort, type AgentTaskStoragePort } from "./agentTaskStore";
 import { handleAgentTaskTool } from "./taskToolHandlers";
 import { resolveDynamicMcpCall } from "./toolContract";
+import { parseSearchArgs, searchResult, validSearchResponse } from "./projectSearch";
+import { untilCancelled } from "./untilCancelled";
 import {
   buildAskUserAnswers,
   formatAskUserAnswerContent,
@@ -798,26 +800,30 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
         case "grep_search":
         case "search":
         case "search_in_project": {
-          const query = pickString(raw, "query", "pattern", "text");
-          if (!query) {
-            return makeInvalidArgumentsReceipt(operationId, toolName, call, "missing required argument: query");
+          const parsed = parseSearchArgs(raw);
+          if (!parsed.allowed) {
+            return parsed.code === "UNSUPPORTED_TOOL_ARGUMENT"
+              ? makeDeniedReceipt(operationId, toolName, call, parsed.code, parsed.message)
+              : makeInvalidArgumentsReceipt(operationId, toolName, call, parsed.message);
           }
-          const rawRoot = pickString(raw, "root", "path", "search_path") ?? ".";
-          const resolvedRoot = resolveWorkspacePath(rawRoot, workspaceRoot);
-          if (!resolvedRoot) {
+          const { query, path, mode, caseSensitive, page } = parsed.args;
+          const root = resolveWorkspacePath(path, workspaceRoot);
+          if (!root) {
             return makeFailedReceipt(operationId, toolName, call, "NO_WORKSPACE", "未打开工作区，无法搜索项目内容。", {
               attempted: false,
             });
           }
-          const caseSensitive = Boolean(raw.caseSensitive ?? raw.case_sensitive ?? false);
-          const mode = pickString(raw, "mode") ?? null;
-          const res = await options.ipcPorts.files.searchInProject({
-            root: resolvedRoot,
-            query,
-            caseSensitive,
-            mode,
-          });
-          return makeSuccessReceipt(operationId, toolName, call, JSON.stringify(res, null, 2), { raw: res });
+          if (typeof options.ipcPorts.files?.searchInProject !== "function") {
+            return makeFailedReceipt(operationId, toolName, call, "SEARCH_UNAVAILABLE", "当前宿主不支持项目搜索。", { attempted: false });
+          }
+          const res = await untilCancelled(signal, () => options.ipcPorts.files.searchInProject({ root, query, caseSensitive, mode }));
+          if (signal.aborted) return makeCancelledReceipt(operationId, toolName, call, true);
+          if (!validSearchResponse(res)) {
+            return makeFailedReceipt(operationId, toolName, call, "SEARCH_INVALID_RESPONSE",
+              "项目搜索未返回有效的扫描范围或匹配记录，无法判断命中情况。");
+          }
+          const result = searchResult(res, page);
+          return makeSuccessReceipt(operationId, toolName, call, JSON.stringify(result, null, page ? 0 : 2), { raw: result });
         }
 
         case "cmd":

@@ -27,6 +27,9 @@ import {
   type ReceiptLike,
 } from "./evidenceLedger";
 import type { ToolReceipt } from "./receipts";
+import { parseSearchArgs } from "./projectSearch";
+import { staticToolSchema } from "./toolSchemas";
+import { untilCancelled } from "./untilCancelled";
 import {
   formatToolLoopMessages,
   runToolLoop,
@@ -190,11 +193,15 @@ export function createGatewaySubagentModelProvider(
 ): SubagentModelProvider {
   return async ({ model, taskId, role, history, systemPrompt, signal, emitDelta, headers, tools }) => {
     if (!model) throw new Error("MISSING_MODEL: 当前没有激活的模型。");
+    // 桌面子代理原本只传白名单，网关会按名补回 glob/context/semantic。仅覆盖已有权限的声明。
+    const search = allowedTools?.has("search") && staticToolSchema("search", undefined, "subagent");
+    const declarations = search ? [...(tools ?? []).filter(tool =>
+      ((tool.function ?? tool) as Record<string, unknown>).name !== "search"), search] : tools;
     const stream = gateway.streamChatCompletions({
       body: {
         model,
         messages: formatToolLoopMessages(history, systemPrompt),
-        ...(tools?.length ? { tools } : {}),
+        ...(declarations?.length ? { tools: declarations } : {}),
       },
       signal,
       headers: {
@@ -302,16 +309,6 @@ async function consumeGatewayStreamTurn(params: {
 
   if (!text.trim() && !calls.length) throw new Error("子代理未返回文本或工具调用。");
   return { text, calls };
-}
-
-// Tauri 已发出的只读 IPC 可能不支持底层中断。取消时立即结束等待，并丢弃迟到回执。
-function untilCancelled<T>(signal: AbortSignal, start: () => Promise<T>): Promise<T> {
-  signal.throwIfAborted();
-  return new Promise<T>((resolve, reject) => {
-    const abort = () => reject(signal.reason);
-    signal.addEventListener("abort", abort, { once: true });
-    start().then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
-  });
 }
 
 interface SemaphoreWaiter {
@@ -658,6 +655,7 @@ export function createSubagentRunner(options: SubagentRunnerOptions = {}): Subag
         ledger,
         model: modelTurnProvider,
         dispatch,
+        capabilityGate: call => call.type === "search" ? parseSearchArgs(call) : undefined,
         securityGate: approval.securityGate,
         requestApproval: options.requestApproval,
         mode: approval.mode,
