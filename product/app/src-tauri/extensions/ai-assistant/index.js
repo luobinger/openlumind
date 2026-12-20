@@ -1,7 +1,7 @@
 // AI Code Assistant — uses the IDE's configured AI provider to analyze code.
 // Reads the configured provider from the main IDE settings (baseUrl/apiKey/model).
 
-const STORAGE_KEY = "devin-ide.ai-config";
+const STORAGE_KEY = "openlumind.ai-config";
 
 function getConfig() {
   try {

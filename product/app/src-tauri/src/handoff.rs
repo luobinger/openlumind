@@ -9,7 +9,7 @@
 //! allowlist, and three independent things enforce that:
 //!
 //!   * the socket binds to loopback, so nothing off this machine can reach it at all;
-//!   * every route requires `X-MrDay-Handoff`, a non-safelisted header, which forces
+//!   * every route requires `X-OpenLumind-Handoff`, a non-safelisted header, which forces
 //!     browsers to preflight — a disallowed origin is refused at OPTIONS and the real
 //!     request is never sent;
 //!   * `Origin` is checked here in Rust on every request, not merely reflected back in
@@ -163,7 +163,7 @@ fn handle(mut stream: TcpStream) {
 
     // Present on every real request. Its absence means the caller skipped the
     // preflight the browser would have forced, so it is not the sign-in page.
-    if header(&req.headers, "x-mrday-handoff").is_none() {
+    if header(&req.headers, "x-openlumind-handoff").is_none() {
         respond(
             &mut stream,
             "400 Bad Request",
@@ -178,7 +178,7 @@ fn handle(mut stream: TcpStream) {
             let guard = SESSION.lock().ok();
             let session = guard.as_ref().and_then(|g| g.as_ref());
             let body = json!({
-                "app": "mrday-one",
+                "app": "openlumind",
                 "version": env!("CARGO_PKG_VERSION"),
                 "signedIn": session.is_some(),
                 "email": session.map(|s| s.email.clone()),
@@ -192,7 +192,7 @@ fn handle(mut stream: TcpStream) {
                 .and_then(|g| g.as_ref().map(|s| s.token.clone()));
             match token {
                 Some(token) => {
-                    let body = json!({ "token": token, "app": "mrday-one" });
+                    let body = json!({ "token": token, "app": "openlumind" });
                     respond(&mut stream, "200 OK", Some(&origin), &body.to_string());
                 }
                 None => respond(
@@ -276,7 +276,7 @@ fn respond(stream: &mut TcpStream, status: &str, allow_origin: Option<&str>, bod
     if let Some(origin) = allow_origin {
         head.push_str(&format!("Access-Control-Allow-Origin: {origin}\r\n"));
         head.push_str("Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n");
-        head.push_str("Access-Control-Allow-Headers: content-type, x-mrday-handoff\r\n");
+        head.push_str("Access-Control-Allow-Headers: content-type, x-openlumind-handoff\r\n");
         // Chrome's Private Network Access check: a public HTTPS page reaching loopback
         // is refused at preflight without this, which is the failure mode that makes
         // integrations like this one silently stop working.
@@ -313,7 +313,7 @@ mod tests {
     fn get_session(port: u16, origin: &str) -> String {
         request(
             port,
-            &format!("GET /session HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: {origin}\r\nX-MrDay-Handoff: 1\r\n\r\n"),
+            &format!("GET /session HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: {origin}\r\nX-OpenLumind-Handoff: 1\r\n\r\n"),
         )
     }
 
@@ -337,7 +337,7 @@ mod tests {
 
         let res = request(
             port,
-            &format!("POST /handoff HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: {GOOD}\r\nX-MrDay-Handoff: 1\r\n\r\n"),
+            &format!("POST /handoff HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: {GOOD}\r\nX-OpenLumind-Handoff: 1\r\n\r\n"),
         );
         assert!(
             res.starts_with("HTTP/1.1 409"),
@@ -368,7 +368,7 @@ mod tests {
 
         let res = request(
             port,
-            &format!("POST /handoff HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: {GOOD}\r\nX-MrDay-Handoff: 1\r\n\r\n"),
+            &format!("POST /handoff HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: {GOOD}\r\nX-OpenLumind-Handoff: 1\r\n\r\n"),
         );
         assert!(res.starts_with("HTTP/1.1 200"), "{res}");
         assert!(res.contains("secret-token"), "{res}");
@@ -391,7 +391,7 @@ mod tests {
 
             let res = request(
                 port,
-                &format!("POST /handoff HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: {hostile}\r\nX-MrDay-Handoff: 1\r\n\r\n"),
+                &format!("POST /handoff HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: {hostile}\r\nX-OpenLumind-Handoff: 1\r\n\r\n"),
             );
             assert!(
                 !res.contains("secret-token"),
@@ -402,7 +402,7 @@ mod tests {
         // A request with no Origin at all is not the sign-in page either.
         let res = request(
             port,
-            "GET /session HTTP/1.1\r\nHost: 127.0.0.1\r\nX-MrDay-Handoff: 1\r\n\r\n",
+            "GET /session HTTP/1.1\r\nHost: 127.0.0.1\r\nX-OpenLumind-Handoff: 1\r\n\r\n",
         );
         assert!(res.starts_with("HTTP/1.1 403"), "{res}");
 
@@ -427,14 +427,14 @@ mod tests {
             "without this Chrome refuses a public page reaching loopback: {res}"
         );
         assert!(
-            res.contains("Access-Control-Allow-Headers: content-type, x-mrday-handoff"),
+            res.contains("Access-Control-Allow-Headers: content-type, x-openlumind-handoff"),
             "{res}"
         );
 
         // --- everything else --------------------------------------------------
         let res = request(
             port,
-            &format!("GET /../etc/passwd HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: {GOOD}\r\nX-MrDay-Handoff: 1\r\n\r\n"),
+            &format!("GET /../etc/passwd HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: {GOOD}\r\nX-OpenLumind-Handoff: 1\r\n\r\n"),
         );
         assert!(res.starts_with("HTTP/1.1 404"), "{res}");
 
@@ -442,7 +442,7 @@ mod tests {
         handoff_set_session(None, None);
         let res = request(
             port,
-            &format!("POST /handoff HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: {GOOD}\r\nX-MrDay-Handoff: 1\r\n\r\n"),
+            &format!("POST /handoff HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: {GOOD}\r\nX-OpenLumind-Handoff: 1\r\n\r\n"),
         );
         assert!(res.starts_with("HTTP/1.1 409"), "{res}");
         assert!(

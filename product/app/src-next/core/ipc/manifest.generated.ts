@@ -636,8 +636,8 @@ export interface IpcCommandArgsMap {
   browser_safari_attach: { port?: number | null };
   embedded_browser_sync_bounds: { x: number; y: number; width: number; height: number; visible: boolean };
   skills_fetch_file: { name: string; rel: string; url: string; headers?: Record<string, string> | null; executable?: boolean | null };
-  mdo_pack: { files: string[]; outPath: string };
-  mdo_unpack: { path: string };
+  openlumind_pack: { files: string[]; outPath: string };
+  openlumind_unpack: { path: string };
   software_inventory: Record<string, never>;
   run_ffmpeg: { program: string; args: string[]; timeoutSecs?: number | null };
   transform_image: { root?: string | null; src: string; dest: string; width?: number | null; height?: number | null; format?: string | null; Quality?: number | null; fit?: string | null };
@@ -1196,8 +1196,8 @@ export interface IpcCommandResultMap {
   browser_safari_attach: JsonValue;
   embedded_browser_sync_bounds: JsonValue;
   skills_fetch_file: string;
-  mdo_pack: string;
-  mdo_unpack: JsonValue;
+  openlumind_pack: string;
+  openlumind_unpack: JsonValue;
   software_inventory: JsonValue;
   run_ffmpeg: JsonValue;
   transform_image: JsonValue;
@@ -1763,8 +1763,8 @@ export const IPC_COMMAND_SPECS: Record<IpcCommandName, IpcCommandSpec> = {
   browser_safari_attach: { command: "browser_safari_attach", module: "browser_parity", modulePath: "browser_parity", renameAll: "camelCase", params: ["port"], requiredParams: [] },
   embedded_browser_sync_bounds: { command: "embedded_browser_sync_bounds", module: "embedded_browser", modulePath: "embedded_browser", renameAll: "camelCase", params: ["x", "y", "width", "height", "visible"], requiredParams: ["x", "y", "width", "height", "visible"] },
   skills_fetch_file: { command: "skills_fetch_file", module: "media_tools", modulePath: "media_tools", renameAll: "camelCase", params: ["name", "rel", "url", "headers", "executable"], requiredParams: ["name", "rel", "url"] },
-  mdo_pack: { command: "mdo_pack", module: "media_tools", modulePath: "media_tools", renameAll: "camelCase", params: ["files", "outPath"], requiredParams: ["files", "outPath"] },
-  mdo_unpack: { command: "mdo_unpack", module: "media_tools", modulePath: "media_tools", renameAll: "camelCase", params: ["path"], requiredParams: ["path"] },
+  openlumind_pack: { command: "openlumind_pack", module: "media_tools", modulePath: "media_tools", renameAll: "camelCase", params: ["files", "outPath"], requiredParams: ["files", "outPath"] },
+  openlumind_unpack: { command: "openlumind_unpack", module: "media_tools", modulePath: "media_tools", renameAll: "camelCase", params: ["path"], requiredParams: ["path"] },
   software_inventory: { command: "software_inventory", module: "media_tools", modulePath: "media_tools", renameAll: "camelCase", params: [], requiredParams: [] },
   run_ffmpeg: { command: "run_ffmpeg", module: "media_tools", modulePath: "media_tools", renameAll: "camelCase", params: ["program", "args", "timeoutSecs"], requiredParams: ["program", "args"] },
   transform_image: { command: "transform_image", module: "media_tools", modulePath: "media_tools", renameAll: "camelCase", params: ["root", "src", "dest", "width", "height", "format", "Quality", "fit"], requiredParams: ["src", "dest"] },

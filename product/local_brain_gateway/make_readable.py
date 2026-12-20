@@ -75,7 +75,7 @@ def main():
                       meta.get("project"), len(evs)))
 
     with open(os.path.join(a.out, "INDEX.md"), "w", encoding="utf-8") as f:
-        f.write("# Mr. Day One 会话导出\n\n")
+        f.write("# OpenLumind 会话导出\n\n")
         f.write(f"共 {len(index)} 个会话，{total_msgs} 条消息。\n\n")
         f.write("| session_id | 名称 | 模式 | 模型 | 项目 | 消息数 |\n|---|---|---|---|---|---|\n")
         for sid, title, mode, model, proj, n in sorted(index, key=lambda x: -x[5]):

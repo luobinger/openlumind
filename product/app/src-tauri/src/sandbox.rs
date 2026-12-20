@@ -723,9 +723,9 @@ mod tests {
         if !available() || !can_apply_seatbelt() {
             return;
         }
-        let ws = std::env::temp_dir().join(format!("michael-sbtest-{}", std::process::id()));
+        let ws = std::env::temp_dir().join(format!("openlumind-sbtest-{}", std::process::id()));
         std::fs::create_dir_all(&ws).unwrap();
-        let outside = std::env::temp_dir().join(format!("michael-sbtest-outside-{}", std::process::id()));
+        let outside = std::env::temp_dir().join(format!("openlumind-sbtest-outside-{}", std::process::id()));
         let _ = std::fs::remove_file(&outside);
 
         let run = |script: &str| {
@@ -746,7 +746,7 @@ mod tests {
 
         // Outside it: refused. `/var/folders` is writable wholesale, so probe a path that is
         // genuinely out of bounds — the user's HOME.
-        let home_probe = home_dir().unwrap().join(".michael-sbtest-should-not-exist");
+        let home_probe = home_dir().unwrap().join(".openlumind-sbtest-should-not-exist");
         let _ = std::fs::remove_file(&home_probe);
         let escaped = run(&format!("echo pwned > {}", home_probe.display()));
         assert!(!escaped.status.success(), "a write to HOME must be refused");

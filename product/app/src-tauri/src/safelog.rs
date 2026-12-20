@@ -4,7 +4,7 @@
 //! process. If that parent dies (vite crash, watchdog restart, manual kill),
 //! the pipes break and the next bare `eprintln!`/`println!` panics with
 //! "failed printing to stderr" → abort → the whole IDE crashes
-//! (see crash report michael-ide-2026-07-29-053440.ips: `_eprint → rust_panic`).
+//! (historical macOS crash report: `_eprint → rust_panic`).
 //! These macros write through `Write` and discard the error instead.
 
 /// Like `eprintln!`, but a broken stderr pipe is silently ignored.

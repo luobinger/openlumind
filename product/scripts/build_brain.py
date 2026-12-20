@@ -50,9 +50,8 @@ def _authoritative_knowledge(files: dict[str, bytes]) -> None:
     """用 product/server/knowledge（权威 26 域）替换随包 knowledge/。
 
     为什么：冻结网关的 KNOWLEDGE_DIR 指向 resources/knowledge，而 collect_resources 原来
-    只从 0908 快照或 legacy 子集取知识——于是自包含 App 检索不到云端已抓回、docker 运行时
-    已接入的 mrdayone 手册(120 主题)与 office 三域。不改这里，两条运行形态的知识口径永远
-    不一致。server/knowledge 缺失（极简 checkout）时保留原 root/legacy 的 knowledge 不动。
+    只从旧快照或 legacy 子集取知识——于是自包含 App 检索不到本地手册与 office 三域。
+    server/knowledge 缺失（极简 checkout）时保留原 root/legacy 的 knowledge 不动。
     """
     src = PRODUCT / "server" / "knowledge"
     if not src.is_dir():
@@ -60,7 +59,13 @@ def _authoritative_knowledge(files: dict[str, bytes]) -> None:
     for name in [n for n in files if n.startswith("knowledge/")]:
         del files[name]
     for p in sorted(src.rglob("*.md")):
-        files["knowledge/" + p.relative_to(src).as_posix()] = p.read_bytes()
+        rel_parts = list(p.relative_to(src).parts)
+        if rel_parts:
+            if (src / rel_parts[0] / "enterprise-standard.md").is_file():
+                rel_parts[0] = "openlumind-design"
+            elif (src / rel_parts[0] / "agent-modes.zh.md").is_file():
+                rel_parts[0] = "openlumind"
+        files["knowledge/" + "/".join(rel_parts)] = p.read_bytes()
 
 
 def collect_resources(root: Path | None) -> dict[str, bytes]:
@@ -165,7 +170,7 @@ def make_manifest(files: dict[str, bytes]) -> bytes:
     bundled_skills = sum(1 for n in files if n.startswith("bundled_skills/") and n.count("/") == 2 and n.endswith("/SKILL.md"))
     manifest = {
         "schema": 1, "version": version,
-        "source": "prompts: Devin-Desktop-0908/server + 0.14.31 v3 (server/prompts); knowledge: product/server/knowledge (26 domains); gateway zh_terms.json",
+        "source": "prompts: OpenLumind v3 (server/prompts); knowledge: product/server/knowledge (mapped domains); gateway zh_terms.json",
         "license": "MIT; original copyright and terms included in LICENSE",
         "files": hashes,
         "stats": {"resource_version": version, "files": len(files),

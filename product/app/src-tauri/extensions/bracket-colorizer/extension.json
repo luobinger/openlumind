@@ -1,5 +1,5 @@
 {
-  "id": "michael.bracket-colorizer",
+  "id": "openlumind.bracket-colorizer",
   "name": "Bracket Colorizer",
   "version": "1.0.0",
   "description": "Colorize matching brackets and parentheses with different colors for each nesting level.",

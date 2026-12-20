@@ -60,7 +60,7 @@ function hmacSha256(key, data) {
 
 function domainBindingTag(officialDomain, integrityAnchorHex) {
   const normDom = String(officialDomain || "").trim().toLowerCase();
-  return hmacSha256(Buffer.from(String(integrityAnchorHex || "").trim(), "utf8"), `mdo-bind:v1:${normDom}`);
+  return hmacSha256(Buffer.from(String(integrityAnchorHex || "").trim(), "utf8"), `openlumind-bind:v1:${normDom}`);
 }
 
 export function normalizeOccasion(hint) {
@@ -238,7 +238,7 @@ export function computeLedgerRowSeal(sealSecret, { table, rowId, ownerId, balanc
   if (typeof balanceMinor !== "number" || !Number.isSafeInteger(balanceMinor) || balanceMinor < 0) {
     throw new RangeError("negative_or_float_balance_invariant_violation");
   }
-  const canonical = `mdo-ledger:v1:${String(table).trim()}:${String(rowId).trim()}:${String(ownerId).trim()}:${balanceMinor}:${Number(versionSeq)}`;
+  const canonical = `openlumind-ledger:v1:${String(table).trim()}:${String(rowId).trim()}:${String(ownerId).trim()}:${balanceMinor}:${Number(versionSeq)}`;
   return hmacSha256(sealSecret, canonical).toString("hex");
 }
 
@@ -260,7 +260,7 @@ export function signUpdateManifest({ privateKeyB64, appId, version, protocolEpoc
     type: "pkcs8",
   });
   const normHash = String(artifactSha256 || "").trim().toLowerCase();
-  const canonical = `mdo-upd:v1:${String(appId).trim()}:${String(version).trim()}:${Number(protocolEpoch)}:${normHash}`;
+  const canonical = `openlumind-upd:v1:${String(appId).trim()}:${String(version).trim()}:${Number(protocolEpoch)}:${normHash}`;
   const sig = crypto.sign(null, Buffer.from(canonical, "utf8"), priv).toString("base64url");
   return { appId: String(appId).trim(), version: String(version).trim(), protocolEpoch: Number(protocolEpoch), artifactSha256: normHash, signatureB64: sig };
 }
@@ -274,7 +274,7 @@ export function verifyUpdateManifest({ publicKeyB64, expectedAppId, currentMinEp
       format: "der",
       type: "spki",
     });
-    const canonical = `mdo-upd:v1:${manifest.appId}:${manifest.version}:${Number(manifest.protocolEpoch)}:${String(manifest.artifactSha256 || "").toLowerCase()}`;
+    const canonical = `openlumind-upd:v1:${manifest.appId}:${manifest.version}:${Number(manifest.protocolEpoch)}:${String(manifest.artifactSha256 || "").toLowerCase()}`;
     const ok = crypto.verify(null, Buffer.from(canonical, "utf8"), pub, Buffer.from(manifest.signatureB64, "base64url"));
     return ok ? { valid: true } : { valid: false, reason: "update_cold_signature_invalid" };
   } catch {
@@ -289,7 +289,7 @@ export function signRemoteKillDirective({ privateKeyB64, appId, directive = "rev
     type: "pkcs8",
   });
   const ts = Number(issuedAt || Math.floor(Date.now() / 1000));
-  const canonical = `mdo-kill:v1:${String(appId).trim()}:${String(directive).trim()}:${ts}:${String(reason).trim()}`;
+  const canonical = `openlumind-kill:v1:${String(appId).trim()}:${String(directive).trim()}:${ts}:${String(reason).trim()}`;
   const signatureB64 = crypto.sign(null, Buffer.from(canonical, "utf8"), priv).toString("base64url");
   return { appId: String(appId).trim(), directive: String(directive).trim(), issuedAt: ts, reason: String(reason).trim(), signatureB64 };
 }
@@ -302,7 +302,7 @@ export function verifyRemoteKillDirective({ publicKeyB64, expectedAppId, directi
       format: "der",
       type: "spki",
     });
-    const canonical = `mdo-kill:v1:${directiveObj.appId}:${directiveObj.directive}:${Number(directiveObj.issuedAt)}:${directiveObj.reason || ""}`;
+    const canonical = `openlumind-kill:v1:${directiveObj.appId}:${directiveObj.directive}:${Number(directiveObj.issuedAt)}:${directiveObj.reason || ""}`;
     const ok = crypto.verify(null, Buffer.from(canonical, "utf8"), pub, Buffer.from(directiveObj.signatureB64, "base64url"));
     return ok ? { valid: true, directive: directiveObj.directive } : { valid: false, reason: "killswitch_signature_invalid" };
   } catch {
@@ -359,7 +359,7 @@ const ZW_FRAME = "\u2060";
 export function embedOrderBlindWatermark(content, orderId, secret) {
   const cleanId = String(orderId || "").trim();
   if (!cleanId) return String(content ?? "");
-  const tag = hmacSha256(secret, `mdo-wm:v1:${cleanId}`).subarray(0, 4);
+  const tag = hmacSha256(secret, `openlumind-wm:v1:${cleanId}`).subarray(0, 4);
   const payload = Buffer.concat([Buffer.from(cleanId, "utf8"), Buffer.from("|"), tag]);
   let zw = ZW_FRAME;
   for (const byte of payload) {
@@ -395,7 +395,7 @@ export function extractOrderBlindWatermark(leakedText, secret) {
   const sep = bytes.length - 5;
   if (bytes[sep] !== 0x7c) return null;
   const orderId = bytes.subarray(0, sep).toString("utf8");
-  const expectedTag = hmacSha256(secret, `mdo-wm:v1:${orderId}`).subarray(0, 4);
+  const expectedTag = hmacSha256(secret, `openlumind-wm:v1:${orderId}`).subarray(0, 4);
   return crypto.timingSafeEqual(bytes.subarray(sep + 1, sep + 5), expectedTag) ? orderId : null;
 }
 
@@ -570,13 +570,13 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       }), null, 2));
     } else if (cmd === "watermark-embed") {
       const text = fs.readFileSync(getOpt("--in"), "utf8");
-      const secret = Buffer.from(getOpt("--secret") || "mdo-wm-default", "utf8");
+      const secret = Buffer.from(getOpt("--secret") || "openlumind-wm-default", "utf8");
       const outText = embedOrderBlindWatermark(text, getOpt("--order-id"), secret);
       if (getOpt("--out")) fs.writeFileSync(getOpt("--out"), outText, "utf8");
       else process.stdout.write(outText);
     } else if (cmd === "watermark-extract") {
       const text = fs.readFileSync(getOpt("--in"), "utf8");
-      const secret = Buffer.from(getOpt("--secret") || "mdo-wm-default", "utf8");
+      const secret = Buffer.from(getOpt("--secret") || "openlumind-wm-default", "utf8");
       const orderId = extractOrderBlindWatermark(text, secret);
       console.log(JSON.stringify({ verified: !!orderId, orderId }));
     } else {

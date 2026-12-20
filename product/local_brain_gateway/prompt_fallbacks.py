@@ -212,8 +212,7 @@ def mcp_config_block(mode, body, headers=None):
         desc = ""
         if isinstance(spec, dict):
             ol_meta = spec.get("__openlumind") if isinstance(spec.get("__openlumind"), dict) else {}
-            legacy_meta = spec.get("__michael") if isinstance(spec.get("__michael"), dict) else {}
-            raw = ol_meta.get("desc") or spec.get("description") or legacy_meta.get("desc") or ""
+            raw = ol_meta.get("desc") or spec.get("description") or ""
             desc = re.sub(r"[\x00-\x1f\x7f\u2028\u2029]+", " ", str(raw)).strip()[:120]
         safe_name = context_policy.safe_label(name)
         lines.append(f"- {safe_name}" + (f": {desc}" if desc else ""))

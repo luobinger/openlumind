@@ -449,7 +449,7 @@ mod tests {
 
     #[test]
     fn a_command_that_does_not_exist_is_reported_as_absent_not_as_unknown() {
-        let t = probe_one("mrday-definitely-not-a-real-binary-xyz", "--version");
+        let t = probe_one("openlumind-definitely-not-a-real-binary-xyz", "--version");
         assert!(!t.found, "不存在的命令不该被报成存在");
         assert!(t.version.is_empty());
     }
@@ -465,7 +465,7 @@ mod tests {
 
     #[test]
     fn workspace_facts_are_read_from_lockfiles_not_from_declarations() {
-        let dir = std::env::temp_dir().join(format!("mrday-env-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("openlumind-env-{}", std::process::id()));
         std::fs::remove_dir_all(&dir).ok();
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("package.json"), "{}").unwrap();
@@ -513,7 +513,7 @@ mod probe_demo {
     #[ignore]
     fn dump() {
         let p = super::probe_env(Some(
-            "/Users/michael/Desktop/Michael-IDE/Devin-Desktop/ide".into(),
+            "/Users/dev/projects/openlumind/product/app".into(),
         ))
         .unwrap();
         println!("{}", serde_json::to_string_pretty(&p).unwrap());

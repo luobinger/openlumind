@@ -3,11 +3,6 @@
 (() => {
   if (window.__OPENLUMIND_OBSERVER__) return;
   Object.defineProperty(window, '__OPENLUMIND_OBSERVER__', { value: true });
-  try {
-    Object.defineProperty(window, '__MICHAEL_IDE_OBSERVER__', { value: true, configurable: true });
-  } catch (_) {
-    window.__MICHAEL_IDE_OBSERVER__ = true;
-  }
   const MAX_EVENTS = 80;
   const errors = window.__MERR__ = [];
   const network = window.__MNET__ = [];

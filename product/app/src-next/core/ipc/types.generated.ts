@@ -61,7 +61,7 @@ export interface AiConfig {
   ideRegion?: string | null;
   idePowerRoute?: boolean | null;
   ideRouteId?: string | null;
-  michaelCompression?: string | null;
+  openlumindCompression?: string | null;
   mcPrefix?: string | null;
   mcPrefixCovered?: number | null;
   ideTimezone?: string | null;

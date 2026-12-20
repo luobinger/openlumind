@@ -1,0 +1,16 @@
+{
+  "name": "playwright-best-practices",
+  "full": "currents-dev/playwright-best-practices-skill",
+  "repoFull": "currents-dev/playwright-best-practices-skill",
+  "owner": "currents-dev",
+  "branch": "283d5cbc5d11aac1abda058b16ad22c317d54dc0",
+  "commit": "283d5cbc5d11aac1abda058b16ad22c317d54dc0",
+  "dirPath": "playwright-best-practices",
+  "destName": "playwright-best-practices",
+  "url": "https://github.com/currents-dev/playwright-best-practices-skill/tree/283d5cbc5d11aac1abda058b16ad22c317d54dc0/playwright-best-practices",
+  "license": "MIT",
+  "source": "bundled",
+  "catalogHint": "写和修 Playwright 自动化测试：定位器、等待、夹具与页面对象、登录态、接口模拟、不稳定用例排查、在 CI 里跑",
+  "bundledHash": "9ec3c8d1a8479d6d71d7545892b29ce6b73d16e3c09c16cfc487f435018d2eae",
+  "installedAt": 1791551889362
+}

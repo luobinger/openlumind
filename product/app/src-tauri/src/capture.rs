@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 /// 去用 Edge、把自己的 Chrome 留给自己——而那恰恰能让「Dock 里两个一模一样的图标」
 /// 这件事从根上消失。
 pub struct BrowserKind {
-    /// 配置里写的名字（`MICHAEL_BROWSER=edge`）。
+    /// 配置里写的名字（`OPENLUMIND_BROWSER=edge`）。
     pub id: &'static str,
     /// 给人看的名字，出现在提示和报错里。
     pub label: &'static str,
@@ -319,7 +319,7 @@ pub fn installed_browsers() -> Vec<(&'static BrowserKind, String)> {
 
 /// 解析出这次该用哪个浏览器。
 ///
-/// `pref` 是用户的选择（配置或 `MICHAEL_BROWSER`）。选了但没装时**不静默改用别的**：
+/// `pref` 是用户的选择（配置或 `OPENLUMIND_BROWSER`）。选了但没装时**不静默改用别的**：
 /// 返回值第三项带上没找到的那个名字，让调用方如实告诉用户——默默换一个正是这套
 /// 代码以前最让人困惑的地方（同一句话，装没装 Chrome 行为完全不同，用户无从预期）。
 pub fn resolve_browser(pref: Option<&str>) -> Option<(&'static BrowserKind, String, Option<String>)> {
@@ -381,7 +381,7 @@ pub fn browser_pref() -> Option<String> {
             return Some(id.clone());
         }
     }
-    std::env::var("MICHAEL_BROWSER")
+    std::env::var("OPENLUMIND_BROWSER")
         .ok()
         .map(|s| s.trim().to_ascii_lowercase())
         .filter(|s| !s.is_empty())
@@ -600,7 +600,7 @@ pub async fn capture_url(
     let w = width.unwrap_or(1280).clamp(320, 3840);
     let h = height.unwrap_or(800).clamp(240, 4000);
 
-    let out = std::env::temp_dir().join(format!("michael_ide_shot_{}.png", uuid::Uuid::new_v4()));
+    let out = std::env::temp_dir().join(format!("openlumind_shot_{}.png", uuid::Uuid::new_v4()));
     let out_str = out.to_string_lossy().to_string();
 
     let url2 = url.clone();
@@ -668,7 +668,7 @@ pub async fn capture_url_frames(
     for i in 0..n {
         let budget = (total as u64 * (i as u64 + 1) / n as u64).max(200) as u32;
         let out =
-            std::env::temp_dir().join(format!("michael_ide_frame_{}.png", uuid::Uuid::new_v4()));
+            std::env::temp_dir().join(format!("openlumind_frame_{}.png", uuid::Uuid::new_v4()));
         let out_str = out.to_string_lossy().to_string();
         let (b, u2, o2) = (browser.clone(), url.clone(), out_str.clone());
         tauri::async_runtime::spawn_blocking(move || run_capture_t(&b, &u2, &o2, w, h, budget))
@@ -811,10 +811,10 @@ mod tests {
         assert_eq!(browser_pref().as_deref(), Some("edge"));
         // 空字符串 = 自动选，不是一个叫 "" 的浏览器。
         set_browser_pref(Some("   ".into()));
-        assert!(browser_pref().is_none() || std::env::var("MICHAEL_BROWSER").is_ok());
+        assert!(browser_pref().is_none() || std::env::var("OPENLUMIND_BROWSER").is_ok());
         // 名录外的名字直接丢掉，否则会一路带到启动时才炸。
         set_browser_pref(Some("netscape".into()));
-        assert!(browser_pref().is_none() || std::env::var("MICHAEL_BROWSER").is_ok());
+        assert!(browser_pref().is_none() || std::env::var("OPENLUMIND_BROWSER").is_ok());
         set_browser_pref(None);
     }
 

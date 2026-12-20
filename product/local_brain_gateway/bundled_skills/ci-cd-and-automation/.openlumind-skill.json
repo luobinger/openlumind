@@ -1,0 +1,16 @@
+{
+  "name": "ci-cd-and-automation",
+  "full": "addyosmani/agent-skills",
+  "repoFull": "addyosmani/agent-skills",
+  "owner": "addyosmani",
+  "branch": "2686b620fc1fed2e8f60c704839c766b8594c6b6",
+  "commit": "2686b620fc1fed2e8f60c704839c766b8594c6b6",
+  "dirPath": "skills/ci-cd-and-automation",
+  "destName": "ci-cd-and-automation",
+  "url": "https://github.com/addyosmani/agent-skills/tree/2686b620fc1fed2e8f60c704839c766b8594c6b6/skills/ci-cd-and-automation",
+  "license": "MIT",
+  "source": "bundled",
+  "catalogHint": "搭建或修改 CI/CD 流水线：推送时自动跑 lint、测试、构建，质量门禁，发布与部署策略",
+  "bundledHash": "c33478cf111580b583765b2c634893b4ab440d1d8bf64446d6f7a6a598a410a5",
+  "installedAt": 1791551889362
+}

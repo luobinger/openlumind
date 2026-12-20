@@ -1,0 +1,16 @@
+{
+  "name": "algorithmic-art",
+  "full": "anthropics/skills",
+  "repoFull": "anthropics/skills",
+  "owner": "anthropics",
+  "branch": "8a1541c4a3ffa5a20a5a91de0dcf3f0bab1d1ef4",
+  "commit": "8a1541c4a3ffa5a20a5a91de0dcf3f0bab1d1ef4",
+  "dirPath": "skills/algorithmic-art",
+  "destName": "algorithmic-art",
+  "url": "https://github.com/anthropics/skills/tree/8a1541c4a3ffa5a20a5a91de0dcf3f0bab1d1ef4/skills/algorithmic-art",
+  "license": "Apache-2.0",
+  "source": "bundled",
+  "catalogHint": "Anthropic 官方：生成式艺术和动画（p5.js）——先定算法美学再写代码，种子可复现、参数可调；做会动的画面、粒子、流场时读",
+  "bundledHash": "4a85abfeaa09f2dd2c4b76c85d57b65f61dc10d55c3cca245989cee8897c2be5",
+  "installedAt": 1795736507076
+}

@@ -1,5 +1,5 @@
 {
-  "id": "michael.todo-highlight",
+  "id": "openlumind.todo-highlight",
   "name": "TODO Highlight",
   "version": "1.0.0",
   "description": "Highlights TODO, FIXME, HACK, BUG, and NOTE comments in your code with distinct colors.",

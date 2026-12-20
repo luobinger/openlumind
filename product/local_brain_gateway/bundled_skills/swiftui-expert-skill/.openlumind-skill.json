@@ -1,0 +1,16 @@
+{
+  "name": "swiftui-expert-skill",
+  "full": "AvdLee/SwiftUI-Agent-Skill",
+  "repoFull": "AvdLee/SwiftUI-Agent-Skill",
+  "owner": "AvdLee",
+  "branch": "b24e68a965dc4b5bd2cc41dc60c094a26a9379ce",
+  "commit": "b24e68a965dc4b5bd2cc41dc60c094a26a9379ce",
+  "dirPath": "skills/swiftui-expert-skill",
+  "destName": "swiftui-expert-skill",
+  "url": "https://github.com/AvdLee/SwiftUI-Agent-Skill/tree/b24e68a965dc4b5bd2cc41dc60c094a26a9379ce/skills/swiftui-expert-skill",
+  "license": "MIT",
+  "source": "bundled",
+  "catalogHint": "SwiftUI 界面（iOS/iPadOS/macOS）怎么写、怎么审：状态与 @Observable、视图拆分、布局、列表、导航与弹层、动画、Liquid Glass、macOS 窗口、无障碍、性能与 Instruments 卡顿分析",
+  "bundledHash": "a9c7a5c7982a24ed626a3871939936f59f380fb5f3cf23bd985d288a452a1e8a",
+  "installedAt": 1791551889362
+}

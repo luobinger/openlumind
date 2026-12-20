@@ -7,8 +7,7 @@ use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
-const REGISTRY_URL: &str =
-    "https://raw.githubusercontent.com/fendoushaonian/Devin-Desktop/main/marketplace/registry.json";
+const REGISTRY_URL_ENV: &str = "OPENLUMIND_MARKETPLACE_REGISTRY_URL";
 const MAX_MARKETPLACE_ARCHIVE: usize = 64 * 1024 * 1024;
 const MAX_REGISTRY_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 const REGISTRY_CACHE_TTL: Duration = Duration::from_secs(300);
@@ -119,13 +118,23 @@ pub async fn marketplace_list() -> Result<Vec<MarketplaceEntry>, String> {
         }
     }
 
+    let Ok(registry_url) = std::env::var(REGISTRY_URL_ENV) else {
+        return Ok(Vec::new());
+    };
+    let registry_url = registry_url.trim();
+    if registry_url.is_empty() {
+        return Ok(Vec::new());
+    }
+    let parsed_registry = validate_download_url(registry_url)?;
+
     let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(15))
         .build()
         .map_err(|e| e.to_string())?;
 
     let resp = client
-        .get(REGISTRY_URL)
+        .get(parsed_registry)
         .send()
         .await
         .map_err(|e| format!("failed to fetch registry: {e}"))?;

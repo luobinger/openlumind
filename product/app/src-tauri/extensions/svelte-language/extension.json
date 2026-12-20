@@ -1,5 +1,5 @@
 {
-  "id": "michael.svelte-language",
+  "id": "openlumind.svelte-language",
   "name": "Svelte Helper",
   "version": "1.0.0",
   "description": "Scaffold a basic Svelte single-file component.",

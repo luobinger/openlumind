@@ -43,9 +43,9 @@ const THINKING_CONTENT_BACKSTOP_SECS: u64 = 300;
 /// 多久收不到任何字节就认定连接真的没了。网关心跳 15 秒一次，连丢 4 次不是抖动。
 const STREAM_LIVENESS_SECS: u64 = 60;
 
-const FIRST_STREAM_PROGRESS_TIMEOUT_ENV: &str = "MICHAEL_AI_FIRST_PROGRESS_TIMEOUT_SECS";
-const EMPTY_STREAM_PROGRESS_TIMEOUT_ENV: &str = "MICHAEL_AI_EMPTY_STREAM_TIMEOUT_SECS";
-const STREAM_STALL_TIMEOUT_ENV: &str = "MICHAEL_AI_STREAM_STALL_TIMEOUT_SECS";
+const FIRST_STREAM_PROGRESS_TIMEOUT_ENV: &str = "OPENLUMIND_AI_FIRST_PROGRESS_TIMEOUT_SECS";
+const EMPTY_STREAM_PROGRESS_TIMEOUT_ENV: &str = "OPENLUMIND_AI_EMPTY_STREAM_TIMEOUT_SECS";
+const STREAM_STALL_TIMEOUT_ENV: &str = "OPENLUMIND_AI_STREAM_STALL_TIMEOUT_SECS";
 
 const FIRST_STREAM_PROGRESS_TIMEOUT_MIN_SECS: u64 = 60;
 const FIRST_STREAM_PROGRESS_TIMEOUT_MAX_SECS: u64 = 600;
@@ -144,9 +144,6 @@ fn is_our_gateway(base_url: &str) -> bool {
     }
     match (url.scheme(), url.host_str()) {
         ("http", Some("127.0.0.1")) => crate::local_brain::is_local(base_url),
-        ("https", Some("mrday.one")) => {
-            url.port_or_known_default() == Some(443) && url.path().starts_with("/v1")
-        }
         _ => false,
     }
 }
@@ -363,14 +360,10 @@ pub struct AiConfig {
     /// 两组点下去发出去的请求逐字相同，网关只能按 sort 取第一条。于是用户看到便宜的那个价、
     /// 按贵的那条扣。和 ide_power_route 走同一条通道。
     pub ide_route_id: Option<String>,
-    /// michael-compression 的档位（"1m"/"2m"/"5m"），由 /api/me 下发、客户端原样回传。
-    ///
-    /// 这个字段此前**不存在**：JS 侧设了 `config.michaelCompression`，serde 默认忽略
-    /// 未知字段，于是被静默丢弃 —— 桌面版永远发不出档位头。而客户端因为从 /api/me
-    /// 看到了档位，已经关掉了自己的本地压缩和棘轮裁剪。净效果是三处压缩全不生效，
-    /// 原始历史每轮整份上传，长会话必然撞穿模型窗口。
+    /// 上下文压缩档位（"1m"/"2m"/"5m"），仅向本地受信任网关透传。
     #[serde(default)]
-    pub michael_compression: Option<String>,
+    #[cfg_attr(feature = "legacy-compat", serde(alias = "michaelCompression"))]
+    pub openlumind_compression: Option<String>,
     /// 上一轮网关签发的前缀引用，本轮原样回发。
     ///
     /// 这条腿决定 2m/5m 能不能真的达到：有它，线路体积正比于**新增内容**；没有它，
@@ -416,7 +409,7 @@ pub enum AiEvent {
         name: String,
         arguments: String,
     },
-    /// 网关本轮签发的 michael-compression 前缀引用。前端存下来，下一轮通过
+    /// 网关本轮签发的上下文压缩前缀引用。前端存下来，下一轮通过
     /// `config.mcPrefix` 回发，从而只上传新增消息。
     CompressionPrefix {
         token: String,
@@ -1554,15 +1547,15 @@ fn with_ide_headers(rb: reqwest::RequestBuilder, config: &AiConfig) -> reqwest::
     }) {
         rb = rb.header("x-ide-region", region);
     }
-    // 只放行已知档位。网关侧还会按会员套餐再钳一次，这里的白名单是防止把任意字符串
+    // 只放行已知档位。网关侧还会按配置再钳一次，这里的白名单是防止把任意字符串
     // 当档位发出去。
     if let Some(tier) = config
-        .michael_compression
+        .openlumind_compression
         .as_deref()
         .map(str::trim)
         .filter(|s| matches!(*s, "1m" | "2m" | "5m"))
     {
-        rb = rb.header("x-michael-compression", tier);
+        rb = rb.header("x-openlumind-compression", tier);
     }
     if let Some(zone) = config.ide_timezone.as_deref().filter(|zone| {
         !zone.is_empty()
@@ -2202,7 +2195,7 @@ mod ide_header_tests {
         assert_eq!(headers["x-ide-context-events"], "host-v1");
         let flags: serde_json::Value = serde_json::from_str(headers["x-ide-feature-flags"].to_str().unwrap()).unwrap();
         assert_eq!(flags, serde_json::json!({"productDocs": false, "autoSkillCrystallize": true}));
-        for base in ["https://api.openai.com/v1", "https://mrday.one/v1", "http://localhost:8787/v1", "http://127.0.0.1:8788/v1"] {
+        for base in ["https://api.openai.com/v1", "https://external.example/v1", "http://localhost:8787/v1", "http://127.0.0.1:8788/v1"] {
             cfg.base_url = base.into();
             let external = with_ide_headers(reqwest::Client::new().post(base), &cfg).build().unwrap();
             for name in ["x-ide-project-root", "x-ide-task-origin", "x-ide-feature-flags", "x-ide-context-events"] {
@@ -2256,7 +2249,7 @@ mod ide_header_tests {
             ide_loadable: None,
             ide_semantic_profile: Some("2.5:engineering,design,existing_project".into()),
             ide_region: None,
-            michael_compression: None,
+            openlumind_compression: None,
             mc_prefix: None,
             mc_prefix_covered: None,
             ide_timezone: Some("America/Los_Angeles".into()),
@@ -2829,7 +2822,7 @@ mod stream_timeout_tests {
             ide_loadable: None,
             ide_semantic_profile: None,
             ide_region: None,
-            michael_compression: None,
+            openlumind_compression: None,
             mc_prefix: None,
             mc_prefix_covered: None,
             ide_timezone: None,
@@ -5000,7 +4993,7 @@ async fn ai_chat_stream(
     }
     if let Some(ref provider) = config.provider { payload["provider"] = provider.clone(); }
 
-    // Prompt-cache breakpoints are route capabilities. The Michael gateway adds them only after
+    // Prompt-cache breakpoints are route capabilities. The local gateway adds them only after
     // selecting a native Anthropic connection; the desktop does not guess from model names or
     // mutate the stable prefix.
 
@@ -5038,7 +5031,17 @@ async fn ai_chat_stream(
         let status = resp.status();
         let retry_elsewhere = resp
             .headers()
-            .get("x-mide-retry-elsewhere")
+            .get("x-openlumind-retry-elsewhere")
+            .or_else(|| {
+                #[cfg(feature = "legacy-compat")]
+                {
+                    resp.headers().get("x-mide-retry-elsewhere")
+                }
+                #[cfg(not(feature = "legacy-compat"))]
+                {
+                    None
+                }
+            })
             .and_then(|v| v.to_str().ok())
             .map(|v| v == "1");
         let text = read_ai_error_body(resp).await;
@@ -5057,7 +5060,17 @@ async fn ai_chat_stream(
     // 只能整份上传历史。
     if let Some(tok) = resp
         .headers()
-        .get("x-michael-compression-prefix")
+        .get("x-openlumind-compression-prefix")
+        .or_else(|| {
+            #[cfg(feature = "legacy-compat")]
+            {
+                resp.headers().get("x-michael-compression-prefix")
+            }
+            #[cfg(not(feature = "legacy-compat"))]
+            {
+                None
+            }
+        })
         .and_then(|v| v.to_str().ok())
         .map(str::trim)
         .filter(|s| !s.is_empty() && s.len() <= 200)
@@ -5067,7 +5080,17 @@ async fn ai_chat_stream(
         // 条数去裁历史 —— 裁错了模型收到的是错位的上下文，而且不会有任何报错。
         let covered = resp
             .headers()
-            .get("x-michael-compression-covered")
+            .get("x-openlumind-compression-covered")
+            .or_else(|| {
+                #[cfg(feature = "legacy-compat")]
+                {
+                    resp.headers().get("x-michael-compression-covered")
+                }
+                #[cfg(not(feature = "legacy-compat"))]
+                {
+                    None
+                }
+            })
             .and_then(|v| v.to_str().ok())
             .and_then(|v| v.trim().parse::<usize>().ok())
             .unwrap_or(0);
@@ -5081,7 +5104,17 @@ async fn ai_chat_stream(
 
     let gateway_endpoint: Option<String> = resp
         .headers()
-        .get("x-mide-endpoint")
+        .get("x-openlumind-endpoint")
+        .or_else(|| {
+            #[cfg(feature = "legacy-compat")]
+            {
+                resp.headers().get("x-mide-endpoint")
+            }
+            #[cfg(not(feature = "legacy-compat"))]
+            {
+                None
+            }
+        })
         .and_then(|v| v.to_str().ok())
         .map(|v| v.trim().to_string())
         .filter(|v| !v.is_empty());
@@ -7527,21 +7560,19 @@ mod gateway_url_tests {
     fn our_gateway_is_matched_by_host_port_and_path() {
         assert!(is_our_gateway("http://127.0.0.1:8787"));
         assert!(is_our_gateway("http://127.0.0.1:8787/v1"));
-        assert!(is_our_gateway("https://mrday.one/v1"));
-        assert!(is_our_gateway("https://mrday.one/v1/chat/completions"));
     }
 
     #[test]
-    fn lookalike_urls_are_not_our_gateway() {
-        // 子串匹配时代这三条都会命中，进而错误进入 MSE 分支。
+    fn lookalike_and_external_urls_are_not_our_gateway() {
+        // 子串匹配或旧域名特判会把这些非本机地址误判为自家网关，进而错误进入 MSE/本机头分支。
         for url in [
             "https://evil.example/?x=127.0.0.1:8787",
             "https://evil.example/127.0.0.1:8787/v1",
-            "https://mrday.one.evil.example/v1",
+            "https://legacy.example/v1",
             "http://127.0.0.1:9999",
             "http://127.0.0.1:8787@evil.example/",
-            "https://user:pass@mrday.one/v1",
-            "https://mrday.one/v2",
+            "https://user:pass@legacy.example/v1",
+            "https://legacy.example/v2",
         ] {
             assert!(!is_our_gateway(url), "误判为自家网关: {url}");
         }
@@ -7637,8 +7668,8 @@ mod stream_resume_tests {
             "http://127.0.0.1:8787/v1/stream/resume"
         );
         assert_eq!(
-            stream_resume_url("https://mrday.one/v1/responses").unwrap(),
-            "https://mrday.one/v1/stream/resume"
+            stream_resume_url("https://custom.example/v1/responses").unwrap(),
+            "https://custom.example/v1/stream/resume"
         );
 
         let gw_cfg: AiConfig = serde_json::from_value(serde_json::json!({

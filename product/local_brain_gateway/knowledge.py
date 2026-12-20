@@ -21,20 +21,37 @@ DOMAIN_MAX_HITS = 4
 MIN_SCORE = 3.0
 
 # 自动注入（block_for 未指定 domain 时）要排除的「非通用工程参考」语料：
-# michael-design 有专属设计通道；mrdayone 是产品手册、office-* 是模板目录；
-# penetration-testing / reverse-engineering 偏攻击视角（与 server/src/knowledge.rs
-# AUTO_EXCLUDED_DOMAINS 对齐），只在 knowledge_search 显式指定 domain（或语义命中
-# domain:*）时返回，避免每个通用编码回合误召回无关或攻击视角片段。
+# 设计规范有专属设计通道；产品手册与 office-* 是模板/文档目录；
+# penetration-testing / reverse-engineering 偏攻击视角，只在 knowledge_search 显式指定 domain
+# 时返回，避免每个通用编码回合误召回无关或攻击视角片段。
 GENERAL_EXCLUDE = frozenset({
-    "michael-design",
-    "mrdayone",
+    "openlumind-design",
     "openlumind",
+    "manual",
     "office-excel",
     "office-ppt",
     "office-word",
     "penetration-testing",
     "reverse-engineering",
 })
+
+
+def design_domain(root) -> str:
+    base = pathlib.Path(root)
+    if base.is_dir():
+        for child in sorted(base.iterdir()):
+            if child.is_dir() and (child / "enterprise-standard.md").is_file():
+                return child.name
+    return "openlumind-design"
+
+
+def manual_domain(root) -> str:
+    base = pathlib.Path(root)
+    if base.is_dir():
+        for child in sorted(base.iterdir()):
+            if child.is_dir() and (child / "agent-modes.zh.md").is_file():
+                return child.name
+    return "openlumind"
 
 
 def _is_excluded(dom: str, exclude) -> bool:
@@ -80,6 +97,9 @@ class KnowledgeIndex:
                 if body.strip():
                     self.docs.append((dom, topic, sec, body))
         self.domains = sorted({d[0] for d in self.docs})
+        self.design_dom = design_domain(root)
+        self.manual_dom = manual_domain(root)
+        self.auto_exclude = GENERAL_EXCLUDE | {self.design_dom, self.manual_dom}
         self.toks = [tokenize(d[3]) for d in self.docs]
         self.N = len(self.docs) or 1
         self.avg = (sum(len(t) for t in self.toks) / self.N) if self.N else 0
@@ -116,7 +136,7 @@ class KnowledgeIndex:
         if domain:
             hits = self.search(req, domain=domain, top_k=max_hits)
         else:
-            hits = self.search(req, domain=None, top_k=max_hits, exclude=GENERAL_EXCLUDE)
+            hits = self.search(req, domain=None, top_k=max_hits, exclude=self.auto_exclude)
         hits = [h for h in hits if h["score"] >= MIN_SCORE][:max_hits]
         if not hits: return None
         sections = []

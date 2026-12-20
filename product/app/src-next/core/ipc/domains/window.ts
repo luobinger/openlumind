@@ -24,8 +24,8 @@ export function createWindowDomain(invoke: IpcInvoker) {
     },
     mediaTools: {
       skillsFetchFile: (args: IpcCommandArgs<"skills_fetch_file">): Promise<IpcCommandResult<"skills_fetch_file">> => invoke("skills_fetch_file", args),
-      mdoPack: (args: IpcCommandArgs<"mdo_pack">): Promise<IpcCommandResult<"mdo_pack">> => invoke("mdo_pack", args),
-      mdoUnpack: (args: IpcCommandArgs<"mdo_unpack">): Promise<IpcCommandResult<"mdo_unpack">> => invoke("mdo_unpack", args),
+      openlumindPack: (args: IpcCommandArgs<"openlumind_pack">): Promise<IpcCommandResult<"openlumind_pack">> => invoke("openlumind_pack", args),
+      openlumindUnpack: (args: IpcCommandArgs<"openlumind_unpack">): Promise<IpcCommandResult<"openlumind_unpack">> => invoke("openlumind_unpack", args),
       softwareInventory: (): Promise<IpcCommandResult<"software_inventory">> => invoke("software_inventory"),
       runFfmpeg: (args: IpcCommandArgs<"run_ffmpeg">): Promise<IpcCommandResult<"run_ffmpeg">> => invoke("run_ffmpeg", args),
       transformImage: (args: IpcCommandArgs<"transform_image">): Promise<IpcCommandResult<"transform_image">> => invoke("transform_image", args),

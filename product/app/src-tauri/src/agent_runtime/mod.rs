@@ -73,7 +73,6 @@ async fn check_schema(tx:&mut Tx)->Result<(),String>{
 }
 
 const FORBIDDEN_HOME_DIRS: &[&str] = &[
-    ".mrdayone",
     ".lumind",
     ".openlumind",
     ".ssh",
@@ -97,9 +96,6 @@ fn same_unix_inode(a: &Path, b: &Path) -> bool {
 fn is_forbidden_user_path(path: &Path) -> Option<&'static str> {
     for comp in path.components() {
         if let Component::Normal(s) = comp {
-            if s == ".mrdayone" {
-                return Some(".mrdayone");
-            }
             if s == ".lumind" {
                 return Some(".lumind");
             }
@@ -112,6 +108,13 @@ fn is_forbidden_user_path(path: &Path) -> Option<&'static str> {
     let home = std::fs::canonicalize(&home_raw).unwrap_or_else(|_| PathBuf::from(&home_raw));
     if path == home || same_unix_inode(path, &home) {
         return Some("HOME");
+    }
+    if let Ok(rel) = path.strip_prefix(&home) {
+        if let Some(Component::Normal(first)) = rel.components().next() {
+            if first.to_string_lossy().starts_with('.') {
+                return Some("HOME_DOTDIR");
+            }
+        }
     }
     for rel in FORBIDDEN_HOME_DIRS {
         let candidate = home.join(rel);
@@ -128,7 +131,7 @@ fn is_forbidden_user_path(path: &Path) -> Option<&'static str> {
 }
 
 /// 严格校验后台任务的只读项目根路径：拒绝相对路径、父目录穿越、HOME 根目录、
-/// `~/.mrdayone` / `~/.lumind` / `~/.openlumind` 等敏感目录以及工作区外目标（含软链逃逸）。
+/// `~/.lumind` / `~/.openlumind` 等隐藏敏感目录以及工作区外目标（含软链逃逸）。
 pub(crate) fn validate_project_root(root: &str) -> Result<PathBuf, String> {
     if root.is_empty() || root.contains('\0') {
         return Err("SCOPE_REQUIRED: empty or invalid workspace path".into());

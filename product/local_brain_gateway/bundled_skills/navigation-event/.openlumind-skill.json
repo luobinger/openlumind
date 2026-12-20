@@ -1,0 +1,16 @@
+{
+  "name": "navigation-event",
+  "full": "android/skills",
+  "repoFull": "android/skills",
+  "owner": "android",
+  "branch": "42dc2270e96032bd860bb94511e440aa00a43125",
+  "commit": "42dc2270e96032bd860bb94511e440aa00a43125",
+  "dirPath": "navigation/navigation-event",
+  "destName": "navigation-event",
+  "url": "https://github.com/android/skills/tree/42dc2270e96032bd860bb94511e440aa00a43125/navigation/navigation-event",
+  "license": "Apache-2.0",
+  "source": "bundled",
+  "catalogHint": "Android 预测性返回手势与返回动画（androidx.navigationevent）：拦截返回、嵌套分发、替换旧的 BackHandler",
+  "bundledHash": "4b245b7c5baa12c30a5627a02024cc43cb403d1f1af818ca71ab0ccb3605f3f8",
+  "installedAt": 1791551889362
+}

@@ -1,0 +1,16 @@
+{
+  "name": "styles",
+  "full": "android/skills",
+  "repoFull": "android/skills",
+  "owner": "android",
+  "branch": "42dc2270e96032bd860bb94511e440aa00a43125",
+  "commit": "42dc2270e96032bd860bb94511e440aa00a43125",
+  "dirPath": "jetpack-compose/theming/styles",
+  "destName": "styles",
+  "url": "https://github.com/android/skills/tree/42dc2270e96032bd860bb94511e440aa00a43125/jetpack-compose/theming/styles",
+  "license": "Apache-2.0",
+  "source": "bundled",
+  "catalogHint": "Jetpack Compose Styles API：组件主题、让自定义组件可设样式、把写死的参数换成统一样式、交互状态样式",
+  "bundledHash": "c5a0b37e12deaf7f0790e68c86ed41cdabd13fc82623a3e04be1204ea4084de3",
+  "installedAt": 1791551889362
+}

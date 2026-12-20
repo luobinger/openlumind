@@ -211,7 +211,7 @@ fn stage_text_file(
     let mut last_error = None;
     for _ in 0..8 {
         let candidate = parent.join(format!(
-            ".{file_name}.michael-write-{}.tmp",
+            ".{file_name}.openlumind-write-{}.tmp",
             uuid::Uuid::new_v4()
         ));
         match std::fs::OpenOptions::new()
@@ -915,7 +915,7 @@ fn is_safe_project_slug(slug: &str) -> bool {
 /// 受控应用态路径白名单（供 0.14.31 自动记忆与 Plan Mode 使用）。
 ///
 /// 仅放行 `~/.openlumind` 下隔离的 Markdown 目录及 UI 测试流 JSON 目录（绝不放行整目录、配置或凭据，
-/// 绝不触碰 `~/.mrdayone`）：
+/// 绝不触碰用户其他隐藏目录）：
 /// - `~/.openlumind/memory/<file>.md`
 /// - `~/.openlumind/projects/<slug>/memory/<file>.md`
 /// - `~/.openlumind/plans/<file>.md`
@@ -2613,7 +2613,7 @@ mod tmp_file_tests {
     }
 
     fn a_temp_file_lands_in_the_systems_temp_dir_not_a_hardcoded_slash_tmp() {
-        let name = format!("michael-tmp-probe-{}.txt", std::process::id());
+        let name = format!("openlumind-tmp-probe-{}.txt", std::process::id());
         let written = super::write_tmp_file(name.clone(), "x".into()).expect("写临时文件");
         let path = std::path::Path::new(&written);
         assert!(path.is_file(), "没写出来：{written}");
@@ -3723,7 +3723,7 @@ mod replace_in_file_tests {
 
     fn scratch(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
-            "mrday-replace-{tag}-{}-{}",
+            "openlumind-replace-{tag}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -3855,12 +3855,12 @@ mod replace_in_file_tests {
             0o640,
             "原子替换把文件权限丢了"
         );
-        // 暂存文件必须已经被 rename 走，不能在工作区里留下 .app.rs.michael-write-*.tmp
+        // 暂存文件必须已经被 rename 走，不能在工作区里留下 .app.rs.openlumind-write-*.tmp
         let leftovers: Vec<String> = std::fs::read_dir(&dir)
             .unwrap()
             .flatten()
             .map(|e| e.file_name().to_string_lossy().to_string())
-            .filter(|n| n.contains("michael-write"))
+            .filter(|n| n.contains("openlumind-write"))
             .collect();
         assert!(leftovers.is_empty(), "暂存文件被落在了工作区里：{leftovers:?}");
         std::fs::remove_dir_all(&dir).ok();
@@ -3937,7 +3937,7 @@ mod archive_summary_tests {
     /// what happened — and it is why a working build looked like an old one.
     #[test]
     fn a_fully_read_archive_is_not_labelled_as_truncated() {
-        let dir = std::env::temp_dir().join("michael-inspect-tests");
+        let dir = std::env::temp_dir().join("openlumind-inspect-tests");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("big.zip");
 
@@ -4033,7 +4033,7 @@ mod tests {
     fn temp_dir_paths_pass_the_workspace_gate_for_both_read_and_write() {
         let _roots = roots_serial();
         let file = std::env::temp_dir()
-            .join(format!("mrdayone-overflow-gate-{}.txt", std::process::id()));
+            .join(format!("openlumind-overflow-gate-{}.txt", std::process::id()));
         std::fs::write(&file, "x").expect("写临时文件");
         let path = file.to_string_lossy().to_string();
 
@@ -4061,7 +4061,7 @@ mod tests {
         // invoke 再也不返回，前端那句 await 永远挂着，也没有任何错误弹出来。
         //
         // 这条测试就跑在 tokio 运行时里（#[tokio::test]），复现的正是那个上下文。
-        let dir = std::env::temp_dir().join(format!("mrday-sqlite-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("openlumind-sqlite-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let db = dir.join("app.db");
         // 一个合法的空 SQLite 文件：头 16 字节是魔数，其余按页补零。
@@ -4087,7 +4087,7 @@ mod tests {
         // 于是 .github/、.env、.eslintrc 全是盲区：模型搜 "workflow_dispatch" 得到 0 命中，
         // 而文件就躺在 .github/workflows/ 里。同一个模型用 find_files **能**看见那个文件
         // （前端那份早改成具名黑名单了）——两个工具对同一个仓库给出互相矛盾的答案。
-        let root = std::env::temp_dir().join(format!("mrday-dotsearch-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("openlumind-dotsearch-{}", std::process::id()));
         std::fs::remove_dir_all(&root).ok();
         std::fs::create_dir_all(root.join(".github/workflows")).unwrap();
         std::fs::create_dir_all(root.join(".git")).unwrap();
@@ -4147,7 +4147,7 @@ mod tests {
         let _serial = crate::test_env::EnvGuard::serial();
         // 真跑一次：建目录 → 注册成工作区根 → 目录里能写文件。
         // 只断言"参数校验能拒"是不够的——这个工具存在的意义是让没有工作区的智能体开得了工。
-        let name = format!("mrday-test-{}", std::process::id());
+        let name = format!("openlumind-test-{}", std::process::id());
         let abs = match create_project_dir(name.clone()) {
             Ok(abs) => abs,
             Err(err) if err.contains("没有写入权限") || err.contains("Operation not permitted") => {
@@ -4231,7 +4231,7 @@ mod tests {
             return Vec::new();
         };
         let prefix = format!(
-            ".{}.michael-write-",
+            ".{}.openlumind-write-",
             path.file_name().unwrap_or_default().to_string_lossy()
         );
         std::fs::read_dir(parent)
@@ -4378,7 +4378,7 @@ mod tests {
             tmp.display()
         );
         assert!(
-            has_safe_prefix(&tmp.join("mrdayone-probe").join("a.txt")),
+            has_safe_prefix(&tmp.join("openlumind-probe").join("a.txt")),
             "临时目录下的子路径没有被豁免"
         );
         // 反向：普通目录不该因为这条变成"安全"。
@@ -5115,7 +5115,7 @@ mod tests {
         assert!(is_allowed_app_state_path(&canon_home.join(".openlumind/flows"), false));
         assert!(!is_allowed_app_state_path(&canon_home.join(".openlumind/flows"), true));
 
-        // 严格拒绝越界路径、非 .md 文件、敏感配置、多级子目录与 ~/.mrdayone
+        // 严格拒绝越界路径、非 .md 文件、敏感配置、多级子目录与用户隐藏目录
         let deny_writes = [
             canon_home.join(".openlumind/mcp.json"),
             canon_home.join(".openlumind/settings.json"),
@@ -5132,8 +5132,8 @@ mod tests {
             canon_home.join(".openlumind/flows/.runs/evil.png"),
             canon_home.join(".openlumind/projects/demo-12345678/other/a.md"),
             canon_home.join(".openlumind/projects/../memory/a.md"),
-            canon_home.join(".mrdayone/memory/MEMORY.md"),
-            canon_home.join(".mrdayone/flows/a.json"),
+            canon_home.join(".other-app/memory/MEMORY.md"),
+            canon_home.join(".other-app/flows/a.json"),
             canon_home.join(".ssh/authorized_keys"),
         ];
         for p in &deny_writes {
@@ -5300,7 +5300,7 @@ mod tests {
     fn classify_workspace_targets_reuses_symlink_boundary_and_treats_temp_as_external() {
         use std::os::unix::fs::symlink;
         let _roots_guard = roots_serial();
-        let base = std::env::temp_dir().join(format!("mrday-classify-{}", uuid::Uuid::new_v4()));
+        let base = std::env::temp_dir().join(format!("openlumind-classify-{}", uuid::Uuid::new_v4()));
         let ws = base.join("ws");
         let other = base.join("other");
         std::fs::create_dir_all(ws.join("src")).unwrap();
@@ -5313,7 +5313,7 @@ mod tests {
         std::fs::write(&outside, "x").unwrap();
         let escaped = ws.join("link-out.txt");
         symlink(&outside, &escaped).unwrap();
-        let scratch = std::env::temp_dir().join("mrdayone-scratch/run/ocr.swift");
+        let scratch = std::env::temp_dir().join("openlumind-scratch/run/ocr.swift");
 
         let targets = vec![
             ws.join("src/new.js").to_string_lossy().into_owned(),

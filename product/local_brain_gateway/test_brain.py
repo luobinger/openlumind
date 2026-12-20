@@ -25,7 +25,7 @@ print("== 2. BM25 检索命中域 + 阈值 ==")
 for q, want in [("godot physics game loop","gaming"),
                 ("database selection postgres vs mysql","database"),
                 ("react hooks useEffect","web-frontend")]:
-    hits = idx.search(q, exclude=knowledge.GENERAL_EXCLUDE, top_k=3)
+    hits = idx.search(q, exclude=idx.auto_exclude, top_k=3)
     ok(bool(hits) and hits[0]["domain"] == want and hits[0]["score"] >= 3.0,
        f"'{q}' -> {hits[0]['domain']} score={hits[0]['score']}")
 
@@ -33,8 +33,8 @@ print("== 3. block_for 语义 ==")
 blk = idx.block_for("agent", "database selection postgres vs mysql")
 ok(blk is not None and "平台知识库" in blk and "【1｜" in blk and "database/" in blk, "agent 模式生成知识块(含 database)")
 ok(idx.block_for("chat", "database selection") is None, "chat 模式不注入(None)")
-blkd = idx.block_for("plan", "设计 配色 阴影 glassmorphism", domain="michael-design")
-ok(blkd is not None and "michael-design/" in blkd, "指定 domain=michael-design 命中设计")
+blkd = idx.block_for("plan", "设计 配色 阴影 glassmorphism", domain=idx.design_dom)
+ok(blkd is not None and f"{idx.design_dom}/" in blkd, "指定 design domain 命中设计")
 
 print("== 4. allowed_static_tool 策略 ==")
 ok(brain.allowed_static_tool("subagent","read_file") is True, "subagent 允许 read_file")
@@ -65,7 +65,7 @@ body = {"messages":[{"role":"user","content":"database selection postgres vs mys
         "tools":[{"type":"function","function":{"name":"read_file","description":""}}]}
 out = brain.prepare(body, {"x-ide-mode":"agent","x-ide-semantic":"engineering","x-ide-tools":"read_file,list_dir"})
 sysc = out["messages"][0]["content"] or ""
-ok("agent_core" in sysc or "Mr. Day One" in sysc or len(sysc)>10000, f"agent system 拼装(len={len(sysc)})")
+ok("agent_core" in sysc or "OpenLumind" in sysc or len(sysc)>10000, f"agent system 拼装(len={len(sysc)})")
 ok("平台知识库" not in sysc and any("平台知识库" in str(m.get("content") or "") for m in out["messages"][1:]),
    "agent 自动知识块改由尾部注入，不污染 system 前缀")
 names = [ (t.get('function',t)).get('name') for t in out.get("tools",[]) ]
@@ -105,8 +105,8 @@ print("== 7. zh_terms 中文扩展 ==")
 import knowledge as _K
 ok(_K.expand_query("玻璃拟态").find("glassmorphism")>=0, "expand: 玻璃拟态->glassmorphism")
 ok(_K.expand_query("数据库 选型").find("database")>=0 and "selection" in _K.expand_query("数据库 选型"), "expand: 数据库选型->database/selection")
-d_exp=idx.block_for("agent","玻璃拟态 阴影",domain="michael-design")
-ok(d_exp is not None and "michael-design/" in d_exp, "中文设计查询(扩展后)命中 michael-design")
+d_exp=idx.block_for("agent","玻璃拟态 阴影",domain=idx.design_dom)
+ok(d_exp is not None and f"{idx.design_dom}/" in d_exp, "中文设计查询(扩展后)命中设计域")
 db_e=idx.search("数据库 选型",domain="database",top_k=1)
 ok(bool(db_e) and db_e[0]["domain"]=="database", f"中文工程查询(扩展后)->database {db_e[0]['score'] if db_e else '-'}")
 
@@ -114,8 +114,8 @@ print("== 8. design 专属知识通道 ==")
 body = {"messages":[{"role":"user","content":"做个 咖啡店 官网 landing page"}]}
 out = brain.prepare(body, {"x-ide-mode":"agent","x-ide-semantic":"design"})
 sysc = out["messages"][0]["content"]
-ok("michael-design blueprint" in sysc, "design 任务注入 blueprint 块")
-ok("主蓝本" in sysc and "michael-design/" in sysc, "含主蓝本(michael-design)")
+ok("design-system blueprint" in sysc, "design 任务注入 blueprint 块")
+ok("主蓝本" in sysc and f"{idx.design_dom}/" in sysc, "含主蓝本(design domain)")
 # v3 has its own graph and does not emit the v2 module wrapper tags.
 # Check v2 against the bytes actually loaded by that mode without printing them.
 from unittest.mock import patch
@@ -127,7 +127,7 @@ with patch.dict(os.environ, {"OPENLUMIND_PROMPT_GRAPH": "v2"}):
 # 非 design 不应有设计块
 out2 = brain.prepare({"messages":[{"role":"user","content":"database selection postgres vs mysql"}]},
                      {"x-ide-mode":"agent","x-ide-semantic":"engineering"})
-ok("michael-design blueprint" not in out2["messages"][0]["content"], "非 design 任务不注入设计块")
+ok("design-system blueprint" not in out2["messages"][0]["content"], "非 design 任务不注入设计块")
 # 直接测 design_knowledge_block 预算/标签
 db = brain.design_knowledge_block("SaaS 后台 dashboard", full=False)
 ok(db is not None and "候选蓝本" in db, "design_knowledge_block 含候选蓝本(Focused)")
@@ -1492,7 +1492,7 @@ import json as _j19, pathlib as _p19, tempfile as _t19
 _mcp_path = brain.context_policy.data_root() / "mcp.json"
 _try_old_mcp = _mcp_path.read_text(encoding="utf-8") if _mcp_path.exists() else None
 try:
-    _mcp_path.write_text(_j19.dumps({"mcpServers": {"demo": {"command": "x", "__michael": {"desc": "演示服务"}}}, "disabled": []}, ensure_ascii=False), encoding="utf-8")
+    _mcp_path.write_text(_j19.dumps({"mcpServers": {"demo": {"command": "x", "__openlumind": {"desc": "演示服务"}}}, "disabled": []}, ensure_ascii=False), encoding="utf-8")
     _mcp_out = brain.prepare({"messages": [{"role": "user", "content": "看看有什么工具"}]}, {"x-ide-mode": "agent"})
     _mcp_blob = _j19.dumps(_mcp_out["messages"], ensure_ascii=False)
     ok("已配置的 MCP 服务" in _mcp_blob and "demo" in _mcp_blob,
@@ -1594,7 +1594,7 @@ _old_mcp2 = _mcp_path.read_text(encoding="utf-8") if _mcp_path.exists() else Non
 try:
     _mcp_path.write_text(_j19.dumps({
         "mcpServers": {
-            "srv": {"command": "x", "__openlumind": {"desc": "新品牌描述"}, "__michael": {"desc": "旧描述"}}
+            "srv": {"command": "x", "__openlumind": {"desc": "新品牌描述"}, "__other": {"desc": "旧描述"}}
         },
         "disabled": [],
     }, ensure_ascii=False), encoding="utf-8")
@@ -1644,7 +1644,7 @@ else:
     ok(True, "非合并工具模式跳过 advisor 补齐断言")
 
 print("== 21. Prompt Graph V3 动效/数据/验收动态补载 ==")
-with _patch.dict(os.environ, {"OPENLUMIND_PROMPT_GRAPH": "v3", "MICHAEL_UI_GUIDE": "auto",
+with _patch.dict(os.environ, {"OPENLUMIND_PROMPT_GRAPH": "v3", "OPENLUMIND_UI_GUIDE": "auto",
                               "AUTO_KNOWLEDGE": "0", "DESIGN_CHANNEL": "0"}):
     def _tail_msgs(out):
         return [m.get("content", "") for m in (out or {}).get("messages", [])

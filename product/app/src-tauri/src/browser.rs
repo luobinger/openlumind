@@ -633,7 +633,7 @@ pub(crate) fn extension_dirs() -> Vec<String> {
             return dirs.clone();
         }
     }
-    std::env::var("MICHAEL_BROWSER_EXTENSIONS")
+    std::env::var("OPENLUMIND_BROWSER_EXTENSIONS")
         .ok()
         .map(|v| filter_valid_extension_dirs(v.split(',').map(str::to_string).collect()))
         .unwrap_or_default()
@@ -781,9 +781,9 @@ fn launch(scope: &Arc<scope::Scope>) -> Result<Session, String> {
     }
     // VISIBLE by default — the user must actually SEE the browser being controlled
     // (headless felt "根本没在控制电脑" because nothing showed on screen). A real Chrome
-    // window opens and the agent drives it (fast, node-based). Set MICHAEL_BROWSER_HEADLESS=1
+    // window opens and the agent drives it (fast, node-based). Set OPENLUMIND_BROWSER_HEADLESS=1
     // to force headless for pure background scraping where no window is wanted.
-    let headless = std::env::var("MICHAEL_BROWSER_HEADLESS").ok().as_deref() == Some("1");
+    let headless = std::env::var("OPENLUMIND_BROWSER_HEADLESS").ok().as_deref() == Some("1");
     // 扩展要生效，两件事缺一不可：把扩展目录交给浏览器，**并且**把这个库默认加的
     // `--disable-extensions` 摘掉——只做前一半的话浏览器照样一个扩展都不加载。
     //
@@ -3319,7 +3319,7 @@ mod tests {
             // port=0 且拿不到 user-data-dir → 只能是 None，不许瞎猜
             assert_eq!(debug_port_from_args("chrome --remote-debugging-port=0"), None);
             // port=0 + DevToolsActivePort：真实端口读得出来
-            let dir = std::env::temp_dir().join(format!("mrday-devtools-probe-{}", std::process::id()));
+            let dir = std::env::temp_dir().join(format!("openlumind-devtools-probe-{}", std::process::id()));
             let _ = std::fs::create_dir_all(&dir);
             let _ = std::fs::write(dir.join("DevToolsActivePort"), "63180\n/devtools/browser/abc\n");
             let d = dir.display();
@@ -3385,9 +3385,9 @@ mod tests {
             assert!(re.is_match(&format!("chrome --user-data-dir={dir}")), "{dir}");
         }
         for dir in [
-            "/Users/x/.mrdayone/browser-profile",
-            "/Users/x/.michael-ide/browser-profile",
-            "/Users/x/.mrday-browser-session",
+            "/Users/x/.other-product/browser-profile",
+            "/Users/x/.other-ide/browser-profile",
+            "/Users/x/.other-browser-session",
             "/Users/x/Library/Application Support/Google/Chrome",
             "/tmp/rust_automation_browser_2811",
         ] {
@@ -3578,8 +3578,8 @@ mod tests {
     }
 
     #[test]
-    fn page_observer_aligns_michael_flag_and_avoids_body_reads_or_mnetlog_duplication() {
-        assert!(PAGE_OBSERVER_SCRIPT.contains("__MICHAEL_IDE_OBSERVER__"));
+    fn page_observer_aligns_flag_and_avoids_body_reads_or_mnetlog_duplication() {
+        assert!(PAGE_OBSERVER_SCRIPT.contains("__OPENLUMIND_OBSERVER__"));
         assert!(!PAGE_OBSERVER_SCRIPT.contains("__MNETLOG__"));
         assert!(!PAGE_OBSERVER_SCRIPT.contains("response.clone().text"));
         assert!(!PAGE_OBSERVER_SCRIPT.contains("__MROUTE__"));
@@ -3591,7 +3591,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let dir_str = dir.to_string_lossy().to_string();
 
-        let _env = crate::test_env::EnvGuard::set(&[("MICHAEL_BROWSER_EXTENSIONS", Some(&dir_str))]);
+        let _env = crate::test_env::EnvGuard::set(&[("OPENLUMIND_BROWSER_EXTENSIONS", Some(&dir_str))]);
         if let Ok(mut slot) = EXTENSION_DIRS.lock() {
             *slot = None;
         }
@@ -3778,7 +3778,7 @@ mod tab_ops_real_chrome {
         let page = scope::page("get", Some("tab-real-test"), None, None).unwrap();
         let owner = scope::resolve(page.get("on"), None).unwrap();
         let path = crate::capture::find_headless_browser().expect("本机没有 Chromium 系浏览器");
-        let dir = std::env::temp_dir().join(format!("mrday-tab-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("openlumind-tab-test-{}", std::process::id()));
         let opts = LaunchOptionsBuilder::default()
             .path(Some(std::path::PathBuf::from(&path)))
             .headless(true)
@@ -3899,7 +3899,7 @@ mod browser_e2e_real_chrome {
         let on = page_scope.get("on").cloned();
         let owner = scope::resolve(on.as_ref(), None).unwrap();
         let path = crate::capture::find_headless_browser().expect("本机没有 Chromium 系浏览器");
-        let dir = std::env::temp_dir().join(format!("mrday-e2e-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("openlumind-e2e-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let opts = LaunchOptionsBuilder::default()
             .path(Some(std::path::PathBuf::from(&path)))

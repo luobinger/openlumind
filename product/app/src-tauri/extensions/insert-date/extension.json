@@ -1,5 +1,5 @@
 {
-  "id": "devin.insert-date",
+  "id": "openlumind.insert-date",
   "name": "Insert Date",
   "version": "0.1.0",
   "description": "Adds a command that inserts the current date and time at the cursor.",

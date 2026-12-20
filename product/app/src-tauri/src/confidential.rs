@@ -27,11 +27,26 @@ pub fn is_confidential_mode() -> bool {
 
 pub(crate) fn require_public_file(path: &std::path::Path) -> Result<(), String> {
     let resolved = crate::files::resolve_path_with_dangling_symlinks(path, 0)?;
+    let home = std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .map(std::path::PathBuf::from)
+        .map(|h| std::fs::canonicalize(&h).unwrap_or(h));
     for candidate in [path, resolved.as_path()] {
+        if let Some(ref h) = home {
+            if let Ok(rel) = candidate.strip_prefix(h) {
+                if let Some(std::path::Component::Normal(first)) = rel.components().next() {
+                    if first.to_string_lossy().starts_with('.') {
+                        return Err("protected confidential file cannot be previewed or captured".into());
+                    }
+                }
+            }
+        }
         if candidate.components().any(|part| {
             let name = part.as_os_str().to_string_lossy().to_ascii_lowercase();
             name == ".env" || name.starts_with(".env.")
-                || matches!(name.as_str(), ".ssh" | ".aws" | ".gnupg" | ".lumind" | ".mrdayone" | "id_rsa" | "id_ed25519")
+                || matches!(name.as_str(), ".ssh" | ".aws" | ".gnupg" | ".lumind" | ".openlumind" | "id_rsa" | "id_ed25519")
                 || name.ends_with(".pem") || name.ends_with(".key")
         }) {
             return Err("protected confidential file cannot be previewed or captured".into());

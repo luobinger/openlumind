@@ -1,4 +1,4 @@
-"""MSE server side for the local gateway (matches mdo 0.14.7 server/src/mse.rs).
+"""MSE server side for the local gateway.
 
 The desktop client establishes a session from GET /api/crypto/pubkey, then seals
 each request body with AES-256-GCM; the gateway must unseal the request, run the
@@ -193,7 +193,7 @@ def replay_guard(sid: str, seq: int):
 
 
 def _decode_header_envelope(headers, raw: bytes) -> bytes:
-    """GET/HEAD cannot carry a body; mdo puts the sealed envelope in x-mse-q."""
+    """GET/HEAD cannot carry a body; sealed envelope travels in x-mse-q."""
     candidates = [k for k in headers if k.lower() == "x-mse-q"]
     if candidates:
         q = headers[candidates[0]].strip()

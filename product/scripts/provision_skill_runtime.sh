@@ -2,7 +2,7 @@
 # Provision the per-user skill runtime under ~/.openlumind/skill-runtime/.
 #
 # Skills that ship code (audio synthesis, blender bridges, media tooling) expect a
-# runtime next to the app, not whatever happens to be on PATH. MDO ships one; OL
+# runtime next to the app, not whatever happens to be on PATH. OL
 # previously used the system ffmpeg and the frozen gateway, so those skills failed
 # on a machine without the exact binaries.
 #

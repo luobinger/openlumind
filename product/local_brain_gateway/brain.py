@@ -212,7 +212,7 @@ def active_tool_catalog():
     return TOOL_BY_NAME
 def _routing_flags(sem):
     rf = set(sem)
-    ui = os.environ.get("MICHAEL_UI_GUIDE")
+    ui = os.environ.get("OPENLUMIND_UI_GUIDE")
     if ui == "0": rf = {f for f in rf if not f.startswith("design")}
     elif ui == "always": rf.add("design")
     return rf
@@ -221,7 +221,7 @@ def build_system_v3(mode, sem, extra, body):
     if g is None: raise RuntimeError("v3 prompt graph unavailable")
     model = body.get("model") if isinstance(body, dict) else None
     txt, _blocks = _PG3.build_system(g, mode, set(sem), model, d,
-                                     ui_env=os.environ.get("MICHAEL_UI_GUIDE"))
+                                     ui_env=os.environ.get("OPENLUMIND_UI_GUIDE"))
     for b in extra:
         if b: txt = (txt + "\n\n" + b).strip()
     head_ids = {m["id"] for m in _PG3.head_modules(g, mode, _routing_flags(sem))}
@@ -236,7 +236,7 @@ def _semantic_tail_hints(graph, messages):
     在 `resolve_semantic_signals` 里被排除，不会因为出现“查看页面”“筛选”
     就把设计套件挂上来。
     """
-    if os.environ.get("MICHAEL_UI_GUIDE") == "0":
+    if os.environ.get("OPENLUMIND_UI_GUIDE") == "0":
         return None
     hints = {}
     ui_context = False
@@ -899,10 +899,15 @@ def design_color_direction(req):
     cid, cat, bq, typ, kb = _NEUTRAL
     return {"id":cid,"category":cat,"blueprint_query":bq,"typography":typ,"palette_kb":kb,"source":"enterprise-standard#Curated Palette Library — "+cat}
 
+def _design_domain():
+    return K.design_domain(KNOWLEDGE_DIR)
+
+
 def curated_palette_line(kb):
     if not kb: return None
     try:
-        text = (KNOWLEDGE_DIR / "michael-design" / "enterprise-standard.md").read_text(encoding="utf-8")
+        design_dir = _design_domain()
+        text = (KNOWLEDGE_DIR / design_dir / "enterprise-standard.md").read_text(encoding="utf-8")
     except Exception:
         return None
     i = text.find("[sections/curated-palette-library]")
@@ -920,7 +925,8 @@ def curated_palette_line(kb):
 def design_color_direction_block(d):
     line = curated_palette_line(d["palette_kb"])
     if line:
-        return ("--- michael-design colour direction reference (one source among several, not a mandatory palette) ---\n"
+        design_dom = _design_domain()
+        return ("--- design-system colour direction reference (one source among several, not a mandatory palette) ---\n"
                 "Category: %s (route: %s)\n"
                 "Evidence source: %s — quoted verbatim below, this is the operator's own palette library:\n"
                 "%s\n"
@@ -932,22 +938,24 @@ def design_color_direction_block(d):
                 "violet/indigo, neon-on-black or full-page gradients; a cross-category hit lends layout and motion only, "
                 "never its palette."
                 % (d["category"], d["id"], d["source"], line, d["blueprint_query"], d["typography"]))
-    return ("--- michael-design colour direction ---\n"
+    design_dom = _design_domain()
+    return ("--- design-system colour direction ---\n"
             "Category: %s (route: %s).\n"
             "No ready-made palette line was found for this category in the operator's library — this is not a blocker. "
             "Derive the primary colour from the user's words, the existing project, a real reference site studied this round, "
             "or the product's subject/category itself, then call design(action=\"theme\", seed=<primary>) to generate the "
             "light and dark token sets and follow prefers-color-scheme. If you want a library palette instead, run "
-            "knowledge_search(domain=\"michael-design\", query=\"%s palette\") and record which line you took. "
-            "Type character: %s." % (d["category"], d["id"], d["blueprint_query"], d["typography"]))
+            "knowledge_search(domain=\"%s\", query=\"%s palette\") and record which line you took. "
+            "Type character: %s." % (d["category"], d["id"], design_dom, d["blueprint_query"], d["typography"]))
 
 def design_knowledge_block(request, full=False):
     req = (request or "").strip()
     if not req: return None
     idx = knowledge_index(); d = design_color_direction(req)
-    hits = idx.search(d["blueprint_query"] + " " + req, domain="michael-design", top_k=8 if full else 4)
+    design_dom = _design_domain()
+    hits = idx.search(d["blueprint_query"] + " " + req, domain=design_dom, top_k=8 if full else 4)
     if not hits:
-        hits = idx.search("modern product service website landing page hero", domain="michael-design", top_k=8 if full else 4)
+        hits = idx.search("modern product service website landing page hero", domain=design_dom, top_k=8 if full else 4)
     if not hits: return None
     max_hits = 8 if full else 4
     total, primary, secondary = (18000, 6200, 1800) if full else (5000, 2200, 1100)
@@ -960,11 +968,11 @@ def design_knowledge_block(request, full=False):
         sections.append("【%s %d｜%s/%s · %s｜相关度 %.3f】\n%s" % (label, i+1, h["domain"], h["topic"], h["section"], h["score"], text))
     scope = ("This is a full page / whole-site packet: use the main blueprint first to fix visual density, layout skeleton and brand character, then fill sections from candidates."
              if full else "This is a focused UI change / review packet: apply the main blueprint and one most-relevant candidate to the current component or page only; do not widen the rewrite.")
-    header = ("--- michael-design blueprint (production-grade UI knowledge, retrieved on demand) ---\n" + scope + "\n"
-              "Michael Design facts must come from a live knowledge_search(domain=\"michael-design\") this round; the hits injected here are usable as evidence directly. "
-              "A primary colour may come from the user's words, the existing project, a real reference site studied this round (design(action=\"study\")), or the product's subject/category itself — the subject is a legitimate source on its own; same-category Michael Design palette hits are a reference, not a gate. "
+    header = ("--- design-system blueprint (production-grade UI knowledge, retrieved on demand) ---\n" + scope + "\n"
+              "Design-system facts must come from a live knowledge_search(domain=\"%s\") this round; the hits injected here are usable as evidence directly. "
+              "A primary colour may come from the user's words, the existing project, a real reference site studied this round (design(action=\"study\")), or the product's subject/category itself — the subject is a legitimate source on its own; same-category design palette hits are a reference, not a gate. "
               "A new interface ships both light and dark token sets following prefers-color-scheme (design(action=\"theme\", seed=<primary>)); an existing project keeps its current theme tokens. "
-              "A prompt summary, model memory and stack habit are none of them a substitute for live retrieval; Michael Design conclusions must never be fabricated.\n\n")
+              "A prompt summary, model memory and stack habit are none of them a substitute for live retrieval; design-system conclusions must never be fabricated.\n\n" % design_dom)
     return header + design_color_direction_block(d) + "\n\n" + ("\n\n———\n\n".join(sections))
 
 # ---------- assemble ----------
@@ -1459,7 +1467,7 @@ def prepare(body, headers):
         if block:
             context_extras.append(block)
     kb = None
-    # knowledge RAG (excludes michael-design) — 延后到尾部注入，保持 messages[0] 跨轮稳定
+    # knowledge RAG (excludes design domain) — 延后到尾部注入，保持 messages[0] 跨轮稳定
     domain = None
     for f in sem:
         d = f.split(":",1)[1] if f.startswith("domain:") else (f if f in knowledge_index().domains else None)
@@ -2817,11 +2825,11 @@ def enforce_context_budget(body, wire=None, headers=None, budget=None):
     return body
 
 
-# ---- 空闲旧工具结果清理（MDO `idle_tool_result_clearing` 的等价物）-------------
+# ---- 空闲旧工具结果清理（`idle_tool_result_clearing`）-------------
 #
 # 0.14.31 的 enforce_context_budget 是**反应式**的：只在总量越过 150k 硬预算时，从最老
 # 的消息开始截断大字符串。它不解决另一种形状——会话很长、工具结果很多、但总量还没到
-# 150k 之前，模型每轮都要驮着一堆早就没用的旧工具输出。MDO 的做法是主动清：保留最近
+# 150k 之前，模型每轮都要驮着一堆早就没用的旧工具输出。主动清理策略：保留最近
 # keep_tool_uses 条工具结果，把更早的整段换成占位符，条件是能省出的 token 足够多。
 #
 # 这是用户配置能力（settings.json `idleToolResultClearing` 或环境变量显式开启），默认关闭：

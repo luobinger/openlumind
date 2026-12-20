@@ -390,12 +390,12 @@ fn has_mobile_dump_subpath(resolved: &Path) -> bool {
     comps
         .windows(2)
         .enumerate()
-        .any(|(idx, w)| w == [".mrdayone", "mobile-dump"] && idx + 2 < comps.len())
+        .any(|(idx, w)| w == [".openlumind", "mobile-dump"] && idx + 2 < comps.len())
 }
 
 fn validate_adb_pull_target(local: &str) -> Result<PathBuf, String> {
     const REJECT_MSG: &str =
-        "安全边界拦截了 pull：目标路径必须位于工作区 .mrdayone/mobile-dump/ 内";
+        "安全边界拦截了 pull：目标路径必须位于工作区 .openlumind/mobile-dump/ 内";
     let trimmed = local.trim();
     if trimmed.is_empty() {
         return Err(REJECT_MSG.into());
@@ -473,7 +473,7 @@ fn validate_adb_args(args: &[String]) -> Result<(), String> {
             }
             if positional.len() != 2 {
                 return Err(
-                    "安全边界拦截了 pull：目标路径必须位于工作区 .mrdayone/mobile-dump/ 内".into(),
+                    "安全边界拦截了 pull：目标路径必须位于工作区 .openlumind/mobile-dump/ 内".into(),
                 );
             }
             validate_adb_pull_target(positional[1])?;
@@ -1529,7 +1529,7 @@ mod tests {
         std::fs::create_dir_all(&outside).unwrap();
         crate::files::register_workspace_root(ws.to_string_lossy().into_owned()).unwrap();
 
-        // Out-of-bounds target (outside workspace / outside .mrdayone/mobile-dump/) must reject.
+        // Out-of-bounds target (outside workspace / outside .openlumind/mobile-dump/) must reject.
         let bad1 = mobile_adb(
             None,
             vec!["pull".into(), "/sdcard/a.apk".into(), outside.join("a.apk").to_string_lossy().into()],
@@ -1538,7 +1538,7 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(bad1["ok"], false);
-        assert!(bad1["rejected"].as_str().unwrap().contains(".mrdayone/mobile-dump/"));
+        assert!(bad1["rejected"].as_str().unwrap().contains(".openlumind/mobile-dump/"));
 
         let bad2 = mobile_adb(
             None,
@@ -1556,7 +1556,7 @@ mod tests {
             vec![
                 "pull".into(),
                 "/sdcard/a.apk".into(),
-                format!("{}/.mrdayone/mobile-dump/../../outside/a.apk", ws.display()),
+                format!("{}/.openlumind/mobile-dump/../../outside/a.apk", ws.display()),
             ],
             None,
         )
@@ -1565,20 +1565,20 @@ mod tests {
         assert_eq!(bad3["ok"], false);
         assert!(bad3["rejected"].as_str().is_some());
 
-        // Symlink inside .mrdayone pointing outside workspace must reject.
+        // Symlink inside .openlumind pointing outside workspace must reject.
         #[cfg(unix)]
         {
-            std::fs::create_dir_all(ws.join(".mrdayone")).unwrap();
-            std::os::unix::fs::symlink(&outside, ws.join(".mrdayone/mobile-dump")).unwrap();
+            std::fs::create_dir_all(ws.join(".openlumind")).unwrap();
+            std::os::unix::fs::symlink(&outside, ws.join(".openlumind/mobile-dump")).unwrap();
             let symlink_escape = validate_adb_pull_target(
-                &ws.join(".mrdayone/mobile-dump/evil.apk").to_string_lossy(),
+                &ws.join(".openlumind/mobile-dump/evil.apk").to_string_lossy(),
             );
             assert!(symlink_escape.is_err());
-            let _ = std::fs::remove_file(ws.join(".mrdayone/mobile-dump"));
+            let _ = std::fs::remove_file(ws.join(".openlumind/mobile-dump"));
         }
 
-        // Valid target creates .mrdayone/mobile-dump/ automatically.
-        let valid_target = ws.join(".mrdayone/mobile-dump/app.apk");
+        // Valid target creates .openlumind/mobile-dump/ automatically.
+        let valid_target = ws.join(".openlumind/mobile-dump/app.apk");
         assert!(!valid_target.parent().unwrap().exists());
         let resolved = validate_adb_pull_target(&valid_target.to_string_lossy()).unwrap();
         assert!(valid_target.parent().unwrap().is_dir());

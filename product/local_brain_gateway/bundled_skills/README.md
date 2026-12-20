@@ -13,7 +13,7 @@
 
 ## 1. 界面与交互设计类 (Design & UI)
 - `ui-design/`：网页界面设计总纲（字阶跨度、三档嵌套网格、用色克制律、严格杜绝 Emoji）
-- `michael-design/`：Michael Design 蓝图系统（构图谱系、调色板库、7大交互状态契约）
+- `openlumind-design/`：OpenLumind Design 蓝图系统（构图谱系、调色板库、7大交互状态契约）
 - `native-ui-design/`：原生跨端与桌面设计体系（SwiftUI / Compose / Qt 平台原语）
 - `shadcn/`：Tailwind + Radix UI 现代前端组件工程规范
 - `vercel-react-best-practices/`：React / Next.js 性能与最佳实践（8类70条）

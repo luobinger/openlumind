@@ -3,7 +3,7 @@
 //!
 //! Why: other local tools (scripts, a second window, an external dashboard) want to
 //! know which sessions exist and their titles without decrypting the conversation
-//! store or speaking its protocol. MDO writes exactly this trio; OL previously had
+//! store or speaking its protocol. The local IDE writes this trio; OL previously had
 //! no equivalent, so anything outside the app was blind to sessions.
 //!
 //! Boundaries:

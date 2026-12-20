@@ -1,0 +1,16 @@
+{
+  "name": "lesson-capture",
+  "full": "openlumind",
+  "repoFull": "openlumind",
+  "owner": "openlumind",
+  "branch": "local",
+  "commit": "local",
+  "dirPath": "lesson-capture",
+  "destName": "lesson-capture",
+  "url": "",
+  "license": "MIT",
+  "source": "bundled",
+  "catalogHint": "把用户的纠正沉淀成规则：从当天的原话和最近的会话记录里找「不对、重来、还是不行」，记进 Lessons.md，同类三次升级成硬检查——每日目标触发、用户反复纠正之后读",
+  "bundledHash": "049abf3b92b73200e7d58b4b6c623406e3c6b86f98b83f8ac2323bd2d79139cd",
+  "installedAt": 1795736507076
+}

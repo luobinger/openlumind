@@ -1,4 +1,4 @@
-//! OpenLumind ext7 — mdo 0.14.31 Agent-mode autonomous loop (official spec):
+//! OpenLumind ext7 — Agent-mode autonomous loop helpers:
 //! running/asleep/waiting/paused states, wake scheduling (1min..6h), Stop vs
 //! Pause semantics, evidence-based progress. Pure state machine + tests.
 

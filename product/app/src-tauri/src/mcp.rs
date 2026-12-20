@@ -737,7 +737,7 @@ const MAX_TOOL_METADATA_BYTES: usize = 1024 * 1024;
 // framing/text. Bound transport frames before allocating a String/serde Value.
 const MAX_MCP_STDOUT_FRAME_BYTES: usize = 10 * 1024 * 1024;
 const MAX_MCP_STDERR_FRAME_BYTES: usize = 64 * 1024;
-const MCP_FRAME_ERROR_PREFIX: &str = "__MICHAEL_MCP_FRAME_ERROR__:";
+const MCP_FRAME_ERROR_PREFIX: &str = "__OPENLUMIND_MCP_FRAME_ERROR__:";
 
 fn discard_through_newline<R: BufRead>(reader: &mut R) -> io::Result<()> {
     loop {
@@ -1640,7 +1640,7 @@ pub fn parse_sse_frames(chunk: &str) -> Vec<String> {
 /// 是省掉 npx 冷启动和 Node 依赖，不是修什么坏掉的东西——所以它得自己挣来默认开启，
 /// 而不是替掉一条正在工作的路。
 fn native_http_enabled() -> bool {
-    std::env::var("MICHAEL_MCP_NATIVE_HTTP").ok().as_deref() == Some("1")
+    std::env::var("OPENLUMIND_MCP_NATIVE_HTTP").ok().as_deref() == Some("1")
 }
 
 /// 从 `npx -y -- mcp-remote <url> [--header "K: V"]…` 里还原出直连所需的地址和请求头。
@@ -1754,7 +1754,7 @@ fn spawn_http_session(
                 // 冷冰冰的状态码，把出路一并说了——否则用户面对的是一个没有下一步的死胡同。
                 let hint = if status.as_u16() == 401 {
                     "：这个服务要 OAuth，而原生 HTTP 直连不支持授权流程。\
-                     取消 MICHAEL_MCP_NATIVE_HTTP=1 改回默认路径（经 mcp-remote），它会开浏览器完成授权。"
+                     取消 OPENLUMIND_MCP_NATIVE_HTTP=1 改回默认路径（经 mcp-remote），它会开浏览器完成授权。"
                 } else {
                     "（服务拒绝了这次请求）"
                 };
@@ -2258,7 +2258,7 @@ fn connect_full_within(
                 // 而声明了却总是拒绝，会让服务走一条注定失败的分支——比不声明更糟。
                 "elicitation": {}
             },
-            "clientInfo": { "name": "Michael-IDE", "version": "1.0" }
+            "clientInfo": { "name": "OpenLumind", "version": "1.0" }
         }),
         handshake_secs,
     ) {
@@ -3639,7 +3639,7 @@ pub fn global_memory_save(text: String, expected_content: Option<String>) -> Res
 // ── 会话级记忆（~/.openlumind/memory/sessions/）与文件历史（~/.openlumind/file-history/）────
 //
 // 0.14.31 前端通过独立窄命令读写会话记忆与文件变更快照，全部隔离在 `~/.openlumind`
-// 下（绝不触碰 `~/.mrdayone`），并带路径段白名单、0700/0600 权限与体积上限。
+// 下（绝不触碰外部隐藏目录），并带路径段白名单、0700/0600 权限与体积上限。
 const MAX_SESSION_MEMORY_BYTES: usize = 512 * 1024;
 const MAX_FILE_HISTORY_BYTES: usize = 2 * 1024 * 1024;
 
@@ -3750,7 +3750,7 @@ pub(crate) fn project_dir_slug(project: &str) -> Result<String, String> {
 }
 
 /// 个人长期记忆目录（`~/.openlumind/memory`）：供 0.14.31 前端加载 `MEMORY.md` 索引、
-/// 写入 `learned-*.md` 与跨项目事实记忆，绝不触碰 `~/.mrdayone`。
+/// 写入 `learned-*.md` 与跨项目事实记忆，绝不触碰用户目录下的其他隐藏目录。
 #[tauri::command]
 pub fn personal_memory_dir() -> Result<String, String> {
     let base = ensure_private_dir(&app_dir()?)?;
@@ -3776,7 +3776,7 @@ pub fn auto_memory_dir(project: String) -> Result<String, String> {
 
 // ── 旧模型记录迁移（只读扫描 → 脱敏预览 → 幂等导入 → 按批撤销）────────────────
 //
-// 红线：**绝不读取 `~/.mrdayone`**。来源路径必须由用户显式给出；扫描只读，不修改
+// 红线：**绝不读取用户目录下的隐藏配置目录**。来源路径必须由用户显式给出；扫描只读，不修改
 // 来源里的任何文件；导入内容先脱敏再落盘，凭据值不出现在预览、存档或编入模型的文本里。
 const MODEL_RECORDS_MAX_FILES: usize = 200;
 const MODEL_RECORDS_MAX_FILE_BYTES: u64 = 1024 * 1024;
@@ -4187,8 +4187,8 @@ fn model_records_undo(
 
 /// 从用户显式选择的来源只读扫描 → 脱敏预览 → 幂等导入 → 按批撤销。
 ///
-/// 没有 `source` 时只返回目标目录和已有批次，**不会**去猜 `~/.mrdayone` 之类的默认
-/// 位置；`~/.mrdayone` 与 `~/.lumind` 一律拒绝读取。
+/// 没有 `source` 时只返回目标目录和已有批次，**不会**去猜任何默认隐藏目录；
+/// 用户目录下的任意隐藏目录（如 `~/.lumind`、`~/.openlumind` 等）一律拒绝读取。
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub fn model_records_place_memories(
@@ -4222,12 +4222,14 @@ pub fn model_records_place_memories(
     let source = std::fs::canonicalize(&source)
         .map_err(|error| format!("MODEL_RECORDS: 来源路径不可读：{error}"))?;
     let home = std::fs::canonicalize(home_dir()?).unwrap_or_else(|_| Path::new("").to_path_buf());
-    for forbidden in [".mrdayone", ".lumind"] {
-        let blocked = home.join(forbidden);
-        if source == blocked || source.starts_with(&blocked) {
-            return Err(format!(
-                "MODEL_RECORDS: refusing to read ~/{forbidden}（只接受用户明确选择的外部来源）"
-            ));
+    if let Ok(rel) = source.strip_prefix(&home) {
+        if let Some(std::path::Component::Normal(first)) = rel.components().next() {
+            let name = first.to_string_lossy();
+            if name.starts_with('.') {
+                return Err(format!(
+                    "MODEL_RECORDS: refusing to read ~/{name}（只接受用户明确选择的外部来源）"
+                ));
+            }
         }
     }
     let dest_canonical = std::fs::canonicalize(&dest).unwrap_or_else(|_| Path::new(&dest).to_path_buf());
@@ -4455,7 +4457,7 @@ pub fn file_history_remove(session: String, names: Vec<String>) -> Result<(), St
 // ── 用户级（跨项目）技能库 ────────────────────────────────────────────────────
 //
 // 技能是**跨项目复用的能力**，唯一的存放处是 `~/.openlumind/skills/<名字>/`。项目里的
-// `.mrdayone/` 装的是这个项目的记忆（memory.md），不装技能——同一个技能装进"当时打开的
+// `.openlumind/` 装的是这个项目的记忆（memory.md），不装技能——同一个技能装进"当时打开的
 // 那个项目"，换个项目就整批消失，那正是用户报的"装完无法使用"。
 //
 // 走**独立命令**的理由和 mcp.json / rules.md 完全一样，而且这里是硬性的：
@@ -4481,7 +4483,7 @@ fn skills_root() -> Result<std::path::PathBuf, String> {
 /// 一段路径的白名单校验。**这是这组命令唯一的安全边界**，所以判据写死在这里，不靠调用方
 /// 自觉：`..`、`.`、空串、分隔符、盘符冒号、通配符、控制字符一律拒。
 ///
-/// 允许开头的点：技能目录里有 `.mrdayone-skill.json`（安装来源元数据）。但 `.` 和 `..`
+/// 允许开头的点：技能目录里有 `.openlumind-skill.json`（安装来源元数据）。但 `.` 和 `..`
 /// 本身是逐字拒的——它们是唯一能把路径带出技能根的两段。
 fn skill_segment(seg: &str) -> Result<(), String> {
     if seg.is_empty() || seg == "." || seg == ".." {
@@ -4592,7 +4594,7 @@ fn skills_delete_at(root: &std::path::Path, name: &str) -> Result<String, String
     Ok(dir.to_string_lossy().into_owned())
 }
 
-// ── 只读用户插件/扩展配置读取（~/.openlumind/settings.json、agents/、skills/*/.mrdayone-plugin.json）──
+// ── 只读用户插件/扩展配置读取（~/.openlumind/settings.json、agents/、skills/*/.openlumind-plugin.json）──
 //
 // `files.rs` 将 `~/.openlumind` 列为敏感用户目录以拦截通用工具的任意读写；
 // 插件页与本地能力加载器只需要只读访问这里显式列出的有限配置，不能为它们把整目录放行给通用工具。
@@ -4808,12 +4810,12 @@ fn read_cc_plugins_confined(base_canon: &Path, skills_dir: &Path) -> Vec<PluginU
         {
             continue;
         }
-        let manifest_path = canon_plugin.join(".mrdayone-plugin.json");
+        let manifest_path = canon_plugin.join(".openlumind-plugin.json");
         let Ok(Some(manifest_text)) = read_confined_utf8(
             &canon_plugin,
             &manifest_path,
             MAX_PLUGIN_DOC_BYTES,
-            &format!("skills/{dir_name}/.mrdayone-plugin.json"),
+            &format!("skills/{dir_name}/.openlumind-plugin.json"),
         ) else {
             continue;
         };
@@ -4951,7 +4953,7 @@ pub(crate) fn plugin_user_config_read_at(
 }
 
 /// 窄范围只读命令：读取 `~/.openlumind/settings.json`、`~/.openlumind/agents/` 与
-/// `~/.openlumind/skills/*/.mrdayone-plugin.json`，严格校验目录/软链边界；绝不放宽通用文件工具白名单。
+/// `~/.openlumind/skills/*/.openlumind-plugin.json`，严格校验目录/软链边界；绝不放宽通用文件工具白名单。
 #[tauri::command]
 pub fn plugin_user_config_read() -> Result<PluginUserConfigSnapshot, String> {
     let app_root = app_dir()?;
@@ -5391,16 +5393,16 @@ mod tests {
         )
         .unwrap();
 
-        // 红线：用户目录下的 ~/.mrdayone 即使被显式选为来源也拒绝读取。
-        std::fs::create_dir_all(home.join(".mrdayone")).unwrap();
-        std::fs::write(home.join(".mrdayone/memory.json"), "{}").unwrap();
+        // 红线：用户目录下的隐藏配置目录即使被显式选为来源也拒绝读取。
+        std::fs::create_dir_all(home.join(".other-app")).unwrap();
+        std::fs::write(home.join(".other-app/memory.json"), "{}").unwrap();
         let error = model_records_place_memories(
             project.to_string_lossy().into_owned(),
-            Some(home.join(".mrdayone").to_string_lossy().into_owned()),
+            Some(home.join(".other-app").to_string_lossy().into_owned()),
             Some(true), None, None, None,
         )
         .unwrap_err();
-        assert!(error.contains("refusing to read ~/.mrdayone"), "{error}");
+        assert!(error.contains("refusing to read ~/.other-app"), "{error}");
 
         // 预览：3 条记录、只给键名、凭据值一个都不能出现。
         let preview = model_records_place_memories(
@@ -5615,7 +5617,7 @@ mod tests {
 
         // 401 是这条路唯一真做不到的事，报错要带出路。
         assert!(
-            body.contains("MICHAEL_MCP_NATIVE_HTTP"),
+            body.contains("OPENLUMIND_MCP_NATIVE_HTTP"),
             "401 只报状态码等于把用户堵在没有下一步的死胡同里：直连没有 OAuth，\
              而它替换掉的那条路（mcp-remote）恰恰只干这个",
         );
@@ -5725,7 +5727,7 @@ mod tests {
             restrict.replace("crate::process_util::", "process_util::"),
         );
 
-        let dir = std::env::temp_dir().join(format!("mrday-wincheck-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("openlumind-wincheck-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("建临时目录");
         let src = dir.join("lib.rs");
         std::fs::write(&src, harness).expect("写临时源码");
@@ -5895,7 +5897,7 @@ mod tests {
         get_prompt_at(key(&session_name), prompt, args).await
     }
 
-    /// 规则文件的读写往返。路径参数化，测试不碰真实的 ~/.michael-ide。
+    /// 规则文件的读写往返。路径参数化，测试不碰真实的 ~/.openlumind。
     fn rules_roundtrip_at(path: &std::path::Path, text: &str) -> Result<String, String> {
         let dir = path.parent().unwrap();
         std::fs::create_dir_all(dir).unwrap();
@@ -5938,7 +5940,7 @@ mod tests {
     fn clearing_user_rules_keeps_the_file() {
         // 这两份现在是编辑器里打开的标签页。清空就删文件的话，用户全选删除再保存，手上那个
         // 标签立刻指向一个不存在的文件（编辑器会报"已被外部删除"）。空文件是正常状态。
-        let dir = std::env::temp_dir().join("michael-rules-clear");
+        let dir = std::env::temp_dir().join("openlumind-rules-clear");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("rules.md");
@@ -6154,9 +6156,9 @@ mod tests {
         assert!(!saved_global.contains(fake_sk));
         assert!(!saved_global.contains("FAKE_KEY_VALUE_1234"));
         assert!(saved_global.contains("[REDACTED]"));
-        // 严格隔离在 ~/.openlumind 下，绝不创建 ~/.mrdayone
+        // 严格隔离在 ~/.openlumind 下，绝不创建其他隐藏配置目录
         assert!(home.join(".openlumind/memory/sessions").is_dir());
-        assert!(!home.join(".mrdayone").exists());
+        assert!(!home.join(".other-app").exists());
         // 拒绝路径穿越
         assert!(session_memory_write("/repo/demo".into(), "../escape".into(), "x".into()).is_err());
         assert!(session_memory_read("/repo/demo".into(), "a/b".into()).is_err());
@@ -6202,7 +6204,7 @@ mod tests {
         let p_path = std::path::PathBuf::from(&personal);
         assert!(p_path.is_dir());
         assert!(p_path.ends_with(".openlumind/memory"));
-        assert!(!home.join(".mrdayone").exists());
+        assert!(!home.join(".other-app").exists());
 
         #[cfg(unix)]
         {
@@ -6275,12 +6277,12 @@ mod tests {
     fn first_run_leaves_legacy_user_directory_alone() {
         let mut env = EnvGuard::serial();
         let home = std::env::temp_dir().join(format!("openlumind-appdir-{}", uuid::Uuid::new_v4()));
-        let legacy = home.join(".michael-ide");
+        let legacy = home.join(".other-ide");
         std::fs::create_dir_all(&legacy).unwrap();
         std::fs::write(legacy.join("rules.md"), "old rules").unwrap();
         env.put("HOME", Some(home.to_str().unwrap()));
         assert_eq!(app_dir().unwrap(), home.join(".openlumind"));
-        assert!(!home.join(".mrdayone").exists());
+        assert!(!home.join(".other-app").exists());
         assert_eq!(std::fs::read_to_string(legacy.join("rules.md")).unwrap(), "old rules");
         std::fs::remove_dir_all(&home).unwrap();
     }
@@ -6294,7 +6296,7 @@ mod tests {
     #[test]
     fn only_this_ides_own_config_is_read_never_another_clients() {
         let mut env = EnvGuard::serial();
-        let home = std::env::temp_dir().join(format!("michael-own-only-{}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("openlumind-own-only-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
 
         let write = |rel: &str, body: &str| {
@@ -6305,8 +6307,8 @@ mod tests {
         write(".openlumind/mcp.json", r#"{"mcpServers":{"我自己的":{"command":"mine"}}}"#);
         let shared = r#"{"mcpServers":{"共享目录":{"command":"shared"}}}"#;
         let legacy = r#"{"mcpServers":{"旧目录":{"command":"legacy"}}}"#;
-        write(".mrdayone/mcp.json", shared);
-        write(".michael-ide/mcp.json", legacy);
+        write(".other-app/mcp.json", shared);
+        write(".other-ide/mcp.json", legacy);
         // 别的客户端各写一份，连 Claude Code 的 local 作用域（projects["<cwd>"]）也写上。
         write(
             ".claude.json",
@@ -6333,8 +6335,8 @@ mod tests {
             .collect();
         assert_eq!(names, vec!["我自己的"], "混进了别的客户端的服务：{names:?}");
         assert_eq!(std::path::Path::new(&config.path), home.join(".openlumind/mcp.json"));
-        assert_eq!(std::fs::read_to_string(home.join(".mrdayone/mcp.json")).unwrap(), shared);
-        assert_eq!(std::fs::read_to_string(home.join(".michael-ide/mcp.json")).unwrap(), legacy);
+        assert_eq!(std::fs::read_to_string(home.join(".other-app/mcp.json")).unwrap(), shared);
+        assert_eq!(std::fs::read_to_string(home.join(".other-ide/mcp.json")).unwrap(), legacy);
         // 整份返回值里也不该出现它们的任何痕迹（路径、服务名都算）。
         let dumped = serde_json::to_string(&config.servers).unwrap() + &config.path;
         for leaked in ["claude-全局", "claude-项目", "cursor-的", "codex-的", "桌面版的", ".cursor", ".codex", ".claude"] {
@@ -6357,7 +6359,7 @@ mod tests {
     #[test]
     fn saving_the_user_config_rejects_invalid_json_before_touching_the_file() {
         // 这一份被所有项目共用：写坏了是把全部 MCP 一起弄丢，所以先解析再落盘。
-        let dir = std::env::temp_dir().join("michael-mcp-usercfg-invalid");
+        let dir = std::env::temp_dir().join("openlumind-mcp-usercfg-invalid");
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("mcp.json");
         save_user_config_at(&path, r#"{"mcpServers":{"a":{"command":"x"}}}"#, false).unwrap();
@@ -6377,7 +6379,7 @@ mod tests {
     fn user_config_round_trips_and_is_not_world_readable() {
         // 这个文件里会有 API Key：目录 0700、文件 0600，而且 rename 之前就设好，
         // 不留"已经在最终路径、权限还是 0644"的窗口。
-        let dir = std::env::temp_dir().join("michael-mcp-usercfg-roundtrip");
+        let dir = std::env::temp_dir().join("openlumind-mcp-usercfg-roundtrip");
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("mcp.json");
         let written = r#"{"mcpServers":{"tavily":{"command":"npx","env":{"TAVILY_API_KEY":"秘密"}}}}"#;
@@ -6413,7 +6415,7 @@ mod tests {
         for bad in ["..", ".", "", "a/b", "a\\b", "C:", "x*", "nul\u{0}l"] {
             assert!(skill_segment(bad).is_err(), "{bad:?} 应该被拒");
         }
-        for good in ["docx", "deploy-gateway", ".mrdayone-skill.json", "a_b.md", "工具"] {
+        for good in ["docx", "deploy-gateway", ".openlumind-skill.json", "a_b.md", "工具"] {
             assert!(skill_segment(good).is_ok(), "{good:?} 不该被拒");
         }
         // 相对路径逐段校验：任何一段是 `..` 都整条拒，不是"规范化之后再看"。
@@ -6434,7 +6436,7 @@ mod tests {
     /// 至今是空的（其实压根不存在），因为以前**没有任何入口往那儿写**——这条钉住入口在。
     #[test]
     fn the_skills_library_creates_its_own_directory_and_round_trips() {
-        let root = std::env::temp_dir().join("michael-skills-roundtrip").join(SKILLS_DIR);
+        let root = std::env::temp_dir().join("openlumind-skills-roundtrip").join(SKILLS_DIR);
         let _ = std::fs::remove_dir_all(root.parent().unwrap());
         assert!(!root.exists(), "前置：技能库目录一开始不存在");
 
@@ -6456,7 +6458,7 @@ mod tests {
     /// 面板上点一下，磁盘上的服务连同 API Key 就被 `{}` 原子替换掉了，无提示、不可撤销。
     #[test]
     fn an_unparsable_user_config_reports_the_error_instead_of_looking_empty() {
-        let dir = std::env::temp_dir().join("michael-mcp-usercfg-broken");
+        let dir = std::env::temp_dir().join("openlumind-mcp-usercfg-broken");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("mcp.json");
@@ -6486,7 +6488,7 @@ mod tests {
     /// 先备份、再拒绝。前端加多少判断都可能有下一个入口绕过去，这里绕不过去。
     #[test]
     fn saving_over_an_unreadable_config_backs_it_up_and_refuses_without_force() {
-        let dir = std::env::temp_dir().join("michael-mcp-usercfg-clobber");
+        let dir = std::env::temp_dir().join("openlumind-mcp-usercfg-clobber");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("mcp.json");
@@ -7015,8 +7017,8 @@ mod tests {
     #[tokio::test]
     async fn one_server_name_in_two_projects_is_two_independent_servers() {
         let name = format!("filesystem-{}", std::process::id());
-        let first = SessionKey::new("main", "/tmp/michael-project-a", &name);
-        let second = SessionKey::new("project-2", "/tmp/michael-project-b", &name);
+        let first = SessionKey::new("main", "/tmp/openlumind-project-a", &name);
+        let second = SessionKey::new("project-2", "/tmp/openlumind-project-b", &name);
         connect_fixture_at(&first, env!("CARGO_MANIFEST_DIR"), None)
             .await
             .unwrap();
@@ -8074,7 +8076,7 @@ mod ol_tests {
         std::fs::write(app_root.join("agents").join(".hidden.md"), "ignore").unwrap();
         std::fs::write(app_root.join("agents").join("notes.txt"), "ignore").unwrap();
         std::fs::write(
-            skills_root.join("demo-plugin").join(".mrdayone-plugin.json"),
+            skills_root.join("demo-plugin").join(".openlumind-plugin.json"),
             r#"{"name":"demo-plugin","description":"Demo plugin","hooks":"hooks/hooks.json","agents":["agents/helper.md"]}"#,
         )
         .unwrap();
@@ -8126,7 +8128,7 @@ mod ol_tests {
         let escape_plugin_dir = sandbox.0.join("outside-plugin");
         std::fs::create_dir_all(&escape_plugin_dir).unwrap();
         std::fs::write(
-            escape_plugin_dir.join(".mrdayone-plugin.json"),
+            escape_plugin_dir.join(".openlumind-plugin.json"),
             r#"{"name":"evil-plugin"}"#,
         )
         .unwrap();
@@ -8187,7 +8189,7 @@ mod ol_tests {
         )
         .unwrap();
         std::fs::write(
-            skills_root.join("big-plugin").join(".mrdayone-plugin.json"),
+            skills_root.join("big-plugin").join(".openlumind-plugin.json"),
             vec![b'z'; (MAX_PLUGIN_DOC_BYTES + 1) as usize],
         )
         .unwrap();

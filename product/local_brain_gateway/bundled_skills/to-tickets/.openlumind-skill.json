@@ -1,0 +1,16 @@
+{
+  "name": "to-tickets",
+  "full": "mattpocock/skills",
+  "repoFull": "mattpocock/skills",
+  "owner": "mattpocock",
+  "branch": "d81f3a183412e71a5b1e84ca21bc1a35eea03a60",
+  "commit": "d81f3a183412e71a5b1e84ca21bc1a35eea03a60",
+  "dirPath": "skills/engineering/to-tickets",
+  "destName": "to-tickets",
+  "url": "https://github.com/mattpocock/skills/tree/d81f3a183412e71a5b1e84ca21bc1a35eea03a60/skills/engineering/to-tickets",
+  "license": "MIT",
+  "source": "bundled",
+  "catalogHint": "把计划、规格或当前对话拆成一组曳光弹式工单，每张写明阻塞关系，发到配置好的工单系统；用户输入 /to-tickets 调用",
+  "bundledHash": "84ae992f7e1aaad90b8bed362bb4edbf3323b9ee35ca8d9b63b87a573e789c87",
+  "installedAt": 1791551889362
+}

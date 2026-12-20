@@ -28,7 +28,7 @@ def _skills_dirs():
 
 
 SKILLS_DIR, _LEGACY_SKILLS_DIR = _skills_dirs()
-# Bundled skill catalog shipped with the product (Mr. Day One 71 skill packs). Scanned
+# Bundled skill catalog shipped with the product. Scanned
 # one level deep only (<skill>/SKILL.md) so nested reference/agent SKILL.md files don't
 # inflate the published list. User skills (below) override bundled ones by name.
 BUNDLED_SKILLS_DIR = os.environ.get(

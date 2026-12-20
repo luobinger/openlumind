@@ -464,7 +464,7 @@ fn start_proxy_process(
     on_flow: Channel<serde_json::Value>,
 ) -> Result<Running, String> {
     // Write the bridge addon to a stable temp path.
-    let script = std::env::temp_dir().join("michael_ide_mitm_bridge.py");
+    let script = std::env::temp_dir().join("openlumind_mitm_bridge.py");
     std::fs::write(&script, BRIDGE_ADDON).map_err(|e| format!("写入桥接脚本失败: {e}"))?;
 
     /*

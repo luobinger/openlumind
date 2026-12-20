@@ -6,12 +6,12 @@
 # 链接器给开发版打的是 ad-hoc 签名，要求写死成这一份二进制的 cdhash——每重编一次 cdhash 就变，
 # 系统就当它是个从没见过的新应用，昨天授的权今天就没了。桌面自动化于是「每次改完代码都要去
 # 系统设置里重新勾一遍」，勾之前每个动作都报没权限。用固定证书签成
-#   identifier "ai.devin.ide" and certificate leaf = H"…"
+#   identifier "ai.openlumind" and certificate leaf = H"…"
 # 之后，重编多少次都还是同一个应用，授权一次就一直有效；打包版用的也是这张证书和这个
 # identifier，两边共用同一条授权。
 #
 # 任何一步不满足都放行、不签（CI、别人的机器、证书被删）：签不上只是回到老样子，不能让构建挂掉。
-# 关掉：MRDAY_DEV_SIGNING=0；换证书：MRDAY_DEV_SIGNING_IDENTITY="…"。
+# 关掉：OPENLUMIND_DEV_SIGNING=0；换证书：OPENLUMIND_DEV_SIGNING_IDENTITY="…"。
 set -e
 
 out=""
@@ -37,10 +37,10 @@ case "$(basename "$out")" in
   *) exit 0 ;;
 esac
 case "$out" in *.dylib|*.so|*.rlib|*.a|*.o) exit 0 ;; esac
-[ "${MRDAY_DEV_SIGNING:-1}" = "0" ] && exit 0
-identity="${MRDAY_DEV_SIGNING_IDENTITY:-Mr Day One Local Signing}"
+[ "${OPENLUMIND_DEV_SIGNING:-1}" = "0" ] && exit 0
+identity="${OPENLUMIND_DEV_SIGNING_IDENTITY:-Lumind Local Signing}"
 command -v codesign >/dev/null 2>&1 || exit 0
 security find-identity -p codesigning 2>/dev/null | grep -q "\"$identity\"" || exit 0
 # 签失败不算构建失败：没签上只是回到「每次重编都要重新授权」的老样子。
-codesign --force -s "$identity" -i ai.devin.ide "$out" >/dev/null 2>&1 || echo "dev-linker: codesign failed for $out (continuing unsigned)" >&2
+codesign --force -s "$identity" -i ai.openlumind "$out" >/dev/null 2>&1 || echo "dev-linker: codesign failed for $out (continuing unsigned)" >&2
 exit 0

@@ -33,7 +33,7 @@ def main():
         env = dict(os.environ, HOME=str(home), CFFIXED_USER_HOME=str(home))
         directory = home / "Library/Application Support/Google/Chrome/NativeMessagingHosts"
         directory.mkdir(parents=True)
-        other = directory / "ai.mrdayone.browser.json"
+        other = directory / "ai.other.browser.json"
         other.write_bytes(b"untouched other application")
         subprocess.run([str(host), "--register"], cwd=home, env=env, check=True, timeout=30)
         assert other.read_bytes() == b"untouched other application"

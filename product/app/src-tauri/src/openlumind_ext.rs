@@ -36,12 +36,12 @@ pub fn gateway_route(path: &str) -> Option<&'static str> {
     }
 }
 
-// ---- deep_links: parse/validate openlumind:// (or legacy mrday://) ----
+// ---- deep_links: parse/validate openlumind:// (or openlumind-next://) ----
 pub fn parse_deep_link(url: &str) -> Option<Value> {
     let u = url.trim();
     let (scheme, rest) = u.split_once("://")?;
     let scheme = scheme.to_lowercase();
-    if scheme != "openlumind" && scheme != "mrday" { return None; }
+    if scheme != "openlumind" && scheme != "openlumind-next" { return None; }
     let (authority, after) = match rest.split_once('/') { Some((a, p)) => (a, p), None => (rest, "") };
     let (path, query) = match after.split_once('?') { Some((p, q)) => (p, q), None => (after, "") };
     let mut map = serde_json::Map::new();
@@ -138,7 +138,8 @@ mod tests {
         assert_eq!(v["path"], "callback");
         assert_eq!(v["query"]["token"], "abc");
         assert!(parse_deep_link("https://evil/x").is_none());
-        assert_eq!(parse_deep_link("mrday://open/x").unwrap()["scheme"], "mrday");
+        assert_eq!(parse_deep_link("openlumind-next://open/x").unwrap()["scheme"], "openlumind-next");
+        assert!(parse_deep_link("legacy-scheme://open/x").is_none());
     }
 
     #[test]

@@ -36,7 +36,7 @@ pub struct RpcError {
 pub struct RpcServer {
     agent: Arc<Mutex<Agent>>,
     port: u16,
-    /// 与父进程共享的一次性密钥（`MICHAEL_AUTOMATION_TOKEN`）。
+    /// 与父进程共享的一次性密钥（`OPENLUMIND_AUTOMATION_TOKEN`）。
     ///
     /// None 表示未配置：此时保持旧行为（方便单独跑 sidecar 调试），但浏览器来源的请求
     /// 依然一律拒绝。
@@ -306,7 +306,7 @@ impl RpcServer {
         Ok(Self {
             agent: Arc::new(Mutex::new(agent)),
             port,
-            token: std::env::var("MICHAEL_AUTOMATION_TOKEN")
+            token: std::env::var("OPENLUMIND_AUTOMATION_TOKEN")
                 .ok()
                 .filter(|t| !t.trim().is_empty()),
         })

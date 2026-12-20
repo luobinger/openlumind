@@ -1,0 +1,16 @@
+{
+  "name": "maui-collectionview",
+  "full": "dotnet/skills",
+  "repoFull": "dotnet/skills",
+  "owner": "dotnet",
+  "branch": "b649b55a32cbd5ba32964e818bb0799ed3bcbbcd",
+  "commit": "b649b55a32cbd5ba32964e818bb0799ed3bcbbcd",
+  "dirPath": "plugins/dotnet-maui/skills/maui-collectionview",
+  "destName": "maui-collectionview",
+  "url": "https://github.com/dotnet/skills/tree/b649b55a32cbd5ba32964e818bb0799ed3bcbbcd/plugins/dotnet-maui/skills/maui-collectionview",
+  "license": "MIT",
+  "source": "bundled",
+  "catalogHint": ".NET MAUI CollectionView 列表与网格：模板、选择、分组、空状态、增量加载、滑动操作、下拉刷新",
+  "bundledHash": "c6c503be743a8d2535d15883f76ac1fceb04f8ed90e1a6c6501db445b2dd0ae2",
+  "installedAt": 1791551889362
+}

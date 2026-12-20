@@ -1,5 +1,5 @@
 {
-  "id": "michael.code-formatter",
+  "id": "openlumind.code-formatter",
   "name": "Code Formatter",
   "version": "1.0.0",
   "description": "Auto-format code with consistent indentation, trailing whitespace cleanup, and line ending normalization.",

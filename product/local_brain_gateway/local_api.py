@@ -188,8 +188,8 @@ def install(app):
             "domain": h["domain"], "topic": h["topic"], "section": h["section"],
             "text": h["text"], "score": h["score"],
             # 客户端按 source 渲染来源标签（curated/real_api/official_docs）；
-            # 本地知识全部是经验/官方语料，mrdayone 手册标 official_docs。
-            "source": "official_docs" if h["domain"] == "mrdayone" else "curated",
+            # 本地知识全部是经验/官方语料，产品手册标 official_docs。
+            "source": "official_docs" if h["domain"] == idx.manual_dom else "curated",
         } for h in hits]
         return {"results": results, "query": q}
 
@@ -298,7 +298,7 @@ def install(app):
             {"w": {modelId: [windowTokens, ...]}, "e": {modelId: ["low", ...]}}
         `Lt()` keeps only integers in [1024, 2e7] and sorts/uniques them; `Rt()`
         keeps non-empty strings. The client caches the table in localStorage
-        `michael_model_windows_v1` for 6 h and uses it for the context ring — the
+        `openlumind_model_windows_v1` for 6 h and uses it for the context ring — the
         previous empty-object stub silently fell back to a 128k guess.
         """
         w, e = {}, {}

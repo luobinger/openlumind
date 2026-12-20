@@ -5,7 +5,7 @@ description: "Cut down approval prompts: find the read-only commands this projec
 
 # Fewer permission prompts
 
-You can't change permission settings yourself. Allow rules only count in the user's own `~/.openlumind/settings.json` (or when they choose "always allow" on an approval card); rules in a project's `.mrdayone/settings.json` can only tighten, never allow, because they travel with the repository. Your job is a list the user can add.
+You can't change permission settings yourself. Allow rules only count in the user's own `~/.openlumind/settings.json` (or when they choose "always allow" on an approval card); rules in a project's `.openlumind/settings.json` can only tighten, never allow, because they travel with the repository. Your job is a list the user can add.
 
 1. **Collect candidates.**
    - Commands the project defines: package.json scripts, Makefile targets, justfile, cargo / poetry aliases.

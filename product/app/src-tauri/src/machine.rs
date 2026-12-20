@@ -7,7 +7,7 @@
 //! runs a bounded, read-only OS command and returns structured JSON. Nothing here writes,
 //! launches, or changes state.
 //!
-//! Actions that MDO routes into heavy reverse-engineering / anti-tamper engines
+//! Actions routed to heavy reverse-engineering / anti-tamper engines
 //! (threat_hunt, triage, repo_guard, sig_*, micro_emulate, bindiff, …) are **not**
 //! stock shell reads; they return `supported: false` with a reason instead of pretending
 //! to work. They belong behind the REA module, not here.

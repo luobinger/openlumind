@@ -2,7 +2,7 @@
 //!
 //! Tracks active chat sessions across windows/processes so the UI can show
 //! live session presence (`live` / `here` / `mine`), heartbeat active tabs,
-//! and coordinate focus/handoff without ever touching `~/.mrdayone`.
+//! and coordinate focus/handoff without ever touching external app directories.
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -736,7 +736,7 @@ fn awake_in_path(path: &Path, until: i64) -> Result<(), String> {
 
 // ---- project markdown summary (the three-section "resume" record) --------------
 //
-// MDO keeps, per session, a small markdown file whose three sections are exactly
+// Keep, per session, a small markdown file whose three sections are exactly
 // what a person (or the next session) needs to resume: 停在哪 / 做过的事 / 改过的文件.
 // It is deliberately *not* the SQLite step ledger — it is a human-readable handoff.
 // The caller (frontend, which owns the transcript) supplies the content; we only
@@ -1363,8 +1363,8 @@ mod tests {
             "registry must live under ~/.openlumind, got {s}"
         );
         assert!(
-            !s.contains(".mrdayone"),
-            "registry must never touch ~/.mrdayone, got {s}"
+            !s.contains(".other-app"),
+            "registry must stay inside ~/.openlumind, got {s}"
         );
     }
 

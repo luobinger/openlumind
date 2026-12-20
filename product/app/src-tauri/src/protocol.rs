@@ -3,14 +3,14 @@
 //! # 为什么这一层在客户端，而不在网关
 //!
 //! 自定义模型是**绕开网关直连第三方端点**的：`_isGatewayConfig` 认 `config.customModelId`，
-//! 为真时不注入 L0 提示词、不走 michael-compression。网关里那三条成熟的协议桥
+//! 为真时不注入 L0 提示词、不走上下文前缀压缩。网关里那三条成熟的协议桥
 //! （`server/src/models.rs` 的 `Wire` / `oai_to_anthropic_with_cache` / `AnthSse` /
 //! `oai_to_xai_responses` / `XaiRespSse`）**只服务网关线路**，这条路上一个字节都到不了。
 //! 所以要让用户填一个 Anthropic 端点，翻译必须发生在这里。
 //!
 //! # 铁律：默认 openai 时一行行为都不能变
 //!
-//! 存量自定义模型的本地记录（`michael_custom_models_v1`）里没有协议字段，反序列化出来是
+//! 存量自定义模型的本地记录里没有协议字段，反序列化出来是
 //! `None` → [`Wire::of`] 落 [`Wire::OpenAi`] → [`endpoint_url`] 走的是从 `ai.rs` 原样搬过来
 //! 的那段代码、[`translate_request`] 是**恒等变换**、[`extra_auth_headers`] 返回空表、
 //! [`StreamDecoder::for_wire`] 返回 `None`（调用方于是把上游帧原样交给既有的 OpenAI 解析块）。

@@ -2,7 +2,7 @@
 name = "rust-automation-framework"
 version = "0.1.0"
 edition = "2021"
-authors = ["Michael"]
+authors = ["OpenLumind"]
 description = "跨平台自动化框架 - 支持浏览器和系统级自动化"
 license = "MIT"
 

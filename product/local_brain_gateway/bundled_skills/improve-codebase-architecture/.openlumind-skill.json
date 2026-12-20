@@ -1,0 +1,16 @@
+{
+  "name": "improve-codebase-architecture",
+  "full": "mattpocock/skills",
+  "repoFull": "mattpocock/skills",
+  "owner": "mattpocock",
+  "branch": "d81f3a183412e71a5b1e84ca21bc1a35eea03a60",
+  "commit": "d81f3a183412e71a5b1e84ca21bc1a35eea03a60",
+  "dirPath": "skills/engineering/improve-codebase-architecture",
+  "destName": "improve-codebase-architecture",
+  "url": "https://github.com/mattpocock/skills/tree/d81f3a183412e71a5b1e84ca21bc1a35eea03a60/skills/engineering/improve-codebase-architecture",
+  "license": "MIT",
+  "source": "bundled",
+  "catalogHint": "扫描代码库找加深模块的机会，出一份可视化 HTML 报告，再就选中的那条逐项追问；用户输入 /improve-codebase-architecture 调用",
+  "bundledHash": "f1e4253fd871927fe03ec0da5f703f1d4cdf16c45f845711e800a34f74d51e77",
+  "installedAt": 1791551889362
+}

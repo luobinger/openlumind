@@ -9,7 +9,7 @@ uint32 LE length + UTF-8 JSON. This host also exposes a loopback control socket
 so OpenLumind tools can issue OPS requests to the extension (tabs.* / dbg.*)
 and receive events.
 
-It never touches the mdo host ai.mrdayone.browser or its extension.
+It never touches another product's browser host manifest or extension.
 """
 from __future__ import annotations
 import argparse

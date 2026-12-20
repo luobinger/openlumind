@@ -48,15 +48,15 @@ def main():
         os.chmod(token_file, 0o600)
         run_roundtrip(token_file, token)
 
-        # Both legacy roots contain valid decoys. A default-path regression must
+        # Both decoy roots contain valid tokens. A default-path regression must
         # therefore fail the authenticated request instead of accidentally
-        # passing because the old token file happens to exist.
+        # passing because another app's token file happens to exist.
         home = os.path.join(tmp, "home")
-        for root in (".openlumind", ".mrdayone", ".michael-ide"):
+        for root in (".openlumind", ".other-app", ".other-ide"):
             os.makedirs(os.path.join(home, root), exist_ok=True)
         with open(os.path.join(home, ".openlumind", "browser-bridge.token"), "w", encoding="utf-8") as f:
             f.write(token + "\n")
-        for root, decoy in ((".mrdayone", "ab"), (".michael-ide", "cd")):
+        for root, decoy in ((".other-app", "ab"), (".other-ide", "cd")):
             with open(os.path.join(home, root, "browser-bridge.token"), "w", encoding="utf-8") as f:
                 f.write(decoy * 16 + "\n")
         run_roundtrip(None, token, home=home)

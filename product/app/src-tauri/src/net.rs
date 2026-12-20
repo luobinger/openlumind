@@ -116,7 +116,7 @@ fn download_temporary_path(target: &Path) -> Result<PathBuf, String> {
         .filter(|name| !name.is_empty())
         .ok_or_else(|| "目标路径缺少文件名".to_string())?;
     Ok(parent.join(format!(
-        ".{file_name}.michael-download-{}.part",
+        ".{file_name}.openlumind-download-{}.part",
         uuid::Uuid::new_v4()
     )))
 }
@@ -710,7 +710,7 @@ async fn try_responses_api(
                     };
                     let r = client
                         .get(&img_url)
-                        .header(reqwest::header::USER_AGENT, "Michael-IDE-Agent/1.0")
+                        .header(reqwest::header::USER_AGENT, "OpenLumind-Agent/1.0")
                         .send()
                         .await
                         .map_err(|e| ImageAttemptError::billed(format!("下载生成图失败（图已生成）: {e}")))?;
@@ -863,7 +863,7 @@ async fn try_images_api(
         };
         let r = client
             .get(&img_url)
-            .header(reqwest::header::USER_AGENT, "Michael-IDE-Agent/1.0")
+            .header(reqwest::header::USER_AGENT, "OpenLumind-Agent/1.0")
             .send()
             .await
             .map_err(|e| ImageAttemptError::billed(format!("下载生成图失败（图已生成）: {e}")))?;
@@ -916,7 +916,7 @@ async fn try_images_api(
                         };
                         let dr = client
                             .get(&full_url)
-                            .header(reqwest::header::USER_AGENT, "Michael-IDE-Agent/1.0")
+                            .header(reqwest::header::USER_AGENT, "OpenLumind-Agent/1.0")
                             .send()
                             .await
                             .map_err(|e| ImageAttemptError::billed(format!("下载生成图失败（图已生成）: {e}")))?;
@@ -1025,7 +1025,7 @@ async fn try_chat_image_api(
     } else if img.starts_with("http://") || img.starts_with("https://") {
         let r = client
             .get(&img)
-            .header(reqwest::header::USER_AGENT, "Michael-IDE-Agent/1.0")
+            .header(reqwest::header::USER_AGENT, "OpenLumind-Agent/1.0")
             .send()
             .await
             .map_err(|e| ImageAttemptError::billed(format!("下载生成图失败（图已生成）: {e}")))?;
@@ -1382,7 +1382,7 @@ mod img_tests {
                 entry
                     .file_name()
                     .to_string_lossy()
-                    .contains(".michael-download-")
+                    .contains(".openlumind-download-")
             });
         assert!(!has_temporary_file);
         std::fs::remove_dir_all(directory).unwrap();
@@ -1518,7 +1518,7 @@ mod download_overwrite_tests {
 
     #[test]
     fn download_refuses_to_replace_an_existing_file() {
-        let dir = std::env::temp_dir().join("mrday-dl-guard");
+        let dir = std::env::temp_dir().join("openlumind-dl-guard");
         let _ = std::fs::create_dir_all(&dir);
         let existing = dir.join("main.js");
         std::fs::write(&existing, "// 用户的代码").unwrap();

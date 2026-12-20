@@ -1921,7 +1921,7 @@ async fn event_message(
     if preview_only {
         if let Some(object) = message.as_object_mut() {
             object.insert(
-                "_michaelTranscript".to_string(),
+                "_openlumindTranscript".to_string(),
                 json!({"sequence": sequence, "contentBytes": content_len, "chunked": true}),
             );
         }
@@ -4723,7 +4723,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(window.total, 1);
-        assert_eq!(window.messages[0]["_michaelTranscript"]["chunked"], true);
+        assert_eq!(window.messages[0]["_openlumindTranscript"]["chunked"], true);
         assert!(window.messages[0]["content"]
             .as_str()
             .unwrap()

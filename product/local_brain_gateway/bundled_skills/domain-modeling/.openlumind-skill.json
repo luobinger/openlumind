@@ -1,0 +1,16 @@
+{
+  "name": "domain-modeling",
+  "full": "mattpocock/skills",
+  "repoFull": "mattpocock/skills",
+  "owner": "mattpocock",
+  "branch": "d81f3a183412e71a5b1e84ca21bc1a35eea03a60",
+  "commit": "d81f3a183412e71a5b1e84ca21bc1a35eea03a60",
+  "dirPath": "skills/engineering/domain-modeling",
+  "destName": "domain-modeling",
+  "url": "https://github.com/mattpocock/skills/tree/d81f3a183412e71a5b1e84ca21bc1a35eea03a60/skills/engineering/domain-modeling",
+  "license": "MIT",
+  "source": "bundled",
+  "catalogHint": "建立和打磨项目的领域模型：讨论代码里的术语、写或改 CONTEXT.md、记录或修改架构决策记录（ADR）时用",
+  "bundledHash": "370e8d39789582afe04ca60449240431ca11e57ec2bb18ef245ee984a671e525",
+  "installedAt": 1791551889362
+}

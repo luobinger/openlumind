@@ -1,5 +1,5 @@
 {
-  "id": "michael.color-picker",
+  "id": "openlumind.color-picker",
   "name": "Color Preview",
   "version": "1.0.0",
   "description": "Detects CSS color values (#hex, rgb, hsl) in your code and shows inline color swatches.",

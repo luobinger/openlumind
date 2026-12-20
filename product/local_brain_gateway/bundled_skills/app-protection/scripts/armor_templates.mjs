@@ -28,7 +28,7 @@ const GENOME = Object.freeze({
   sdkAllowlist: Object.freeze(${JSON.stringify(genome.sdkAllowlist)}),
 });
 
-const SEAL_TOKEN = Symbol("mdo.dom.seal.${genome.genomeId}");
+const SEAL_TOKEN = Symbol("openlumind.dom.seal.${genome.genomeId}");
 
 function isDevEnvironment(loc) {
   try { if (typeof import.meta !== "undefined" && import.meta.env && import.meta.env.DEV) return true; } catch {}
@@ -69,7 +69,7 @@ export function installProductArmor(options = {}) {
   }
   const NodeProto = options.nodePrototype || (typeof Node !== "undefined" ? Node.prototype : null);
   if (!win || !NodeProto) return { active: true, mode: "headless_vm_only", genomeId: GENOME.id };
-  if (win.__MDO_ARMOR_SEALED__) return win.__MDO_ARMOR_SEALED__;
+  if (win.__OPENLUMIND_ARMOR_SEALED__) return win.__OPENLUMIND_ARMOR_SEALED__;
 
   const extraAllow = options.sdkAllowlist || [];
   const authorizedNodes = typeof WeakSet !== "undefined" ? new WeakSet() : null;
@@ -163,7 +163,7 @@ export function installProductArmor(options = {}) {
     occasion: GENOME.occasion,
     authorizeElement: (el, parent) => NodeProto.appendChild.call(parent, el, SEAL_TOKEN),
   });
-  Object.defineProperty(win, "__MDO_ARMOR_SEALED__", { value: state, configurable: false, writable: false });
+  Object.defineProperty(win, "__OPENLUMIND_ARMOR_SEALED__", { value: state, configurable: false, writable: false });
   return state;
 }
 
@@ -446,14 +446,14 @@ export function renderEdgeMicroVaultWorker(genome) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (request.method !== "POST" || url.pathname !== "/_mdo/vault/eval") {
+    if (request.method !== "POST" || url.pathname !== "/_openlumind/vault/eval") {
       return new Response("Not Found", { status: 404 });
     }
-    const epoch = Number(request.headers.get("x-mdo-epoch") || "0");
+    const epoch = Number(request.headers.get("x-openlumind-epoch") || "0");
     if (!Number.isFinite(epoch) || epoch < ${genome.minProtocolEpoch}) {
       return Response.json({ ok: false, error: "protocol_epoch_downgrade_blocked" }, { status: 426 });
     }
-    const secret = String(env?.MDO_VAULT_SECRET || "");
+    const secret = String(env?.OPENLUMIND_VAULT_SECRET || "");
     if (!secret) {
       return Response.json({ ok: false, error: "vault_secret_not_configured" }, { status: 503 });
     }
@@ -487,7 +487,7 @@ export function assertIntegerMinorUnits(amount, fieldName = "amountMinor") {
 
 export function computeLedgerRowSeal(sealSecret, { table, rowId, ownerId, balanceMinor, versionSeq }) {
   assertIntegerMinorUnits(balanceMinor, "balanceMinor");
-  const canonical = \`mdo-ledger:v1:\${String(table).trim()}:\${String(rowId).trim()}:\${String(ownerId).trim()}:\${balanceMinor}:\${Number(versionSeq)}\`;
+  const canonical = \`openlumind-ledger:v1:\${String(table).trim()}:\${String(rowId).trim()}:\${String(ownerId).trim()}:\${balanceMinor}:\${Number(versionSeq)}\`;
   return crypto.createHmac("sha256", sealSecret).update(canonical).digest("hex");
 }
 

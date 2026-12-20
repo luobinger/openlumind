@@ -1933,7 +1933,7 @@ mod tests {
                     { "values": ["2026-01-07", { "v": "显示器", "bold": true, "note": "大客户" }, 5, "=C4*1999"], "height": 22 },
                     [null, "合计", "=SUM(C2:C4)", { "f": "SUM(D2:D4)", "style": "money" }]
                 ],
-                "cells": { "F1": { "v": "官网", "link": "https://michaelide.xyz" }, "F2": { "rich": [{ "text": "红", "color": "red" }, "黑"] }, "F3": "=XLOOKUP(\"鼠标\",B2:B4,D2:D4)" },
+                "cells": { "F1": { "v": "官网", "link": "https://openlumind.local" }, "F2": { "rich": [{ "text": "红", "color": "red" }, "黑"] }, "F3": "=XLOOKUP(\"鼠标\",B2:B4,D2:D4)" },
                 "merges": [{ "range": "A7:D7", "text": "备注：以上为测试数据", "align": "center", "fill": "#F5F5F5" }],
                 "styleRanges": { "A1:D1": { "border": "thin" } },
                 "widths": { "F": 20 }, "heights": { "7": 28 },

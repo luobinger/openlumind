@@ -1,0 +1,16 @@
+{
+  "name": "expo-native-ui",
+  "full": "expo/skills",
+  "repoFull": "expo/skills",
+  "owner": "expo",
+  "branch": "d4f484024fec15196bfd3c272e953e3f983972cf",
+  "commit": "d4f484024fec15196bfd3c272e953e3f983972cf",
+  "dirPath": "plugins/expo/skills/expo-native-ui",
+  "destName": "expo-native-ui",
+  "url": "https://github.com/expo/skills/tree/d4f484024fec15196bfd3c272e953e3f983972cf/plugins/expo/skills/expo-native-ui",
+  "license": "MIT",
+  "source": "bundled",
+  "catalogHint": "Expo / React Native 做出原生手感的界面：苹果 HIG 样式、语义色、原生控件、SF Symbols、毛玻璃和渐变、响应式布局；写 RN 界面之前读",
+  "bundledHash": "3443968e8ba97712399fe079c92a02e2c254435377044955ab9ddf88ccee5afc",
+  "installedAt": 1791589990171
+}

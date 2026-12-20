@@ -29,7 +29,7 @@ metadata:
 
 - 外观还没定、用户在现场可以选的时候，先出 2–3 个方向让用户挑：用 `design(action="board")` 摆画板，或 `design(action="preview")` 做可预览的方案，`design(action="compare")` 并排对照。每个方向的空间构图和核心操作姿势必须互斥（例如高密度分栏工作台 vs 无侧栏器物直控舞台 vs 命令面板 / 时间轴沉浸流），不能同一套骨架只换配色和字体。
 - 用户已经给了品牌、风格、参考站或现有项目语言，就直接定那一套，不要为摆方向而摆方向。
-- 定下方向后，用 `design(action="kit")` 看合适的组件库和设计语言；定了就 `scaffold(action="web", path=<目录>, style=<那一套的 id>)` 铺官方基座。一套都不合适就用 Michael Design 基座。默认基座是 React + Tailwind CSS v4 + shadcn/ui（`scaffold` 不带 style 时的基座，用 Vite + TypeScript 补齐）。
+- 定下方向后，用 `design(action="kit")` 看合适的组件库和设计语言；定了就 `scaffold(action="web", path=<目录>, style=<那一套的 id>)` 铺官方基座。一套都不合适就用 OpenLumind Design 基座。默认基座是 React + Tailwind CSS v4 + shadcn/ui（`scaffold` 不带 style 时的基座，用 Vite + TypeScript 补齐）。
 - 从零做多页面、多弹窗界面时，先只落 1 个主屏骨架并跑起来预览；副页面、次级列表、弹窗和边缘状态留到首屏文件落盘后再逐屏迭代，不要在动第一刀之前把所有页面在思考里一次想全。
 - 反俗套规则（与 `build-app` 同源）：
   - 首屏即真玩·免登录活体微沙盒：首屏主舞台必须放一个免登录当场能拖、能拧、能点按试出真结果的核心功能微沙盒；不摆静态假截图、空洞口号配渐变圆球或均分三张说明卡。
@@ -46,7 +46,7 @@ metadata:
 3. 研究过的参考站（`design(action="study")` 看到的设计语言）；
 4. 题材本身（行业、材料、受众、场景）——题材本身就是合法依据，不要求先命中知识库。
 
-`knowledge_search(domain="michael-design")` 里的蓝图和 Curated Palette Library 是参考：同品类成套命中可以直接采用，并记下用的是哪一条；跨品类命中只借版式、动效、结构，不借配色；不许把自编的色值说成知识库出处。
+`knowledge_search(domain="openlumind-design")` 里的蓝图和 Curated Palette Library 是参考：同品类成套命中可以直接采用，并记下用的是哪一条；跨品类命中只借版式、动效、结构，不借配色；不许把自编的色值说成知识库出处。
 
 - 明暗两套主题都要出，并跟随系统：用 `design(action="theme", seed=<主色>)` 把一个种子色算成整套明暗令牌写进样式表（CSS 变量），并用 `prefers-color-scheme` 跟随系统，同时保留可手动切换的入口。组件只用语义类（`background` / `foreground` / `card` / `primary` / `accent` / `muted` / `border` / `ring`），业务代码不散落裸 hex；换颜色就换种子再调一次。
 - 新建项目才用新主题；已有项目沿用它的主题策略和 token，除非用户明确要求换。
@@ -112,7 +112,7 @@ metadata:
 
 ## 知识库与参考蓝图
 
-- `knowledge_search(domain="michael-design")` 有一批生产级界面蓝图和设计规范，用来查品类蓝本、组件、版式、动效和改版清单；命中后记下具体 section，别编造知识库结论。
+- `knowledge_search(domain="openlumind-design")` 有一批生产级界面蓝图和设计规范，用来查品类蓝本、组件、版式、动效和改版清单；命中后记下具体 section，别编造知识库结论。
 - 知识库是参考来源之一，不是配色或设计的前置门槛：题材本身、用户的话、现有项目、研究过的参考站同样合法（见「配色决策链」）。蓝图可以借版式、动效、结构，配色只在同品类且合适时才采用。
 - 蓝图里的 Hex / Tailwind v3 示例按当前项目栈和 token 映射，不照搬过时的构建配置；已有项目沿用实际框架，不为了套蓝图迁栈。
 

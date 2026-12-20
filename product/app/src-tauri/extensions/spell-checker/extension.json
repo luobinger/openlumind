@@ -1,5 +1,5 @@
 {
-  "id": "michael.spell-checker",
+  "id": "openlumind.spell-checker",
   "name": "Spell Checker",
   "version": "1.0.0",
   "description": "Flags common misspellings in the active file via editor diagnostics.",

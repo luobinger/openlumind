@@ -25,11 +25,11 @@ fn auth_db_dir() -> String {
     let home = std::env::var("HOME")
         .or_else(|_| std::env::var("USERPROFILE"))
         .unwrap_or_else(|_| ".".to_string());
-    format!("{home}/.michael_ide")
+    format!("{home}/.openlumind/auth")
 }
 
 pub async fn init_db() -> Result<(), String> {
-    // Default to an on-disk SQLite file under ~/.michael_ide (created if needed);
+    // Default to an on-disk SQLite file under ~/.openlumind/auth (created if needed);
     // `mode=rwc` lets SQLite create the database file itself.
     let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| {
         let dir = auth_db_dir();
@@ -257,14 +257,14 @@ pub fn valid_email(email: &str) -> bool {
 /// code is only logged) so the flow still works locally without secrets.
 /// Returns Ok(true) when a real email was sent, Ok(false) in dev mode.
 /// Load SMTP credentials: environment first, then a local, never-committed file
-/// at ~/.michael_ide/smtp.env (KEY=VALUE per line). This keeps the secret out of
+/// at ~/.openlumind/auth/smtp.env (KEY=VALUE per line). This keeps the secret out of
 /// the source tree entirely — set it once and forget it.
 fn smtp_creds() -> (String, String) {
     let mut user = std::env::var("QQ_SMTP_USER").unwrap_or_default();
     let mut pass = std::env::var("QQ_SMTP_PASS").unwrap_or_default();
     if user.is_empty() || pass.is_empty() {
         let home = std::env::var("HOME").unwrap_or_default();
-        if let Ok(txt) = std::fs::read_to_string(format!("{home}/.michael_ide/smtp.env")) {
+        if let Ok(txt) = std::fs::read_to_string(format!("{home}/.openlumind/auth/smtp.env")) {
             for line in txt.lines() {
                 let line = line.trim();
                 if line.is_empty() || line.starts_with('#') {
@@ -287,7 +287,7 @@ fn smtp_creds() -> (String, String) {
 async fn send_email_code(to: &str, code: &str) -> Result<bool, String> {
     let (user, pass) = smtp_creds();
     if user.is_empty() || pass.is_empty() {
-        tracing::warn!("[DEV] SMTP not configured (set QQ_SMTP_USER/QQ_SMTP_PASS or ~/.michael_ide/smtp.env). Code for {to}: {code}");
+        tracing::warn!("[DEV] SMTP not configured (set QQ_SMTP_USER/QQ_SMTP_PASS or ~/.openlumind/auth/smtp.env). Code for {to}: {code}");
         return Ok(false);
     }
 
@@ -504,7 +504,7 @@ mod auth_dir_tests {
     #[test]
     fn windows_has_no_home_so_userprofile_must_be_honoured() {
         let mut env = EnvGuard::set(&[("HOME", None), ("USERPROFILE", Some("C:\\Users\\me"))]);
-        assert_eq!(super::auth_db_dir(), "C:\\Users\\me/.michael_ide");
+        assert_eq!(super::auth_db_dir(), "C:\\Users\\me/.openlumind/auth");
         assert!(
             !super::auth_db_dir().starts_with('.'),
             "退到 \".\" 会把账号库建在安装目录里（Program Files 通常不可写），登录整条路会废掉",
@@ -512,6 +512,6 @@ mod auth_dir_tests {
 
         // HOME 在的时候仍然优先用它——别把 macOS/Linux 的行为改掉。
         env.put("HOME", Some("/Users/me"));
-        assert_eq!(super::auth_db_dir(), "/Users/me/.michael_ide");
+        assert_eq!(super::auth_db_dir(), "/Users/me/.openlumind/auth");
     }
 }

@@ -328,7 +328,7 @@ mod tests {
             "样本没能把 64KiB 边界压在汉字中间，测试无效"
         );
 
-        let dir = std::env::temp_dir().join(format!("mrday-csv-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("openlumind-csv-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("中文数据.csv");
         std::fs::write(&path, &body).unwrap();
@@ -359,7 +359,7 @@ mod tests {
     use super::*;
 
     fn temp(name: &str, bytes: &[u8]) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join("michael-tabular-tests");
+        let dir = std::env::temp_dir().join("openlumind-tabular-tests");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join(name);
         std::fs::write(&path, bytes).unwrap();
@@ -447,11 +447,11 @@ mod tests {
 
 #[cfg(test)]
 mod probe {
-    /// MICHAEL_TABLE_PROBE=<file> cargo test --lib tabular::probe -- --ignored --nocapture
+    /// OPENLUMIND_TABLE_PROBE=<file> cargo test --lib tabular::probe -- --ignored --nocapture
     #[test]
     #[ignore]
     fn probe_a_real_csv() {
-        let Ok(path) = std::env::var("MICHAEL_TABLE_PROBE") else { return };
+        let Ok(path) = std::env::var("OPENLUMIND_TABLE_PROBE") else { return };
         match super::read_table(std::path::Path::new(&path), None) {
             Ok(t) => {
                 eprintln!(

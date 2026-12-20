@@ -1015,7 +1015,7 @@ mod tests {
     use std::io::Write;
 
     fn temp(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join("michael-archive-tests");
+        let dir = std::env::temp_dir().join("openlumind-archive-tests");
         std::fs::create_dir_all(&dir).unwrap();
         dir.join(name)
     }
@@ -1149,7 +1149,7 @@ mod tests {
     }
 
     fn scratch(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join("michael-extract-tests").join(name);
+        let dir = std::env::temp_dir().join("openlumind-extract-tests").join(name);
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -1320,12 +1320,12 @@ mod tests {
 
 #[cfg(test)]
 mod probe {
-    /// Point MICHAEL_ARCHIVE_PROBE at a real archive to see what the reader makes of it:
-    ///   MICHAEL_ARCHIVE_PROBE=/path/to.zip cargo test --lib probe -- --ignored --nocapture
+    /// Point OPENLUMIND_ARCHIVE_PROBE at a real archive to see what the reader makes of it:
+    ///   OPENLUMIND_ARCHIVE_PROBE=/path/to.zip cargo test --lib probe -- --ignored --nocapture
     #[test]
     #[ignore]
     fn probe_a_real_archive() {
-        let Ok(path) = std::env::var("MICHAEL_ARCHIVE_PROBE") else { return };
+        let Ok(path) = std::env::var("OPENLUMIND_ARCHIVE_PROBE") else { return };
         let started = std::time::Instant::now();
         let listing = super::read_listing(std::path::Path::new(&path));
         eprintln!(
@@ -1388,13 +1388,13 @@ pub fn read_archive_entry(
 
 #[cfg(test)]
 mod probe_extract {
-    /// MICHAEL_EXTRACT_SRC=<archive> MICHAEL_EXTRACT_DEST=<dir> cargo test --lib probe_extract -- --ignored --nocapture
+    /// OPENLUMIND_EXTRACT_SRC=<archive> OPENLUMIND_EXTRACT_DEST=<dir> cargo test --lib probe_extract -- --ignored --nocapture
     #[test]
     #[ignore]
     fn probe_extract_a_real_archive() {
         let (Ok(src), Ok(dest)) = (
-            std::env::var("MICHAEL_EXTRACT_SRC"),
-            std::env::var("MICHAEL_EXTRACT_DEST"),
+            std::env::var("OPENLUMIND_EXTRACT_SRC"),
+            std::env::var("OPENLUMIND_EXTRACT_DEST"),
         ) else { return };
         let started = std::time::Instant::now();
         match super::extract(std::path::Path::new(&src), std::path::Path::new(&dest), None) {

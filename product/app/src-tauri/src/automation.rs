@@ -27,7 +27,7 @@ fn packaged_server_filename(executable_suffix: &str) -> String {
 /// 解析 automation-server 二进制路径：env 覆盖 → **打进 App 的 sidecar**（发行版所有用户都有）
 /// → 开发期磁盘上的框架产物。sidecar 由 Tauri externalBin 放在主程序同目录（Contents/MacOS/）。
 fn server_bin() -> Option<std::path::PathBuf> {
-    if let Ok(p) = std::env::var("MICHAEL_AUTOMATION_BIN") {
+    if let Ok(p) = std::env::var("OPENLUMIND_AUTOMATION_BIN") {
         let pb = std::path::PathBuf::from(p);
         if pb.exists() {
             return Some(pb);
@@ -45,7 +45,6 @@ fn server_bin() -> Option<std::path::PathBuf> {
     // 开发期兜底：仓库内 / 桌面上的框架构建产物。
     let home = std::env::var("HOME").unwrap_or_default();
     for rel in [
-        "Desktop/Michael-IDE/Devin-Desktop/ide/automation-framework/target/release/automation-server",
         "Desktop/自动化工具框架/target/release/automation-server",
         "Desktop/自动化工具框架/target/debug/automation-server",
     ] {
@@ -191,7 +190,7 @@ async fn ensure_server() -> Result<(), String> {
             let bin = server_bin().ok_or_else(|| {
                 "找不到 automation-server：请先在 ~/Desktop/自动化工具框架 里 \
                  `cargo build --release --features 'system browser' --bin automation-server`，\
-                 或用环境变量 MICHAEL_AUTOMATION_BIN 指定其路径。"
+                 或用环境变量 OPENLUMIND_AUTOMATION_BIN 指定其路径。"
                     .to_string()
             })?;
             let mut command = crate::process_util::command(bin.to_string_lossy().as_ref());
@@ -199,7 +198,7 @@ async fn ensure_server() -> Result<(), String> {
             command
                 .arg(port().to_string())
                 .env("OPENLUMIND_AUTOMATION_HOME", crate::mcp::app_dir()?.join("automation"))
-                .env("MICHAEL_AUTOMATION_TOKEN", AUTOMATION_TOKEN.as_str())
+                .env("OPENLUMIND_AUTOMATION_TOKEN", AUTOMATION_TOKEN.as_str())
                 .env("PATH", crate::process_util::augmented_path(None));
             // 两套浏览器自动化必须用**同一个**浏览器。
             //
@@ -211,14 +210,14 @@ async fn ensure_server() -> Result<(), String> {
             //
             // 不去同步第三份名单（同步出来的第二份、第三份必然漂，这个仓库反复吃过这个亏），
             // 而是把**已经解析好的可执行文件路径**传过去：sidecar 的 find_browser 第一件事
-            // 就是认 MICHAEL_BROWSER_PATH，认到就直接返回，它那份表退化成纯兜底。
+            // 就是认 OPENLUMIND_BROWSER_PATH，认到就直接返回，它那份表退化成纯兜底。
             // 一处决定，两处生效。
             if let Some((kind, path, _missing)) =
                 crate::capture::resolve_browser(crate::capture::browser_pref().as_deref())
             {
                 command
-                    .env("MICHAEL_BROWSER_PATH", &path)
-                    .env("MICHAEL_BROWSER", kind.id);
+                    .env("OPENLUMIND_BROWSER_PATH", &path)
+                    .env("OPENLUMIND_BROWSER", kind.id);
             }
             command
                 .stdout(std::process::Stdio::null())
@@ -616,7 +615,7 @@ mod tests {
     fn sidecar_要拿到和_cdp_那套一样的浏览器选择() {
         const SRC: &str = include_str!("automation.rs");
         // 需要的串拼出来找：include_str! 读的是整个文件、包含本测试模块自己。
-        let env_path = format!(".env(\"{}\"", "MICHAEL_BROWSER_PATH");
+        let env_path = format!(".env(\"{}\"", "OPENLUMIND_BROWSER_PATH");
         assert!(
             SRC.contains(&env_path),
             "起 sidecar 时没把浏览器路径传过去 —— 它会用自己那份表另选一个",

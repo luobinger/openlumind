@@ -732,7 +732,7 @@ def build_system(graph: dict, mode: str, flags: set[str], body_model: str | None
                  derived: Callable[[str, str], str] = _derived_text) -> tuple[str, list[str]]:
     """Return (system_text, blocks). Port of the head half of assemble_into.
 
-    `ui_env` mirrors MICHAEL_UI_GUIDE: '0' drops design* flags, 'always' forces 'design'.
+    `ui_env` mirrors OPENLUMIND_UI_GUIDE: '0' drops design* flags, 'always' forces 'design'.
     """
     family = prompt_family(body_model)
     sys_text = ""

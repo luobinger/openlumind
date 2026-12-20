@@ -74,7 +74,7 @@ async fn stream_asset_to_path(
         .and_then(|value| value.to_str())
         .unwrap_or("asset");
     let temporary = target.with_extension(format!(
-        "{extension}.michael-download-{}.part",
+        "{extension}.openlumind-download-{}.part",
         uuid::Uuid::new_v4()
     ));
     let download = async {
@@ -295,7 +295,7 @@ async fn gateway_download(
     let resp = gateway_post(base_url, api_key, action, body).await?;
     let task_id = resp
         .headers()
-        .get("x-michael-task-id")
+        .get("x-openlumind-task-id")
         .and_then(|v| v.to_str().ok())
         .filter(|v| !v.trim().is_empty())
         .map(str::to_owned);
@@ -862,7 +862,7 @@ mod asset_extension_tests {
         assert_eq!(sniff_asset_ext(b"\x00\x01\x02\x03\x04"), None);
 
         // 落盘复核这一路也要能吃短文件（它只读前 16 字节）。
-        let dir = std::env::temp_dir().join(format!("mrday-short-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("openlumind-short-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         for (name, bytes) in [
             ("a.glb", &b"\x00\x01\x02\x03\x04"[..]),
@@ -900,7 +900,7 @@ mod asset_extension_tests {
         );
 
         // 真实落盘路径：写一个裸二进制 FBX，声明成 glb。
-        let dir = std::env::temp_dir().join(format!("mrday-fbx-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("openlumind-fbx-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let f = dir.join("rigged.glb");
         let mut fbx = b"Kaydara FBX Binary  \x00".to_vec();
@@ -920,7 +920,7 @@ mod asset_extension_tests {
     /// 用户自己的 hero.zip —— 直接改名就把它冲掉了，而且没有任何人知道。
     #[test]
     fn renaming_never_clobbers_an_existing_file() {
-        let dir = std::env::temp_dir().join(format!("mrday-clobber-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("openlumind-clobber-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let victim = dir.join("hero.zip");
         std::fs::write(&victim, b"USER DATA MUST SURVIVE").unwrap();
@@ -962,7 +962,7 @@ mod asset_extension_tests {
     #[test]
     fn a_zip_saved_as_glb_gets_renamed_and_reported() {
         let dir = std::env::temp_dir().join(format!(
-            "mrday-asset-ext-{}",
+            "openlumind-asset-ext-{}",
             std::process::id()
         ));
         std::fs::create_dir_all(&dir).unwrap();

@@ -1,0 +1,16 @@
+{
+  "name": "threejs-game",
+  "full": "gamedev-skills/awesome-gamedev-agent-skills",
+  "repoFull": "gamedev-skills/awesome-gamedev-agent-skills",
+  "owner": "gamedev-skills",
+  "branch": "d4b0e35550c55ae70bdfcab4ef5a0e94610438a9",
+  "commit": "d4b0e35550c55ae70bdfcab4ef5a0e94610438a9",
+  "dirPath": "skills/web-engines",
+  "destName": "threejs-game",
+  "url": "https://github.com/gamedev-skills/awesome-gamedev-agent-skills/tree/d4b0e35550c55ae70bdfcab4ef5a0e94610438a9/skills/web-engines",
+  "license": "Apache-2.0",
+  "source": "bundled",
+  "catalogHint": "three.js 网页 3D 游戏：场景、相机、渲染循环、glTF 模型和骨骼动画、PBR 材质和灯光；写 three.js 游戏之前读",
+  "bundledHash": "a57c9b113ee50aaaa7bf82dcba94a292cf64568f3d8206441d294fe4f09a7f38",
+  "installedAt": 1791589990171
+}

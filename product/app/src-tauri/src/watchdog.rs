@@ -1,6 +1,6 @@
 //! Watchdog + crash log writer.
 //!
-//! MDO's `crash.log` records the three failures an IDE actually dies of:
+//! `crash.log` records the three failures an IDE actually dies of:
 //!
 //! ```text
 //! HOST MAIN THREAD STALLED waited 8s
@@ -536,7 +536,7 @@ mod tests {
     }
 
     #[test]
-    fn formats_match_the_observed_mdo_lines() {
+    fn formats_match_the_expected_crash_log_lines() {
         assert_eq!(format_stall_line(8), "HOST MAIN THREAD STALLED waited 8s");
         assert_eq!(format_stall_line(0), "HOST MAIN THREAD STALLED waited 1s");
         assert_eq!(

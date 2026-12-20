@@ -1,0 +1,16 @@
+{
+  "name": "codebase-design",
+  "full": "mattpocock/skills",
+  "repoFull": "mattpocock/skills",
+  "owner": "mattpocock",
+  "branch": "d81f3a183412e71a5b1e84ca21bc1a35eea03a60",
+  "commit": "d81f3a183412e71a5b1e84ca21bc1a35eea03a60",
+  "dirPath": "skills/engineering/codebase-design",
+  "destName": "codebase-design",
+  "url": "https://github.com/mattpocock/skills/tree/d81f3a183412e71a5b1e84ca21bc1a35eea03a60/skills/engineering/codebase-design",
+  "license": "MIT",
+  "source": "bundled",
+  "catalogHint": "设计「深模块」的共用词汇：设计或改进模块接口、找加深机会、决定接缝放哪、让代码更好测更好让 AI 读懂时用",
+  "bundledHash": "2869cca85931a1936864f66c6e80ed2ef0af4d41a42eaa2689bf469276aa049b",
+  "installedAt": 1791551889362
+}

@@ -602,7 +602,7 @@ fn select_push_remote(remotes: &[String]) -> Result<String, String> {
 
 /// best-of-N 隔离：建一个 git worktree，让一个并行候选在独立工作树里改仓库、不碰主 checkout。
 /// 返回 worktree 的绝对路径。工作树放在 `<root>/.openlumind/worktrees/<name>`，挂一条临时分支
-/// `michael/bon-<name>`（HEAD 派生）。同名残留先强制清掉。**撤销该候选 = git_worktree_remove。**
+/// `openlumind/bon-<name>`（HEAD 派生）。同名残留先强制清掉。**撤销该候选 = git_worktree_remove。**
 /// 注意：worktree 不含被 gitignore 的依赖（如 node_modules）——上层若要在里面跑测试，需自行
 /// symlink/复用主仓库的依赖（前端 flow 已写明）。
 #[tauri::command(async)]
@@ -620,7 +620,7 @@ pub fn git_worktree_add(root: String, name: String) -> Result<String, String> {
         return Err("不是 git 仓库——best-of-N 的并行隔离需要 git worktree；先 `git init` 或改用基于 checkpoint 的顺序尝试。".into());
     }
     let abs = format!("{}/{}/{}", root.trim_end_matches('/'), BON_WORKTREE_DIR, safe);
-    let branch = format!("michael/bon-{safe}");
+    let branch = format!("openlumind/bon-{safe}");
 
     // 同名残留原来是这么"清掉"的：
     //     let _ = run_git(&root, &["worktree", "remove", "--force", &abs]);
@@ -786,7 +786,7 @@ pub fn git_worktree_remove(root: String, path: String) -> Result<String, String>
     let (abs, safe) = bon_worktree_path(&root, &path)?;
     run_git_checked(&root, &["worktree", "remove", "--force", &abs])?;
     // 临时分支名由**校验过的**末段推回，而不是从原始输入里切。
-    let _ = run_git(&root, &["branch", "-D", &format!("michael/bon-{safe}")]);
+    let _ = run_git(&root, &["branch", "-D", &format!("openlumind/bon-{safe}")]);
     Ok("removed".into())
 }
 
@@ -2027,7 +2027,7 @@ pub fn git_worktree_open(
         });
 
     let abs = format!("{}/{}/{}", top_str.trim_end_matches('/'), BON_WORKTREE_DIR, safe);
-    let branch = format!("michael/bon-{safe}");
+    let branch = format!("openlumind/bon-{safe}");
     let _ = run_git(&top_str, &["worktree", "prune"]);
 
     if !Path::new(&abs).exists() {
@@ -2067,7 +2067,7 @@ pub fn git_worktree_reopen(root: String, name: String) -> Result<WorktreeOpenRes
     let top = repo_top_level(&root)?;
     let top_str = top.to_string_lossy().into_owned();
     let abs = format!("{}/{}/{}", top_str.trim_end_matches('/'), BON_WORKTREE_DIR, safe);
-    let branch = format!("michael/bon-{safe}");
+    let branch = format!("openlumind/bon-{safe}");
     let branch_exists = run_git(
         &top_str,
         &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{branch}")],
@@ -2121,7 +2121,7 @@ pub fn git_worktree_finish(
         .ok()
         .filter(|o| o.status.success())
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .unwrap_or_else(|| format!("michael/bon-{safe}"));
+        .unwrap_or_else(|| format!("openlumind/bon-{safe}"));
     let base = run_git(&top_str, &["rev-parse", "--abbrev-ref", "HEAD"])
         .ok()
         .filter(|o| o.status.success())
@@ -2167,7 +2167,7 @@ pub fn git_worktree_finish(
             .map(|o| o.status.success())
             .unwrap_or(false)
         {
-            let _ = run_git(&top_str, &["branch", "-D", &format!("michael/bon-{safe}")]);
+            let _ = run_git(&top_str, &["branch", "-D", &format!("openlumind/bon-{safe}")]);
             gone = true;
         }
     }
@@ -2606,7 +2606,7 @@ mod git_show_tests {
 
     /// 在一个真造出来的仓库上跑，不是断言字符串。
     fn tmp_repo(tag: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("mrday-show-{}-{}", tag, std::process::id()));
+        let dir = std::env::temp_dir().join(format!("openlumind-show-{}-{}", tag, std::process::id()));
         std::fs::remove_dir_all(&dir).ok();
         std::fs::create_dir_all(&dir).unwrap();
         let git = crate::process_util::resolve_system_command("git");
@@ -2757,7 +2757,7 @@ mod git_log_behaviour_tests {
 
     #[test]
     fn defaults_to_the_current_branch_and_all_is_opt_in() {
-        let dir = std::env::temp_dir().join(format!("mrday-gitlog-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("openlumind-gitlog-{}", std::process::id()));
         std::fs::remove_dir_all(&dir).ok();
         std::fs::create_dir_all(&dir).unwrap();
         sh(&dir, &["init", "-q", "-b", "main"]);
@@ -2839,7 +2839,7 @@ mod git_conflict_resolution_tests {
     impl Repo {
         fn new(tag: &str) -> Repo {
             let dir = std::env::temp_dir().join(format!(
-                "mrday-conflict-{tag}-{}-{}",
+                "openlumind-conflict-{tag}-{}-{}",
                 std::process::id(),
                 std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)

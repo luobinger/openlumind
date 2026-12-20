@@ -1,5 +1,5 @@
 {
-  "id": "michael.docker-tools",
+  "id": "openlumind.docker-tools",
   "name": "Docker Tools",
   "version": "1.0.0",
   "description": "Insert common Dockerfile and docker-compose templates.",

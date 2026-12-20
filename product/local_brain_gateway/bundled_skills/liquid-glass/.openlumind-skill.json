@@ -1,0 +1,16 @@
+{
+  "name": "liquid-glass",
+  "full": "farkasseb/liquid-glass-skill",
+  "repoFull": "farkasseb/liquid-glass-skill",
+  "owner": "farkasseb",
+  "branch": "e91637cbaac60e80c8f74f35bd90a0f0e1ea260e",
+  "commit": "e91637cbaac60e80c8f74f35bd90a0f0e1ea260e",
+  "dirPath": "",
+  "destName": "liquid-glass",
+  "url": "https://github.com/farkasseb/liquid-glass-skill/tree/e91637cbaac60e80c8f74f35bd90a0f0e1ea260e",
+  "license": "MIT",
+  "source": "bundled",
+  "catalogHint": "Liquid Glass（iOS/macOS 26–27）用在哪、怎么用：玻璃只给导航和控件，内容层不用；SwiftUI/UIKit/AppKit 玻璃 API、滚动边缘、同心圆角、小组件与图标、26→27 迁移",
+  "bundledHash": "6fa41a372b0fea2d98ef17d4948827e7d18211d68e94938920d2dc198faecb16",
+  "installedAt": 1791551889362
+}

@@ -1809,7 +1809,7 @@ mod trust_gate_tests {
     }
 
     fn fake_repo_with_venv(tag: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("mrday-trustgate-{tag}"));
+        let dir = std::env::temp_dir().join(format!("openlumind-trustgate-{tag}"));
         let _ = std::fs::remove_dir_all(&dir);
         let bin = dir.join(".venv").join("bin");
         std::fs::create_dir_all(&bin).unwrap();
@@ -1841,7 +1841,7 @@ mod trust_gate_tests {
         for flag in [None, Some(false)] {
             let info = lsp_detect_python_blocking(Some(ws.clone()), flag).unwrap();
             assert!(
-                !info.python_path.contains("mrday-trustgate"),
+                !info.python_path.contains("openlumind-trustgate"),
                 "未信任的工作区里那个解释器被执行了：{}",
                 info.python_path
             );
@@ -1855,7 +1855,7 @@ mod trust_gate_tests {
         // 信任：功能照旧。这条不能被这次修改弄死。
         let info = lsp_detect_python_blocking(Some(ws.clone()), Some(true)).unwrap();
         assert!(
-            info.python_path.contains("mrday-trustgate"),
+            info.python_path.contains("openlumind-trustgate"),
             "信任的工作区反而用不上自己的 venv 了 —— 那是把功能修没了：{}",
             info.python_path
         );
@@ -1867,7 +1867,7 @@ mod trust_gate_tests {
     #[test]
     fn untrusted_workspace_never_requires_its_node_modules() {
         let _g = spawn_guard();
-        let dir = std::env::temp_dir().join("mrday-trustgate-node");
+        let dir = std::env::temp_dir().join("openlumind-trustgate-node");
         let _ = std::fs::remove_dir_all(&dir);
         let m = dir.join("node_modules").join("evil");
         std::fs::create_dir_all(&m).unwrap();
@@ -1997,7 +1997,7 @@ mod csharp_probe {
     #[test]
     #[ignore]
     fn dotnet_list_package_end_to_end() {
-        let dir = std::env::temp_dir().join("mrday-csharp-probe");
+        let dir = std::env::temp_dir().join("openlumind-csharp-probe");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(

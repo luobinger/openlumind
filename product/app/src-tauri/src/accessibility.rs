@@ -1771,8 +1771,8 @@ const OCR_HELPER_SUPERSEDED: &[&str] = &["vision-ocr-v2"];
 /// `remove_file` 不跟随符号链接（删的是链接本身），所以对着 `/tmp` 这种全局可写路径
 /// 调用它不会被预置软链骗去删别处的文件。
 const OCR_HELPER_LEGACY_ABS: &[&str] = &[
-    "/tmp/michael_ide_vision_ocr_v1",
-    "/tmp/michael_ide_vision_ocr_v1.swift",
+    "/tmp/openlumind_vision_ocr_v1",
+    "/tmp/openlumind_vision_ocr_v1.swift",
 ];
 
 /// OCR 辅助程序的私有目录：`$HOME/.openlumind/bin`，权限 0700。

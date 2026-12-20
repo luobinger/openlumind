@@ -638,7 +638,7 @@ mod tests {
         });
 
         let path = crate::capture::find_headless_browser().expect("Chromium required for real browser-ext test");
-        let dir = std::env::temp_dir().join(format!("mrday-browser-ext-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("openlumind-browser-ext-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let browser = Browser::new(LaunchOptionsBuilder::default()

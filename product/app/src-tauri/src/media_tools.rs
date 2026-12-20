@@ -1,4 +1,4 @@
-//! Practical local utility IPCs: skills file download, `.mdo` zip pack/unpack,
+//! Practical local utility IPCs: skills file download, `.olpack` zip pack/unpack,
 //! software inventory, ffmpeg runner, image transformation, ephemeral static-site
 //! and workflow-frame servers, avatar cache, HTML/PDF/PNG export, media preview,
 //! office preview, music_now, and photo_search.
@@ -100,9 +100,9 @@ pub async fn skills_fetch_file(
     Ok(dest.to_string_lossy().into_owned())
 }
 
-/// Pack files into a ZIP-based portable archive (`mdo_pack`).
+/// Pack files into a ZIP-based portable archive (`openlumind_pack`).
 #[tauri::command(async)]
-pub fn mdo_pack(files: Vec<String>, out_path: String) -> Result<String, String> {
+pub fn openlumind_pack(files: Vec<String>, out_path: String) -> Result<String, String> {
     let out = crate::files::require_inside_workspace(&out_path, true)?;
     if let Some(parent) = out.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -128,9 +128,9 @@ pub fn mdo_pack(files: Vec<String>, out_path: String) -> Result<String, String> 
     Ok(out.to_string_lossy().into_owned())
 }
 
-/// Unpack a ZIP-based portable archive safely with zip-slip protection (`mdo_unpack`).
+/// Unpack a ZIP-based portable archive safely with zip-slip protection (`openlumind_unpack`).
 #[tauri::command(async)]
-pub fn mdo_unpack(path: String) -> Result<Value, String> {
+pub fn openlumind_unpack(path: String) -> Result<Value, String> {
     let resolved = crate::files::require_inside_workspace(&path, false)?;
     let f = std::fs::File::open(&resolved).map_err(|e| e.to_string())?;
     let mut archive = zip::ZipArchive::new(f).map_err(|e| format!("invalid archive: {e}"))?;
@@ -165,6 +165,18 @@ pub fn mdo_unpack(path: String) -> Result<Value, String> {
         entries.insert(name, val);
     }
     Ok(json!({ "ok": true, "files": entries }))
+}
+
+#[cfg(feature = "legacy-compat")]
+#[tauri::command(async)]
+pub fn mdo_pack(files: Vec<String>, out_path: String) -> Result<String, String> {
+    openlumind_pack(files, out_path)
+}
+
+#[cfg(feature = "legacy-compat")]
+#[tauri::command(async)]
+pub fn mdo_unpack(path: String) -> Result<Value, String> {
+    openlumind_unpack(path)
 }
 
 /// Probe installed local developer runtimes and CLI tools.

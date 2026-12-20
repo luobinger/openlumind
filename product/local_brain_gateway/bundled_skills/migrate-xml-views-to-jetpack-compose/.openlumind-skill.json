@@ -1,0 +1,16 @@
+{
+  "name": "migrate-xml-views-to-jetpack-compose",
+  "full": "android/skills",
+  "repoFull": "android/skills",
+  "owner": "android",
+  "branch": "42dc2270e96032bd860bb94511e440aa00a43125",
+  "commit": "42dc2270e96032bd860bb94511e440aa00a43125",
+  "dirPath": "jetpack-compose/migration/migrate-xml-views-to-jetpack-compose",
+  "destName": "migrate-xml-views-to-jetpack-compose",
+  "url": "https://github.com/android/skills/tree/42dc2270e96032bd860bb94511e440aa00a43125/jetpack-compose/migration/migrate-xml-views-to-jetpack-compose",
+  "license": "Apache-2.0",
+  "source": "bundled",
+  "catalogHint": "把 Android XML View 界面迁到 Jetpack Compose：规划、依赖、主题和布局迁移、验证、清理 XML，保留互操作",
+  "bundledHash": "db963b06f61b61acbf3105b1265d040254b58738b85b362ce048828c30041362",
+  "installedAt": 1791551889362
+}

@@ -100,6 +100,8 @@ default = ["macos-private-api"]
 macos-private-api = ["tauri/macos-private-api"]
 custom-protocol = ["tauri/custom-protocol"]
 devtools = ["tauri/devtools"]
+# Compatibility aliases strictly for the frozen legacy frontend; never enabled in Next builds.
+legacy-compat = []
 
 [dev-dependencies]
 # 仅测试用：直接构造 reqwest::Response（reqwest 实现了 From<http::Response<T>>），

@@ -14,7 +14,7 @@ static HTTP: LazyLock<Client> = LazyLock::new(|| {
     Client::builder()
         .connect_timeout(Duration::from_secs(5))
         .pool_idle_timeout(Duration::from_secs(60))
-        .user_agent("Michael-IDE/1.0 (+https://github.com/fendoushaonian/Devin-Desktop)")
+        .user_agent("OpenLumind/1.0")
         .build()
         .unwrap_or_else(|_| Client::new())
 });

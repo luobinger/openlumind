@@ -36,16 +36,16 @@ pub struct BrowserAutomation {
 /// 链路直接起不来——而同一台机器上 IDE 自己的 browser 工具明明跑得好好的，因为那边
 /// 会探测。Linux / Windows 上这个路径更是永远不存在，等于整条链路不可用。
 ///
-/// 顺序：`MICHAEL_BROWSER_PATH` 指定的可执行文件 → `MICHAEL_BROWSER` 指定的牌子 →
+/// 顺序：`OPENLUMIND_BROWSER_PATH` 指定的可执行文件 → `OPENLUMIND_BROWSER` 指定的牌子 →
 /// 装了的第一个。这个 crate 独立于 src-tauri，所以目录表在这里单独维护。
 fn find_browser() -> Result<String> {
-    if let Ok(p) = std::env::var("MICHAEL_BROWSER_PATH") {
+    if let Ok(p) = std::env::var("OPENLUMIND_BROWSER_PATH") {
         let p = p.trim().to_string();
         if !p.is_empty() && std::path::Path::new(&p).exists() {
             return Ok(p);
         }
     }
-    let want = std::env::var("MICHAEL_BROWSER")
+    let want = std::env::var("OPENLUMIND_BROWSER")
         .ok()
         .map(|s| s.trim().to_ascii_lowercase())
         .filter(|s| !s.is_empty());
@@ -132,7 +132,7 @@ fn find_browser() -> Result<String> {
     }
     Err(Error::Browser(
         "未找到可用的 Chromium 内核浏览器（Chrome / Edge / Brave / Chromium）。\
-装上其一，或用 MICHAEL_BROWSER_PATH 指定可执行文件路径。"
+装上其一，或用 OPENLUMIND_BROWSER_PATH 指定可执行文件路径。"
             .into(),
     ))
 }
@@ -836,8 +836,8 @@ mod profile_tests {
         // 子进程独占测试环境，不能改并行测试进程的 HOME，更不能接触真实用户目录。
         let temp = env::temp_dir().join(format!("openlumind-automation-path-test-{}", process::id()));
         let home = temp.join("home");
-        fs::create_dir_all(home.join(".mrday-browser-session/old-profile")).unwrap();
-        let old_recordings = home.join(".michael-automation/recordings");
+        fs::create_dir_all(home.join(".legacy-browser-session/old-profile")).unwrap();
+        let old_recordings = home.join(".legacy-automation/recordings");
         fs::create_dir_all(&old_recordings).unwrap();
         fs::write(old_recordings.join("old-recording.json"), br#"{"steps": []}"#).unwrap();
 

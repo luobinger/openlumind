@@ -1,0 +1,16 @@
+{
+  "name": "shadcn",
+  "full": "shadcn-ui/ui",
+  "repoFull": "shadcn-ui/ui",
+  "owner": "shadcn-ui",
+  "branch": "d75a96ab781f3d659be1ad287347d5887ce9f2fc",
+  "commit": "d75a96ab781f3d659be1ad287347d5887ce9f2fc",
+  "dirPath": "skills/shadcn",
+  "destName": "shadcn",
+  "url": "https://github.com/shadcn-ui/ui/tree/d75a96ab781f3d659be1ad287347d5887ce9f2fc/skills/shadcn",
+  "license": "MIT",
+  "source": "bundled",
+  "catalogHint": "shadcn/ui 组件与项目：用 shadcn CLI 查、加、修组件，组合与样式规则（语义色、内置变体）、表单、图标、预设；项目里有 components.json 时用",
+  "bundledHash": "f98b06372083fb69f8aa6036441ffba19b3291b05aa5d6f82534e47a7807e160",
+  "installedAt": 1791551889362
+}

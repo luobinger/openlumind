@@ -1,5 +1,5 @@
 {
-  "id": "michael.ai-assistant",
+  "id": "openlumind.ai-assistant",
   "name": "AI Code Assistant",
   "version": "1.0.0",
   "description": "AI-powered code explanation, refactoring, and bug detection. Supports OpenAI, Claude, and local models.",

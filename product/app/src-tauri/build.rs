@@ -18,7 +18,7 @@ use std::path::PathBuf;
 /// 光把二进制换掉不够——手工产物迟早会再次和源码脱节。这里在**构建期**把它钉死：
 /// 当前目标要用的那个 sidecar 如果找不到鉴权痕迹，直接让构建失败，而不是安静地打包出去。
 ///
-/// 判据用的是 `MICHAEL_AUTOMATION_TOKEN`（读环境变量的参数）和 `unauthorized`（401 响应体）
+/// 判据用的是 `OPENLUMIND_AUTOMATION_TOKEN`（读环境变量的参数）和 `unauthorized`（401 响应体）
 /// 这两个**确实会进 .rodata** 的字符串。**不要**改成搜 `x-automation-token:` 之类的短比较
 /// 字面量——那种会被 release 编译内联成立即数，从已加固的源码新编出来也搜不到，用它做判据
 /// 只会得到假警报（这个坑今天踩过三次，见 memory: dont-grep-binaries-to-verify）。
@@ -67,7 +67,7 @@ fn assert_sidecar_is_authenticated() {
     let has = |needle: &str| bytes.windows(needle.len()).any(|w| w == needle.as_bytes());
     // `mouse.move` 是 RPC 方法名，只有真的 automation-server 才有。仓库里出现过一个
     // 名字体积都像真的、里面却是 Rust std 空壳的 Windows 二进制——只验鉴权字符串挡不住它。
-    if !has("MICHAEL_AUTOMATION_TOKEN") || !has("unauthorized") || !has("mouse.move") {
+    if !has("OPENLUMIND_AUTOMATION_TOKEN") || !has("unauthorized") || !has("mouse.move") {
         panic!(
             "\n\n  {} 里没有鉴权痕迹。\n\
              \n  这个 sidecar 能合成真实键鼠事件；没有鉴权 = 本机任意进程（含浏览器里的网页）\

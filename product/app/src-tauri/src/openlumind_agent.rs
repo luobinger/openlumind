@@ -252,7 +252,6 @@ const SKIP_DIRS: &[&str] = &[
     ".turbo",
     ".cache",
     ".DS_Store",
-    ".mrdayone",
     ".lumind",
     ".openlumind",
 ];
@@ -281,7 +280,7 @@ fn run_readonly_git(root: &Path, args: &[&str]) -> Option<std::process::Output> 
 }
 
 /// 在严格工作区边界内只读采集项目态势（目录概览、最新修改时间、只读 Git 状态）。
-/// 绝不越界读取 `~/.mrdayone`、`~/.lumind`、软链逃逸目标或敏感私钥文件内容。
+/// 绝不越界读取用户隐藏配置目录、`~/.lumind`、软链逃逸目标或敏感私钥文件内容。
 pub(crate) fn collect_workspace_facts(root: &Path) -> Result<WorkspaceFacts, String> {
     let raw = root.to_string_lossy();
     let canonical_root = agent_runtime::validate_project_root(&raw)?;
@@ -1024,11 +1023,11 @@ mod tests {
     #[tokio::test]
     async fn illegal_or_out_of_bounds_paths_are_rejected_everywhere() {
         let tmp_home = std::env::temp_dir().join(format!("ol8-home-{}", Uuid::new_v4()));
-        let mrdayone_dir = tmp_home.join(".mrdayone");
+        let other_dir = tmp_home.join(".other-app");
         let lumind_dir = tmp_home.join(".lumind");
         let openlumind_dir = tmp_home.join(".openlumind");
         let valid_proj = tmp_home.join("workspace/proj");
-        fs::create_dir_all(&mrdayone_dir).unwrap();
+        fs::create_dir_all(&other_dir).unwrap();
         fs::create_dir_all(&lumind_dir).unwrap();
         fs::create_dir_all(&openlumind_dir).unwrap();
         fs::create_dir_all(&valid_proj).unwrap();
@@ -1036,10 +1035,10 @@ mod tests {
         let mut env = EnvGuard::set(&[("HOME", Some(tmp_home.to_str().unwrap()))]);
         env.put("USERPROFILE", Some(tmp_home.to_str().unwrap()));
 
-        // 1. 禁止读取 HOME 本身及 ~/.mrdayone / ~/.lumind / ~/.openlumind / 相对路径 / /etc
+        // 1. 禁止读取 HOME 本身及用户隐藏配置目录 / ~/.lumind / ~/.openlumind / 相对路径 / /etc
         for bad in [
             tmp_home.to_string_lossy().to_string(),
-            mrdayone_dir.to_string_lossy().to_string(),
+            other_dir.to_string_lossy().to_string(),
             lumind_dir.to_string_lossy().to_string(),
             openlumind_dir.to_string_lossy().to_string(),
             "relative/path".to_string(),

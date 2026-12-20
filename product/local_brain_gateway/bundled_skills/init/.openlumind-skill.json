@@ -1,0 +1,16 @@
+{
+  "name": "init",
+  "full": "openlumind",
+  "repoFull": "openlumind",
+  "owner": "openlumind",
+  "branch": "local",
+  "commit": "local",
+  "dirPath": "init",
+  "destName": "init",
+  "url": "",
+  "license": "MIT",
+  "source": "bundled",
+  "catalogHint": "生成或更新项目根上的 AGENTS.md：怎么构建测试运行、代码真在用的约定、目录、坑，全从真代码里核——用户说 init、写 AGENTS.md / CLAUDE.md 时读",
+  "bundledHash": "1650471d93700c493d8c0dc129ec1b95f0e9ec8e64f7aaf67a8217bb996ad1d8",
+  "installedAt": 1795736507076
+}

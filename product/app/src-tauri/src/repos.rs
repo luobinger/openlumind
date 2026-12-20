@@ -43,7 +43,7 @@ pub async fn list_repositories(kind: String, token: String) -> Result<Vec<Reposi
         return Err("尚未连接账号".into());
     }
     let client = reqwest::Client::builder()
-        .user_agent("Michael-IDE")
+        .user_agent("OpenLumind")
         .build()
         .map_err(|e| e.to_string())?;
 

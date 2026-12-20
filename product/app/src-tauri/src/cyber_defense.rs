@@ -64,7 +64,7 @@ fn scan_text(path: &Path, text: &str, findings: &mut Vec<Finding>) {
 
 fn scan(root: &Path) -> Result<RepoScan, String> {
     let root = root.canonicalize().map_err(|error| error.to_string())?;
-    if root.components().any(|component| matches!(component.as_os_str().to_str(), Some(".lumind" | ".mrdayone"))) {
+    if root.components().any(|component| matches!(component.as_os_str().to_str(), Some(".lumind" | ".openlumind"))) {
         return Err("protected directory excluded from security scans".into());
     }
     if !root.is_dir() { return Err("scan root must be a directory".into()); }
@@ -92,7 +92,7 @@ fn scan(root: &Path) -> Result<RepoScan, String> {
                 continue;
             }
             if kind.is_dir() {
-                if !matches!(item.file_name().to_string_lossy().as_ref(), "node_modules" | "target" | ".venv" | "objects" | ".lumind" | ".mrdayone") && queue.len() < 20_000 { queue.push(path); }
+                if !matches!(item.file_name().to_string_lossy().as_ref(), "node_modules" | "target" | ".venv" | "objects" | ".lumind" | ".openlumind") && queue.len() < 20_000 { queue.push(path); }
                 continue;
             }
             if !kind.is_file() { continue; }

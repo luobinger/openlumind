@@ -42,7 +42,7 @@ fn scan(root:&Path)->Option<Index>{
             if count>100_000 || started.elapsed()>Duration::from_secs(2){return None;}
             if m.is_dir(){
                 // 不进入工具的私有数据目录。项目中存在这些目录本身不代表扫描失败。
-                if !matches!(item.file_name().to_str(),Some(".git"|".lumind"|".mrdayone"|".openlumind")) { dirs.push(path); }
+                if !matches!(item.file_name().to_str(),Some(".git"|".lumind"|".openlumind")) { dirs.push(path); }
             } else if !matches!(item.file_name().to_str(),Some(".DS_Store"|"Thumbs.db")) {
                 files.insert(path.strip_prefix(root).ok()?.to_path_buf(),Stamp::from(&m)?);
             }
@@ -256,7 +256,7 @@ mod tests {
         fs::create_dir(&dir).unwrap();
         let root=dir.canonicalize().unwrap();
         let scope=("window".into(),"session".into(),root.clone());
-        fs::create_dir(root.join(".mrdayone")).unwrap();
+        fs::create_dir(root.join(".openlumind")).unwrap();
         let code=root.join("app.js");fs::write(&code,"v1").unwrap();
         let begin=probe(scope.clone(),"begin",None).unwrap();
         let id=begin["token"].as_str();

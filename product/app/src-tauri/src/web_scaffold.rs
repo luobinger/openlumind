@@ -110,7 +110,7 @@ pub async fn web_scaffold(
     } else if is_tdesign {
         false
     } else {
-        // Empty / unrecognised => React. Michael Design IS the default; only an explicit
+        // Empty / unrecognised => React. OpenLumind Design IS the default; only an explicit
         // Vue-family request opts out. Previously anything unrecognised (including "")
         // fell through to the Vue arm, so a model that followed the React instruction and
         // called this tool with no framework silently got a Vue project.
@@ -208,9 +208,9 @@ pub async fn web_scaffold(
         ]);
         note = "腾讯 TDesign 预设：官方 tdesign-vue-next + 全局引入官方样式与令牌（--td-brand-color 系列）。组件一律用 t-button/t-card 等官方组件；换品牌色改 src/style.css 的 --td-brand-color 覆盖。".to_string();
     } else if is_react {
-        // === Michael Design native base ===
+        // === OpenLumind Design native base ===
         // Every file is the owner's REAL shipped site (package "lumind-ide-site"),
-        // reproduced byte-for-byte from src-tauri/templates/michael-design/ — not a generic
+        // reproduced byte-for-byte from src-tauri/templates/openlumind-design/ — not a generic
         // shadcn approximation. Verified end to end before shipping: npm install, `tsc -b`
         // clean, `vite build` clean (58 modules), all primitives rendered in a browser.
         // include_str! rather than format! because the templates are full of literal {}
@@ -220,7 +220,7 @@ pub async fn web_scaffold(
             put(&dir, rel, &body.replace("__PROJECT__", &proj)).await?;
         }
         files.extend(MD_TEMPLATES.iter().map(|(rel, _)| *rel));
-        note = "已铺好 Michael Design 原生基座（和线上站点同一套）：Vite 7 + React 19 + TypeScript + Tailwind v4(@tailwindcss/vite，CSS-first) + shadcn/ui。已含 13 个 shadcn 原件(src/components/ui/: button/card/badge/input/dialog/sheet/tabs/accordion/separator/tooltip/avatar/table/aspect-ratio)、cn()(src/lib/utils.ts)、SectionReveal 入场动效(src/components/motion/)，以及全套语义令牌与排版类(src/index.css 的 :root + @theme inline；Space Grotesk 标题 / Inter 正文 / JetBrains Mono 等宽)。【直接用这些原件，不要重造】按钮变体是 default/secondary/outline/ghost/link/inverse（没有 destructive）；改配色只改 src/index.css 的 :root 十六进制变量。【不要建 tailwind.config.js / postcss.config.js，也不要装 postcss/autoprefixer/tailwindcss-animate】——本栈是 Tailwind v4 CSS-first，加了反而冲突。跑起来：npm install && npm run dev。".to_string();
+        note = "已铺好 OpenLumind Design 原生基座（和线上站点同一套）：Vite 7 + React 19 + TypeScript + Tailwind v4(@tailwindcss/vite，CSS-first) + shadcn/ui。已含 13 个 shadcn 原件(src/components/ui/: button/card/badge/input/dialog/sheet/tabs/accordion/separator/tooltip/avatar/table/aspect-ratio)、cn()(src/lib/utils.ts)、SectionReveal 入场动效(src/components/motion/)，以及全套语义令牌与排版类(src/index.css 的 :root + @theme inline；Space Grotesk 标题 / Inter 正文 / JetBrains Mono 等宽)。【直接用这些原件，不要重造】按钮变体是 default/secondary/outline/ghost/link/inverse（没有 destructive）；改配色只改 src/index.css 的 :root 十六进制变量。【不要建 tailwind.config.js / postcss.config.js，也不要装 postcss/autoprefixer/tailwindcss-animate】——本栈是 Tailwind v4 CSS-first，加了反而冲突。跑起来：npm install && npm run dev。".to_string();
     } else {
         put(&dir, "package.json", &pkg_json(&proj, false)).await?;
         put(&dir, "vite.config.js", VITE_CONFIG_VUE).await?;
@@ -247,7 +247,7 @@ pub async fn web_scaffold(
         // CSS @import must precede all other rules, so the learned palette is
         // imported at the very top of style.css (its --learned-* names don't
         // collide with the semantic tokens, so order among :root blocks is moot).
-        // The Michael Design (react) arm writes src/index.css; vue/material/tdesign still
+        // The OpenLumind Design (react) arm writes src/index.css; vue/material/tdesign still
         // write src/style.css. Use whichever this run actually produced.
         let style_rel = if dir.join("src/index.css").exists() {
             "src/index.css"
@@ -280,97 +280,97 @@ pub async fn web_scaffold(
 
 // ── curated templates ──────────────────────────────────────────────
 
-/// The Michael Design base, verbatim from the shipped site (templates/michael-design/).
+/// The OpenLumind Design base, verbatim from the shipped site (templates/openlumind-design/).
 /// include_str! bakes each file in at compile time, so the scaffold works offline and the
 /// templates stay real, editable, lintable files rather than Rust string literals.
 const MD_TEMPLATES: &[(&str, &str)] = &[
     (
         "package.json",
-        include_str!("../templates/michael-design/package.json"),
+        include_str!("../templates/openlumind-design/package.json"),
     ),
     (
         "tsconfig.json",
-        include_str!("../templates/michael-design/tsconfig.json"),
+        include_str!("../templates/openlumind-design/tsconfig.json"),
     ),
     (
         "vite.config.ts",
-        include_str!("../templates/michael-design/vite.config.ts"),
+        include_str!("../templates/openlumind-design/vite.config.ts"),
     ),
     (
         "index.html",
-        include_str!("../templates/michael-design/index.html"),
+        include_str!("../templates/openlumind-design/index.html"),
     ),
     (
         "src/App.tsx",
-        include_str!("../templates/michael-design/src/App.tsx"),
+        include_str!("../templates/openlumind-design/src/App.tsx"),
     ),
     (
         "src/components/motion/section-reveal.tsx",
-        include_str!("../templates/michael-design/src/components/motion/section-reveal.tsx"),
+        include_str!("../templates/openlumind-design/src/components/motion/section-reveal.tsx"),
     ),
     (
         "src/components/ui/accordion.tsx",
-        include_str!("../templates/michael-design/src/components/ui/accordion.tsx"),
+        include_str!("../templates/openlumind-design/src/components/ui/accordion.tsx"),
     ),
     (
         "src/components/ui/aspect-ratio.tsx",
-        include_str!("../templates/michael-design/src/components/ui/aspect-ratio.tsx"),
+        include_str!("../templates/openlumind-design/src/components/ui/aspect-ratio.tsx"),
     ),
     (
         "src/components/ui/avatar.tsx",
-        include_str!("../templates/michael-design/src/components/ui/avatar.tsx"),
+        include_str!("../templates/openlumind-design/src/components/ui/avatar.tsx"),
     ),
     (
         "src/components/ui/badge.tsx",
-        include_str!("../templates/michael-design/src/components/ui/badge.tsx"),
+        include_str!("../templates/openlumind-design/src/components/ui/badge.tsx"),
     ),
     (
         "src/components/ui/button.tsx",
-        include_str!("../templates/michael-design/src/components/ui/button.tsx"),
+        include_str!("../templates/openlumind-design/src/components/ui/button.tsx"),
     ),
     (
         "src/components/ui/card.tsx",
-        include_str!("../templates/michael-design/src/components/ui/card.tsx"),
+        include_str!("../templates/openlumind-design/src/components/ui/card.tsx"),
     ),
     (
         "src/components/ui/dialog.tsx",
-        include_str!("../templates/michael-design/src/components/ui/dialog.tsx"),
+        include_str!("../templates/openlumind-design/src/components/ui/dialog.tsx"),
     ),
     (
         "src/components/ui/input.tsx",
-        include_str!("../templates/michael-design/src/components/ui/input.tsx"),
+        include_str!("../templates/openlumind-design/src/components/ui/input.tsx"),
     ),
     (
         "src/components/ui/separator.tsx",
-        include_str!("../templates/michael-design/src/components/ui/separator.tsx"),
+        include_str!("../templates/openlumind-design/src/components/ui/separator.tsx"),
     ),
     (
         "src/components/ui/sheet.tsx",
-        include_str!("../templates/michael-design/src/components/ui/sheet.tsx"),
+        include_str!("../templates/openlumind-design/src/components/ui/sheet.tsx"),
     ),
     (
         "src/components/ui/table.tsx",
-        include_str!("../templates/michael-design/src/components/ui/table.tsx"),
+        include_str!("../templates/openlumind-design/src/components/ui/table.tsx"),
     ),
     (
         "src/components/ui/tabs.tsx",
-        include_str!("../templates/michael-design/src/components/ui/tabs.tsx"),
+        include_str!("../templates/openlumind-design/src/components/ui/tabs.tsx"),
     ),
     (
         "src/components/ui/tooltip.tsx",
-        include_str!("../templates/michael-design/src/components/ui/tooltip.tsx"),
+        include_str!("../templates/openlumind-design/src/components/ui/tooltip.tsx"),
     ),
     (
         "src/index.css",
-        include_str!("../templates/michael-design/src/index.css"),
+        include_str!("../templates/openlumind-design/src/index.css"),
     ),
     (
         "src/lib/utils.ts",
-        include_str!("../templates/michael-design/src/lib/utils.ts"),
+        include_str!("../templates/openlumind-design/src/lib/utils.ts"),
     ),
     (
         "src/main.tsx",
-        include_str!("../templates/michael-design/src/main.tsx"),
+        include_str!("../templates/openlumind-design/src/main.tsx"),
     ),
 ];
 

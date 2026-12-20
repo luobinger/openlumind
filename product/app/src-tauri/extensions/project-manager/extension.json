@@ -1,5 +1,5 @@
 {
-  "id": "michael.project-manager",
+  "id": "openlumind.project-manager",
   "name": "Project Manager",
   "version": "1.0.0",
   "description": "Shows the current project in the status bar.",

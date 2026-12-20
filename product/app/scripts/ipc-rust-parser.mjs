@@ -278,6 +278,10 @@ export function parseGenerateHandler(libRsPath) {
       const modulePath = lastSep >= 0 ? entry.slice(0, lastSep) : "root";
       const commandName = lastSep >= 0 ? entry.slice(lastSep + 2) : entry;
       const topModule = modulePath === "root" ? "root" : modulePath.split("::")[0];
+      if (pendingCfg && /feature\s*=\s*"legacy-compat"/.test(pendingCfg)) {
+        pendingCfg = null;
+        continue;
+      }
       commands.push({
         fullPath: entry,
         modulePath,

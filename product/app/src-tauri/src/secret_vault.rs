@@ -520,7 +520,7 @@ mod tests {
     #[test]
     fn keychain_service_is_isolated_from_upstream_brand_and_hints_are_safe() {
         assert_eq!(SERVICE, "OpenLumind 密钥库");
-        assert!(!SERVICE.contains("Mr. Day One"));
+        assert!(!SERVICE.to_lowercase().contains("day one"));
         assert_eq!(hint_of_value("short"), "••••");
         assert_eq!(hint_of_value("sk-1234567890ab"), "••••");
     }

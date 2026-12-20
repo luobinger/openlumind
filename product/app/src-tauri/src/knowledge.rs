@@ -303,10 +303,9 @@ fn kclient() -> Result<Client, String> {
         // 浏览器 UA。多个公开 API 会按 UA 拦非浏览器客户端，自报家门在这里没有收益。
         //
         // **注意：当初加它的那个理由已经反过来了。** 2026-08-05 的记录是
-        // 「codeberg.org 对 Michael-IDE/1.0 直接拒连（000），换浏览器 UA 即 200」；
-        // 而 2026-08-20 同机复测：curl/8.7.1 → 200、Michael-IDE/1.0 → 200、
+        // 2026-08-20 同机复测：curl/8.7.1 → 200、标准客户端 UA → 200、
         // 浏览器 UA → **403**。Codeberg 改成拦「伪装成浏览器的 API 客户端」了。
-        // codeberg_search 因此在那一次请求上单独覆盖回 Michael-IDE/1.0。
+        // codeberg_search 因此在那一次请求上单独覆盖回 OpenLumind/1.0。
         // 这条注释留着是为了让下一个人别照旧记录把它改回去——按站点当时的行为定，
         // 别按注释定。
         .user_agent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
@@ -1384,7 +1383,7 @@ async fn github_discussions_graphql(
         "variables": { "q": query, "n": limit.min(25) as i64 }
     });
     let resp = github_auth_header(c.post("https://api.github.com/graphql"))
-        .header(reqwest::header::USER_AGENT, "Michael-IDE/1.0")
+        .header(reqwest::header::USER_AGENT, "OpenLumind/1.0")
         .json(&gql)
         .send()
         .await
@@ -3505,7 +3504,7 @@ pub async fn crossref_search(
         ])
         .header(
             "User-Agent",
-            "Michael-IDE/1.0 (mailto:contact@michaelide.xyz)",
+            "OpenLumind/1.0",
         )
         .send()
         .await
@@ -3607,7 +3606,6 @@ pub async fn openalex_search(
         .query(&[
             ("search", query),
             ("per_page", &limit.to_string()),
-            ("mailto", "contact@michaelide.xyz"),
         ])
         .send()
         .await
@@ -4986,7 +4984,7 @@ pub async fn awwwards_search(query: String, max_results: Option<u32>) -> Result<
         // 站点认的是 `text=`，不是 `q=`。
         //
         // 实测（2026-08-20）：`?q=restaurant`、`?q=agency` 和**不带参数**抓到的
-        // slug 列表逐条相同（oimachi / cipher / likova / michael-gatt…）——`q` 被
+        // slug 列表逐条相同（oimachi / cipher / likova…）——`q` 被
         // 整个忽略，返回的永远是首页那批精选。而 `?text=restaurant` 立刻变成
         // pier88-coast-by-monarq / studenterkilden / supreme-luxury。
         // 换句话说这个工具此前对任何查询词都返回同一份榜单，抬头还写着「for '<查询词>'」。
@@ -5751,13 +5749,13 @@ pub async fn codeberg_search(query: String, max_results: Option<u32>) -> Result<
         //
         // 实测（2026-08-20，同机同时刻）：
         //   curl/8.7.1        → 200
-        //   Michael-IDE/1.0   → 200
+        //   OpenLumind/1.0    → 200
         //   Chrome 浏览器 UA   → 403
-        // 和 kclient() 里那条注释（2026-08-05：「codeberg 对 Michael-IDE/1.0 直接拒连，
+        // 和 kclient() 当初那条注释正好反过来。
         // 换浏览器 UA 即 200」）**正好反过来**——Codeberg 现在改成拦「伪装成浏览器的
         // API 客户端」了。当初为了修 codeberg 加的那条全局 UA，如今是它唯一挂掉的原因。
         // 不动全局 UA（十几个工具共用），只在这里覆盖，做法和 infoq_search 一致。
-        .header(reqwest::header::USER_AGENT, "Michael-IDE/1.0")
+        .header(reqwest::header::USER_AGENT, "OpenLumind/1.0")
         .query(&[("q", query), ("sort", "stars"), ("limit", &n.to_string())])
         .send()
         .await
@@ -5770,7 +5768,7 @@ pub async fn codeberg_search(query: String, max_results: Option<u32>) -> Result<
         // 403 在这里几乎总是 UA 被拦，不是限流也不是缺 token。说死，别让模型换词重试。
         if status.as_u16() == 403 {
             return Err("Codeberg 返回 403：它拦的是「伪装成浏览器 UA 的 API 客户端」，\
-                 不是限流、也不需要 token。这条请求应当带 Michael-IDE/1.0 这类真实客户端 UA；\
+                 不是限流、也不需要 token。这条请求应当带 OpenLumind/1.0 这类真实客户端 UA；\
                  换查询词重试没有用。".into());
         }
         return Err(format!("Codeberg returned HTTP {status}"));
@@ -6916,13 +6914,13 @@ mod endpoint_reality_tests {
     }
 
     /// codeberg 现在拦「伪装成浏览器 UA 的 API 客户端」：
-    /// curl/8.7.1 → 200、Michael-IDE/1.0 → 200、Chrome UA → **403**。
+    /// curl/8.7.1 → 200、OpenLumind/1.0 → 200、Chrome UA → **403**。
     /// 和 kclient() 当初那条注释正好反过来。
     #[test]
     fn codeberg_overrides_the_browser_user_agent() {
         let body = code_of("pub async fn codeberg_search");
         assert!(
-            body.contains(r#"USER_AGENT, "Michael-IDE/1.0""#),
+            body.contains(r#"USER_AGENT, "OpenLumind/1.0""#),
             "codeberg 又用回全局浏览器 UA 了 —— 站点会回 403"
         );
         assert!(

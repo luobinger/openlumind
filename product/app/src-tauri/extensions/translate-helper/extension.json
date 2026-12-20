@@ -1,5 +1,5 @@
 {
-  "id": "michael.translate-helper",
+  "id": "openlumind.translate-helper",
   "name": "Translate Helper",
   "version": "1.0.0",
   "description": "Analyze CJK vs Latin content and mark selected text for translation.",

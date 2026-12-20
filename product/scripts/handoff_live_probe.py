@@ -31,7 +31,7 @@ def probe(method: str, path: str, origin: str, extra: dict = None):
 
 def main():
     # 1) session vouching
-    st, _, body = probe("GET", "/session", ALLOWED, {"X-MrDay-Handoff": "1"})
+    st, _, body = probe("GET", "/session", ALLOWED, {"X-OpenLumind-Handoff": "1"})
     try:
         v = json.loads(body)
     except Exception:

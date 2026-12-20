@@ -322,7 +322,7 @@ fn bash_runs(path: &str) -> bool {
 fn bash_candidates() -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     // 1. 显式覆盖，给装在非常规位置的人留的口子。
-    if let Ok(p) = std::env::var("MRDAY_GIT_BASH") {
+    if let Ok(p) = std::env::var("OPENLUMIND_GIT_BASH") {
         if !p.trim().is_empty() {
             out.push(p);
         }

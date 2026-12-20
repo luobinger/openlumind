@@ -499,7 +499,7 @@ pub fn run() {
                             let _ = w.unminimize();
                             let _ = w.show();
                             let _ = w.set_focus();
-                            let _ = w.emit("michael://handoff-signin", nonce);
+                            let _ = w.emit("openlumind://handoff-signin", nonce);
                         }
                     }
                 });
@@ -520,7 +520,7 @@ pub fn run() {
                 }
             }
 
-            // 这里原来 spawn 一个 auth::init_db()，在每台机器的 ~/.michael_ide/auth.db 里建
+            // 这里原来 spawn 一个 auth::init_db()，在每台机器的本地 SQLite 里建
             // users（bcrypt 密码库）和 marketplace_extensions 两张表。两张都没人读：
             // 真正的登录走网关 HTTP（前端 fetch /api/auth/*），扩展列表走 ext_available_builtin。
             // 实测本机 auth.db 的 users 表 0 行——它从建出来那天起就是空的。
@@ -1102,7 +1102,11 @@ pub fn run() {
             embedded_browser::embedded_browser_sync_bounds,
             // 0.14.31 client parity: Media / Pack / Skills / Preview / Utility
             media_tools::skills_fetch_file,
+            media_tools::openlumind_pack,
+            media_tools::openlumind_unpack,
+            #[cfg(feature = "legacy-compat")]
             media_tools::mdo_pack,
+            #[cfg(feature = "legacy-compat")]
             media_tools::mdo_unpack,
             media_tools::software_inventory,
             media_tools::run_ffmpeg,
@@ -1275,7 +1279,7 @@ mod tests {
         let ok = url::Url::parse(&format!("openlumind://signin?nonce={nonce}")).unwrap();
         assert_eq!(super::signin_nonce(ok).as_deref(), Some(nonce));
         for bad in [
-            "mrday://signin?nonce=0123456789abcdef",
+            "legacy-scheme://signin?nonce=0123456789abcdef",
             "https://signin?nonce=0123456789abcdef",
             "openlumind://focus?nonce=0123456789abcdef",
             "openlumind://signin",

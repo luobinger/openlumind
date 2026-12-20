@@ -365,11 +365,8 @@ fn add_configured_tasks(root: &Path, rel: &str, source: &str, out: &mut Vec<Task
 
 fn discover_tasks(root: &Path) -> Vec<TaskDefinition> {
     let mut out = Vec::new();
-    // 目录改名（.mrdayone → .openlumind）后两处都发现：任务清单是**加法**，不像权限规则那样
-    // 有"旧的压住新的"的风险，所以不做二选一——旧文件里的任务不会因为改名就从面板消失。
+    // Next only discovers tasks from .openlumind/tasks.json (no silent legacy dual-read).
     add_configured_tasks(root, ".openlumind/tasks.json", "OpenLumind", &mut out);
-    add_configured_tasks(root, ".mrdayone/tasks.json", "OpenLumind", &mut out);
-    add_configured_tasks(root, ".michael/tasks.json", "OpenLumind", &mut out);
     add_configured_tasks(root, ".vscode/tasks.json", "VS Code", &mut out);
     add_package_tasks(root, &mut out);
     add_cargo_tasks(root, &mut out);
@@ -1407,30 +1404,36 @@ mod tests {
         let _ = std::fs::remove_dir_all(root);
     }
 
-    /// 目录改名之后，新目录里的任务必须被发现——否则用户按提示把 tasks.json 放进
-    /// `.mrdayone/`，面板里什么都不出现，而且不报错。
+    /// 任务发现只读取 `.openlumind/tasks.json`，不再静默双读旧产品目录。
     #[test]
-    fn discovers_configured_tasks_in_renamed_dir() {
+    fn discovers_configured_tasks_in_openlumind_dir_only() {
         let root = temp_root("configured-renamed");
-        std::fs::create_dir_all(root.join(".mrdayone")).unwrap();
+        std::fs::create_dir_all(root.join(".openlumind")).unwrap();
         std::fs::write(
-            root.join(".mrdayone/tasks.json"),
+            root.join(".openlumind/tasks.json"),
             r#"{"tasks":[{"label":"Lint","command":"npm","args":["run","lint"]}]}"#,
+        )
+        .unwrap();
+        std::fs::create_dir_all(root.join(".legacy-app")).unwrap();
+        std::fs::write(
+            root.join(".legacy-app/tasks.json"),
+            r#"{"tasks":[{"label":"Legacy","command":"echo","args":["legacy"]}]}"#,
         )
         .unwrap();
 
         let tasks = discover_tasks(&root);
         let task = tasks.iter().find(|task| task.label == "Lint").unwrap();
         assert_eq!(task.command, "npm run lint");
+        assert!(tasks.iter().all(|task| task.label != "Legacy"));
         let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
     fn discovers_configured_tasks_with_args() {
         let root = temp_root("configured");
-        std::fs::create_dir_all(root.join(".michael")).unwrap();
+        std::fs::create_dir_all(root.join(".openlumind")).unwrap();
         std::fs::write(
-            root.join(".michael/tasks.json"),
+            root.join(".openlumind/tasks.json"),
             r#"{"tasks":[{"label":"Type Check","command":"npm","args":["run","typecheck"],"group":"test","problemMatcher":"$tsc"}]}"#,
         )
         .unwrap();
@@ -1640,7 +1643,7 @@ mod tests {
         assert_eq!(inside.sandbox, "seatbelt");
 
         let home = std::env::var("HOME").expect("HOME");
-        let probe = std::path::PathBuf::from(&home).join(".michael-tasks-sbtest-probe");
+        let probe = std::path::PathBuf::from(&home).join(".openlumind-tasks-sbtest-probe");
         let _ = std::fs::remove_file(&probe);
         let escaped = task_run_capture_inner(
             root.to_string_lossy().to_string(),

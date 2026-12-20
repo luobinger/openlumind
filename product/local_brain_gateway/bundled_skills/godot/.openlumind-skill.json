@@ -1,0 +1,16 @@
+{
+  "name": "godot",
+  "full": "gamedev-skills/awesome-gamedev-agent-skills",
+  "repoFull": "gamedev-skills/awesome-gamedev-agent-skills",
+  "owner": "gamedev-skills",
+  "branch": "d4b0e35550c55ae70bdfcab4ef5a0e94610438a9",
+  "commit": "d4b0e35550c55ae70bdfcab4ef5a0e94610438a9",
+  "dirPath": "skills/godot",
+  "destName": "godot",
+  "url": "https://github.com/gamedev-skills/awesome-gamedev-agent-skills/tree/d4b0e35550c55ae70bdfcab4ef5a0e94610438a9/skills/godot",
+  "license": "Apache-2.0",
+  "source": "bundled",
+  "catalogHint": "Godot 4.7 做 2D / 3D 游戏：GDScript、场景、移动、物理、动画、界面、音频、联机、导出、无头测试；做 Godot 项目前读，读了 IDE 自动装好 Godot、连上 Godot 工具",
+  "bundledHash": "7e167b355e991518bfb8c257359d3c15e6f44c6a401acaa1cc5a112eebfc546d",
+  "installedAt": 1791589990171
+}

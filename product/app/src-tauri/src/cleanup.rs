@@ -118,7 +118,7 @@ fn is_protected(path: &Path) -> bool {
         "settings.json",
         "session.json",
     ];
-    const NEVER_DIRS: &[&str] = &[".mrdayone", ".openlumind"];
+    const NEVER_DIRS: &[&str] = &[".openlumind", ".lumind"];
 
     let protected_component = path.components().any(|part| {
         let name = part.as_os_str().to_string_lossy();
@@ -506,7 +506,7 @@ mod tests {
             made.push(f);
         }
         made.push(base.clone());
-        let skills = tmp.join("project/.mrdayone/skills");
+        let skills = tmp.join("project/.openlumind/skills");
         std::fs::create_dir_all(&skills).unwrap();
         made.push(skills);
         let private = tmp.join(".openlumind/skills");
@@ -550,7 +550,7 @@ mod tests {
         // 真正的用户资产仍然必须被认出来，包括 SQLite 的伴生文件和备份形态。
         for p in [
             "/Users/x/.openlumind/skills",
-            "/Users/x/.mrdayone/settings.json",
+            "/Users/x/.openlumind/settings.json",
             "/Users/x/Library/Application Support/ai.openlumind/settings.json",
             "/Users/x/Library/Application Support/ai.openlumind/settings.json.bak",
             "/Users/x/Library/Application Support/ai.openlumind/conversations.sqlite3-wal",

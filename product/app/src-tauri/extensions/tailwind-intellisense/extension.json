@@ -1,5 +1,5 @@
 {
-  "id": "michael.tailwind-intellisense",
+  "id": "openlumind.tailwind-intellisense",
   "name": "Tailwind Helper",
   "version": "1.0.0",
   "description": "Tailwind utility cheatsheet and class counter for the active file.",

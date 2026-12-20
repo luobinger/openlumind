@@ -1,0 +1,16 @@
+{
+  "name": "diagnosing-bugs",
+  "full": "mattpocock/skills",
+  "repoFull": "mattpocock/skills",
+  "owner": "mattpocock",
+  "branch": "d81f3a183412e71a5b1e84ca21bc1a35eea03a60",
+  "commit": "d81f3a183412e71a5b1e84ca21bc1a35eea03a60",
+  "dirPath": "skills/engineering/diagnosing-bugs",
+  "destName": "diagnosing-bugs",
+  "url": "https://github.com/mattpocock/skills/tree/d81f3a183412e71a5b1e84ca21bc1a35eea03a60/skills/engineering/diagnosing-bugs",
+  "license": "MIT",
+  "source": "bundled",
+  "catalogHint": "难缠 bug 和性能回退的诊断循环：用户说「诊断一下 / 调试一下」，或报告东西坏了、抛错、测试挂了、变慢时用",
+  "bundledHash": "dcdde8d80be6278abfa32ee5879ccfe6a7a88c818c71d48a4d3c73cae1c18c4f",
+  "installedAt": 1791551889362
+}

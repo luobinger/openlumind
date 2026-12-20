@@ -6,7 +6,7 @@
 //! 同一个 `cargo test` 进程、同一个 crate，锁却是两把：
 //!
 //! * auth 的用例 `remove_var("HOME")` 之后断言 `auth_db_dir()` 走 USERPROFILE，中间 mcp
-//!   的用例把 HOME 设成临时目录 → `auth_db_dir()` 回 `/tmp/…/.michael_ide`，断言当场红；
+//!   的用例把 HOME 设成临时目录 → `auth_db_dir()` 回 `/tmp/…/.openlumind/auth`，断言当场红；
 //! * 反向则是 mcp 的 `mcp_user_config()` 读不到自己刚写下的 `mcp.json`。
 //!
 //! 症状正是 mcp 那段注释自己描述的「每次红的不是同一条」，只不过跨了模块，局部的锁看
@@ -84,10 +84,10 @@ mod tests {
     use super::EnvGuard;
 
     // 每条用例用自己的键，读也一律在锁里做：这几条用例之间不能自己再赛一次跑。
-    const A: &str = "MICHAEL_IDE_ENV_GUARD_PROBE_A";
-    const B: &str = "MICHAEL_IDE_ENV_GUARD_PROBE_B";
-    const C: &str = "MICHAEL_IDE_ENV_GUARD_PROBE_C";
-    const D: &str = "MICHAEL_IDE_ENV_GUARD_PROBE_D";
+    const A: &str = "OPENLUMIND_ENV_GUARD_PROBE_A";
+    const B: &str = "OPENLUMIND_ENV_GUARD_PROBE_B";
+    const C: &str = "OPENLUMIND_ENV_GUARD_PROBE_C";
+    const D: &str = "OPENLUMIND_ENV_GUARD_PROBE_D";
 
     #[test]
     fn the_guard_restores_what_was_there_before_the_case_not_before_the_last_write() {

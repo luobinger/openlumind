@@ -1,5 +1,5 @@
 {
-  "id": "michael.hanzi-counter",
+  "id": "openlumind.hanzi-counter",
   "name": "Hanzi Counter",
   "version": "1.0.0",
   "description": "Live Chinese-character / word / total counts for the active file in the status bar.",

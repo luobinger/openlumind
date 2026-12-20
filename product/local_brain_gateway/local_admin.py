@@ -51,7 +51,7 @@ ADMIN = {
     "created_at": "2026-01-01T00:00:00Z",
     "updated_at": "2026-01-01T00:00:00Z",
     "last_login_at": None,
-    "michael_compression": {"tier": "5m", "max_input_tokens": 5000000},
+    "openlumind_compression": {"tier": "5m", "max_input_tokens": 5000000},
     "team": None,
     "avatar": "/assets/superadmin-avatar.webp",
     "local": True,

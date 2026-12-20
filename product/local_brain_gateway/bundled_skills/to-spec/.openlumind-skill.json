@@ -1,0 +1,16 @@
+{
+  "name": "to-spec",
+  "full": "mattpocock/skills",
+  "repoFull": "mattpocock/skills",
+  "owner": "mattpocock",
+  "branch": "d81f3a183412e71a5b1e84ca21bc1a35eea03a60",
+  "commit": "d81f3a183412e71a5b1e84ca21bc1a35eea03a60",
+  "dirPath": "skills/engineering/to-spec",
+  "destName": "to-spec",
+  "url": "https://github.com/mattpocock/skills/tree/d81f3a183412e71a5b1e84ca21bc1a35eea03a60/skills/engineering/to-spec",
+  "license": "MIT",
+  "source": "bundled",
+  "catalogHint": "把当前对话整理成规格说明发到项目的工单系统，不再追问、只做综合；用户输入 /to-spec 调用",
+  "bundledHash": "d63ddc34a8417b465fb04200527ac4d1d29f2453a084c673fd6ca4b6bf15e643",
+  "installedAt": 1791551889362
+}

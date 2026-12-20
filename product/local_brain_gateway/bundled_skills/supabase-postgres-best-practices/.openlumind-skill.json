@@ -1,0 +1,16 @@
+{
+  "name": "supabase-postgres-best-practices",
+  "full": "supabase/agent-skills",
+  "repoFull": "supabase/agent-skills",
+  "owner": "supabase",
+  "branch": "544bfc56c89afe2b87b20017a59b2c6e9502a1fb",
+  "commit": "544bfc56c89afe2b87b20017a59b2c6e9502a1fb",
+  "dirPath": "skills/supabase-postgres-best-practices",
+  "destName": "supabase-postgres-best-practices",
+  "url": "https://github.com/supabase/agent-skills/tree/544bfc56c89afe2b87b20017a59b2c6e9502a1fb/skills/supabase-postgres-best-practices",
+  "license": "MIT",
+  "source": "bundled",
+  "catalogHint": "PostgreSQL（不限托管方）建表改表、字段类型、索引、迁移、RLS、触发器与函数、慢查询和连接问题；动 Postgres 之前先读",
+  "bundledHash": "26feab12048cbc26430cb0205125d5ddb901088c55cd2afd441a609dcad02186",
+  "installedAt": 1791551889362
+}

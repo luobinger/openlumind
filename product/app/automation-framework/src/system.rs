@@ -33,7 +33,7 @@ fn png_pixel_size(buf: &[u8]) -> Option<(u32, u32)> {
 #[cfg(target_os = "macos")]
 pub fn capture_screen_png(region: Option<(i32, i32, i32, i32)>) -> Result<Vec<u8>> {
     use std::io::Read;
-    let dir = std::env::temp_dir().join("mrdayone-screen");
+    let dir = std::env::temp_dir().join("openlumind-screen");
     std::fs::create_dir_all(&dir)
         .map_err(|e| Error::System(format!("建临时目录失败：{e}")))?;
     // 截图可能含密码、私信、密钥。0700：同机其他账户读不到。

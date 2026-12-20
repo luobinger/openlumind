@@ -1,0 +1,16 @@
+{
+  "name": "game-craft",
+  "full": "gamedev-skills/awesome-gamedev-agent-skills",
+  "repoFull": "gamedev-skills/awesome-gamedev-agent-skills",
+  "owner": "gamedev-skills",
+  "branch": "d4b0e35550c55ae70bdfcab4ef5a0e94610438a9",
+  "commit": "d4b0e35550c55ae70bdfcab4ef5a0e94610438a9",
+  "dirPath": "skills",
+  "destName": "game-craft",
+  "url": "https://github.com/gamedev-skills/awesome-gamedev-agent-skills/tree/d4b0e35550c55ae70bdfcab4ef5a0e94610438a9/skills",
+  "license": "Apache-2.0",
+  "source": "bundled",
+  "catalogHint": "游戏手感（震屏、打击停顿、缓动）、镜头、音效、素材制作、关卡、界面、存档、性能、敌人 AI，九种玩法类型和上架 itch / Steam；做游戏时配合引擎技能读",
+  "bundledHash": "ebdb0d792da4c57d135a047cb5da692cbc969d90d37e4e9a3a62e43c7a3fdc8e",
+  "installedAt": 1791589990171
+}
