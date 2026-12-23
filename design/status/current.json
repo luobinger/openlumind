@@ -1047,13 +1047,25 @@
       "url_scheme": "openlumind-next",
       "version": "1.2.0",
       "size": "78M",
+      "built_from_commit": "d123d679",
+      "built_at": "2026-12-23",
+      "signing": "adhoc (codesign --verify --deep --strict PASS)",
       "executables": {
-        "lumind-ide": "35M",
-        "openlumind-brain": "23M",
-        "automation-server": "10M",
-        "openlumind-browser-host": "9.1M"
+        "lumind-ide": "35M (d5b229fc0e366f05; previous cb3f7f90061767d4)",
+        "openlumind-brain": "23M (e052c8727123fd68; raw 0657a23b77ed2f78; rebuilt from latest models.py, track=next, resource_version=465f2e8f80ca5a4e1e2884f544981531f63b7a4ade3c992946a10f8d9adfd787, files=1458, tools=92, skills=116, chunks=510)",
+        "automation-server": "10M (96716d6450c06c44; reused unchanged track=next sidecar, diff=0)",
+        "openlumind-browser-host": "9.0M (fa3f388ec34e5709; reused unchanged track=next sidecar, diff=0)"
       },
-      "smoke_status": "主仓 18787 端口冒烟汇报通过；尚未替代正式版、尚未完成真机全链路验收",
+      "independence_scan_d123d679": {
+        "rules_sha256": "44b661ec18941c456903f89205f9cd429f3fb8425ae2fb041929b6366d9e756f",
+        "source_phase": "PASS (5243 files, 0 blocking, 0 missing, 2 exact-exemption)",
+        "bundle_phase": "rc=1, 26 blocking items (report: .git/next-audit/bundle-d123d679-report.json; automation-server 0, lumind-ide 4 [un-analyzed offsets vs prior 5], openlumind-brain 16 and openlumind-browser-host 6 CPython/certifi/blocklist literals)"
+      },
+      "static_parity_2026_12_23": {
+        "static_business_ipc": "242/557 (43.4%)",
+        "tool_contract": "15 complete / 18 partial / 59 missing (total 92, loadable=0)"
+      },
+      "smoke_status": "新 d123d679 隔离包尚未重新冒烟或真机验收；旧包曾汇报 18787 冒烟通过",
       "replaces_formal_app": false,
       "device_accepted": false
     },
