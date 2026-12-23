@@ -499,8 +499,12 @@ def _update_unlocked(model: dict) -> dict:
         proxy = validate_proxy_url(model.get("proxy"))
     else:
         proxy = str(old.get("proxy") or "").strip()
+    if "group" in model:
+        group_name = str(model.get("group") or "").strip() or "自定义模型"
+    else:
+        group_name = str(old.get("group") or "自定义模型").strip() or "自定义模型"
     item = {
-        "id": mid, "group": str(model.get("group") or old.get("group") or "自定义模型").strip(),
+        "id": mid, "group": group_name,
         "name": str(model.get("name") or old.get("name") or mid).strip(),
         "baseUrl": _local_base(), "protocol": proto,
     }
@@ -514,7 +518,10 @@ def _update_unlocked(model: dict) -> dict:
         item["proxy"] = proxy
     if upstream:
         item["upstreamBase"] = upstream
-    upstream_model = str(model.get("upstreamModel") or old.get("upstreamModel") or "").strip()
+    if "upstreamModel" in model:
+        upstream_model = str(model.get("upstreamModel") or "").strip()
+    else:
+        upstream_model = str(old.get("upstreamModel") or "").strip()
     if upstream_model:
         item["upstreamModel"] = upstream_model
     provider = provider_preferences(model.get("provider", old.get("provider")))

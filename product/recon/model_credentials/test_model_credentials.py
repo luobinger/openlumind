@@ -320,6 +320,25 @@ class RegistryTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     models.update_model({"id": "opus5", **bad_fields})
 
+    def test_group_upstream_model_and_proxy_explicit_clear_semantics(self):
+        # 前端字段留空即显式清空；未提交该字段时必须保留旧值。
+        created = self.add(id="fields", group="中转 A", proxy="http://127.0.0.1:7890")
+        self.assertEqual(created["group"], "中转 A")
+        self.assertEqual(created["upstreamModel"], "actual-model")
+        self.assertEqual(created["proxy"], "http://127.0.0.1:7890")
+
+        kept = models.update_model({"id": "fields", "name": "renamed"})
+        self.assertEqual(kept["group"], "中转 A")
+        self.assertEqual(kept["upstreamModel"], "actual-model")
+        self.assertEqual(kept["proxy"], "http://127.0.0.1:7890")
+
+        cleared = models.update_model({
+            "id": "fields", "group": "", "upstreamModel": "", "proxy": "",
+        })
+        self.assertEqual(cleared["group"], "自定义模型")
+        self.assertNotIn("upstreamModel", cleared)
+        self.assertNotIn("proxy", cleared)
+
     def test_sibling_model_reuses_group_credential_and_protects_shared_ref(self):
         # 缺陷 1：同组编辑新增模型时，表单密钥是占位符不传 upstreamKey；
         # 网关必须按同 upstreamBase（优先同 group）复用已有有效 credentialRef，
