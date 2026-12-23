@@ -409,3 +409,21 @@ xcrun objdump --disassemble --start-address=0x1001afc5c --stop-address=0x1001afc
   - 纯源码构建与静态门禁：`typecheck:next` **0 错误**、`verify:ipc` **557/557**、`verify:arch` **368 文件 0 违规**、`build:next`（`main-DggygEk9.js`、`AgentTab-ksHZIEE4.js`、`SecurityTab-Dm-VOPIT.js`、`GeneralTab-CyZUGf2i.js`、`EditorTab-CYZlovf8.js`、`AppearanceTab-CnvXOxDg.js`、`ModelDialog-C6BVXhXO.js`）+ `verify-next-build` **OK**。
   - 全量 `npm test`：**373 文件 / 5349 项 / 161 suites：5348 通过 / 0 失败 / 1 预期跳过（55.0s）**。
   - 离线门禁 `run_offline.sh`：**105 文件 / 1074 Python + 19 Node = 1093/1093 ALL GREEN**；`test_doc_links` **3/3**、`test_status_consistency` **2/2**、`test_repo_hygiene` **3/3**；`build_next_app.sh --dry-run` 通过；`next_acceptance.txt` 保持 `pending`；`git diff --check` 零错误。
+
+## 17. 2026-12-23 R03 对话与智能体清点及 4 项修复（未重编隔离包）
+
+代码与测试已提交于 `feat/frontend-pure-source` @ `b4835c05`（`b4835c05ca7d5fc8813ded24cfe7340feba5ec3c`）。遵照用户“不要频繁的重构打包”要求，**未重编隔离包**（现有留存包仍为 `ffa4e6e8`，源自 `eb64ae5e`）。
+
+- **清点文档**：新增 [`design/frontend-next/r03-chat-agent-inventory.md`](../frontend-next/r03-chat-agent-inventory.md)，对照 `main` `6dc2a70e` 的 `ol_chat_storage.js`、`ol_chat_media.js`、`ol_context_wave3.js`，覆盖全量 R03 模块与 S04 / S05 / S08 及双布局六格记录（缺日常正式版原图，外观列统一标「未执行」）。
+- **4 项真实缺陷修复**：
+  1. **单轮审批拒绝防骚扰守卫与空转熔断**：从 `toolLoop.ts` 拆出 `features/agent/toolCallProfile.ts`（393 行，`toolLoop.ts` 从 1198 行降至 **864 行**，保留 `toAgentToolCall` 与 `delete sanitized.mcpReadOnly`）；新建 `features/agent/approvalDenialGuard.ts`（176 行，`normalizeTargetKey` + `createTurnApprovalDenialGuard`）接入 `toolLoop.ts` / `toolLoopTypes.ts`。首轮定向回归捕获两处强契约冲突（`AW63` 要求无本地路径动态 MCP 拒绝后下一轮仍可复批；`E2` 要求同批 7 个不同写入逐次弹窗 7/7），遂修正为「仅锁定带真实路径目标的写操作与命令 + 按跨轮连续拒绝轮数 `maxUserDenialsPerTurn`（默认 2 轮）封顶 + 连续 2 轮全自动拒绝即熔断 `break`」，完全保留 `AW63` / `E2` / `ask` 逐次审批 / 只读放行契约。
+  2. **透明截图 JPEG 压缩垫白底**：`features/chat/ui/attachments.ts` 在两处 `ctx.drawImage`（主尺寸与二次 `0.7` 缩放）前补齐 `ctx.fillStyle = "#ffffff"; ctx.fillRect(...)`（对齐 `ol_chat_media.js`）。
+  3. **`ComposerOptions` IME Esc 保护**：`features/chat/ui/ComposerOptions.tsx` 补齐 `!isImeComposing(event)`。
+  4. **拒绝卡片与审批弹窗可读中文提示**：`ToolCallCard.tsx` 对 `USER_DENIED` 显示「用户已拒绝审批：」（其他仍为「安全门禁拦截：」）；`ApprovalDialog.tsx` 新增 `formatApprovalGateReason`（仅展示映射，不修改原 `gateReason` 数据字段）。
+- **测试、变异与门禁实跑（未重编隔离包）**：
+  - 新增 `product/app/test/next-r03-chat-agent-parity.test.mjs`（8 项，含 `5d` 同批多文件写入各问 1 次与跨轮锁定）。11 文件定向回归 **165/165 通过**（含 `AW63`、`E2`、`agent-approval-policy`、`p3-loopback-e2e`、`memory-subagent`、`plan-mode-next`、`chat-attachments`、`next-ui-phase2/5/audit-fixes`）。
+  - `/tmp` 隔离副本变异校验 **3/3 全部捕获转红**（禁用 `deniedWriteTargets.has`、移除 `autoDeniedRounds >= 2` 熔断、移除主尺寸 `ctx.fillRect`）。
+  - `typecheck:next` **0 错误**、`verify:ipc` **557/557**、`verify:arch` **370 文件 0 违规**、`build:next`（`1.10s`，`main-CYSJR-Yu.js`、`AgentTab-Bwb925JY.js`、`SecurityTab-CRlZ-B-a.js`、`GeneralTab-BVsI1Lhv.js`、`EditorTab-D-ecSmhn.js`、`AppearanceTab-BD_BkLEs.js`、`ModelDialog-CKzGdy-S.js`）+ `verify-next-build` **OK**。
+  - 主仓 `verify:independence --phase source`（只读 `rules-v3.json` `44b661ec…`）返回 76 blocking（70 项既有 `automation-framework/target/debug/` 构建产物 + 6 项 `active`，未改规则文件，未逐条展开 `--json`）。
+  - 全量 `npm test`：**374 文件 / 5357 项 / 162 suites：5356 通过 / 0 失败 / 1 预期跳过（56.8s）**。
+  - 离线门禁 `run_offline.sh`：**105 文件 / 1074 Python + 19 Node = 1093/1093 ALL GREEN**；`test_doc_links` **3/3**、`test_status_consistency` **2/2**、`test_repo_hygiene` **3/3**；`build_next_app.sh --dry-run` 通过；`next_acceptance.txt` 保持 `pending`；`git diff --check` 零错误。

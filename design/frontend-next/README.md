@@ -8,7 +8,7 @@ source_of_truth: product/app/src-next/
 
 本专区是 OpenLumind 前端纯源码化重构（`product/app/src-next/`，分支 `feat/frontend-pure-source`）的独立权威文档集，配套决策记录见 [ADR-009](../decisions/ADR-009_pure-source-frontend-microkernel.md)。
 
-**当前复刻任务**　先读[原版界面复刻方案与执行交接](original-app-parity.md)、[R00 静态基准与入口清点表](r00-baseline-inventory.md)、[R02 窗口壳层与双布局对照清点表](r02-window-layout-inventory.md)与[R04 全设置逐字段清点与消费者矩阵](r04-settings-inventory.md)，按 R00–R08 分工。当前已完成 R00 静态清点、R01 自定义模型六项补差（含 `cae72887` 凭据名修复）、R04 全 20 个设置页 + `QuickSettings` 逐字段清点/多窗口同步修复与三项细节收口（`voiceStyle` 4 档、`general.reset.detail` 文案补齐、`openlumind.locale` 跨窗口同步），以及 R02 窗口壳层与双布局清点及跨工作区编辑器干净标签防串位修复（`editorStore.pruneWorkspaceTabs`，`2311a802`）；缺日常正式版实机截图，整机像素对照仍未验收。
+**当前复刻任务**　先读[原版界面复刻方案与执行交接](original-app-parity.md)、[R00 静态基准与入口清点表](r00-baseline-inventory.md)、[R02 窗口壳层与双布局对照清点表](r02-window-layout-inventory.md)、[R03 对话与智能体清点与验收表](r03-chat-agent-inventory.md)与[R04 全设置逐字段清点与消费者矩阵](r04-settings-inventory.md)，按 R00–R08 分工。当前已完成 R00 静态清点、R01 自定义模型六项补差（含 `cae72887` 凭据名修复）、R04 全 20 个设置页 + `QuickSettings` 清点/多窗口同步修复与三项细节收口、R02 窗口双布局清点与跨工作区编辑器干净标签防串位修复（`2311a802`），以及 R03 对话与智能体清点与 4 项修复（单轮审批拒绝防骚扰守卫、透明图 JPEG 垫白底、`ComposerOptions` IME Esc 保护、`ToolCallCard`/`ApprovalDialog` 中文提示，`b4835c05`）；缺日常正式版实机截图，整机像素对照仍未验收。
 
 **隔离桌面版需求与规划**　先读[隔离桌面版需求与验收](next-requirements.md)，再按[开发计划](next-development-plan.md)核对候选包，用同一份求和项目记录从聊天到文件、测试与重启的实际结果。下方各批次记录只描述对应时点。
 

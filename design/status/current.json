@@ -22,16 +22,16 @@
   "data_backup_dir": "~/openlumind-backups/pre-cutover-20261219-075448",
   "rollback_backup": "~/Applications/OpenLumind.app.bak-20261219-080104",
   "latest_session_log": "design/status/session_log_2026-12-21_独立化收口_隔离包构建与扫描门禁全链对齐.md",
-  "latest_session_title": "2026-12-23 R04 细节收口（voiceStyle 4 档/重置文案/跨窗口语言）与 R02 窗口双布局清点及跨工作区编辑器防串位修复",
+  "latest_session_title": "2026-12-23 R03 对话与智能体清点及 4 项修复（单轮审批拒绝防骚扰守卫/JPEG 垫白底/IME Esc/中文拒绝提示）",
   "source_branch": "feat/frontend-pure-source",
   "active_worktree_branch": "feat/frontend-pure-source",
   "active_worktree_base_commit": "bb9be30c",
   "source_base_commit": "802732af",
-  "latest_code_commit": "2311a802ca2bdac755aabbe29ce8093b643a35e7",
-  "status_closeout_commit": "R04 细节收口与 R02 窗口双布局清点及 editorStore.pruneWorkspaceTabs 修复提交于 feat/frontend-pure-source（2311a802），未推送、未重编隔离包。",
+  "latest_code_commit": "b4835c05ca7d5fc8813ded24cfe7340feba5ec3c",
+  "status_closeout_commit": "R03 对话与智能体清点与 4 项修复提交于 feat/frontend-pure-source（b4835c05），未推送、未重编隔离包。",
   "head_policy": "当前开发主线为 feat/frontend-pure-source（备份推送至 origin/feat/frontend-pure-source）；dev/origin/dev 维持 b46392ec，main/origin/main 维持冻结 6dc2a70e；正式验收标记 product/scripts/next_acceptance.txt 维持 pending（rc=6）。",
   "source_delivery": "本轮自定义模型与双布局实测见 original_app_parity，原版对照未验收。此前记录如下。已完成纯源码 Next 前端切链、UI U1–U5、审核 P1–P3、N04、U0 两批对照及修复、会话自动恢复、list_dir(\".\") 修复、补测续跑分段（7adcf740）、状态文档归档瘦身（8dd9f317）、git(action=\"worktree\")（cc96f8f1）、独立性扫描三项 fail-closed 增强（4c6353f3/304fee95）、terminal.keys 与 browser 18 项新增动作（41b676a8/5598c6e0/2eac6307）、search glob/context（954a2ccb）、worktree/probe_env/download_file（0bab4b7e）、QuickOpenDialog/Sidebar aria-modal（4d58970c/811af5e0）、隔离包 3203f9dd 与全面测试，以及 extraCatalogTools 6 项高频工具接通（92=23/19/50）；未重装正式版。",
-  "source_vs_installed": "最新代码含 cae72887（SECRET_VAULT_BAD_NAME 修复）、R04 多窗口同步与细节收口（voiceStyle 4 档/重置文案/subscribeLocaleStorage）及 R02 跨工作区编辑器防串位修复（editorStore.pruneWorkspaceTabs，2311a802），未重编隔离包。现有留存隔离包 ffa4e6e8 源自 eb64ae5e，不含 cae72887、R04 与 R02，包内扫描仍有 24 阻断（22 PyInstaller + 2 @0x1afc68 ARM64 指令碰撞）。默认路径 b6752198 与历史 73c4aaa6 未覆盖。正式包 83258131 本机常用路径未检出。正式门禁 pending。",
+  "source_vs_installed": "最新代码含 cae72887（SECRET_VAULT_BAD_NAME 修复）、R04 多窗口同步与细节收口、R02 跨工作区编辑器防串位修复（2311a802）及 R03 单轮审批拒绝防骚扰守卫/透明图 JPEG 垫白底/IME Esc/中文提示（b4835c05），未重编隔离包。现有留存隔离包 ffa4e6e8 源自 eb64ae5e，不含 cae72887、R04、R02 与 R03，包内扫描仍有 24 阻断（22 PyInstaller + 2 @0x1afc68 ARM64 指令碰撞）。默认路径 b6752198 与历史 73c4aaa6 未覆盖。正式包 83258131 本机常用路径未检出。正式门禁 pending。",
   "branch_freeze": {
     "since": "2026-12-15",
     "scope": [
@@ -75,13 +75,13 @@
   "archived_handoff_snapshot": "design/archive/status_snapshots/HANDOFF_pre_slim_2026-12-23.md",
   "latest_verified_measurements": {
     "verified_at": "2026-12-23",
-    "commit": "2311a802 (R04 details closeout + R02 window/layout inventory & editorStore.pruneWorkspaceTabs; ffa4e6e8 bundle NOT rebuilt per user instruction)",
-    "targeted_contract_tests": "next-r04-settings-parity (13) + next-r02-layout-parity (8): 21/21 passed; 3/3 isolated mutations caught (prior R04 batch: 68/68 & 3/3; R01+vault: 58/58 & 5/5)",
-    "npm_test": "5349 tests / 161 suites / 5348 passed / 0 failed / 1 skipped (55.0s, requires explicit A-track fixture)",
+    "commit": "b4835c05 (R03 chat/agent inventory & 4 fixes incl. approvalDenialGuard; ffa4e6e8 bundle NOT rebuilt per user instruction)",
+    "targeted_contract_tests": "11 files (next-r03-chat-agent-parity 8 + agent-approval-policy + audit-AW63-search-tools + audit-E2-tool-contract + p3-loopback-e2e + memory-subagent + plan-mode-next + chat-attachments + next-ui-phase2/5/audit-fixes): 165/165 passed; 3/3 isolated R03 mutations caught (prior R04+R02: 21/21 & 3/3; R01+vault: 58/58 & 5/5)",
+    "npm_test": "5357 tests / 162 suites / 5356 passed / 0 failed / 1 skipped (56.8s, requires explicit A-track fixture)",
     "typecheck_next": "0 errors",
     "verify_ipc": "557/557 (77 modules, 0 cycles, 0 drift)",
-    "verify_arch": "368 files / 0 violations",
-    "build_next": "OK main-DggygEk9.js, AgentTab-ksHZIEE4.js, SecurityTab-Dm-VOPIT.js, GeneralTab-CyZUGf2i.js, EditorTab-CYZlovf8.js, AppearanceTab-CnvXOxDg.js, ModelDialog-C6BVXhXO.js (verify-next-build OK). ffa4e6e8 bundle still built from eb64ae5e; cae72887, R04 and R02 not yet rebuilt per user instruction.",
+    "verify_arch": "370 files / 0 violations (toolLoop.ts 864 lines)",
+    "build_next": "OK 1.10s main-CYSJR-Yu.js, AgentTab-Bwb925JY.js, SecurityTab-CRlZ-B-a.js, GeneralTab-BVsI1Lhv.js, EditorTab-D-ecSmhn.js, AppearanceTab-BD_BkLEs.js, ModelDialog-CKzGdy-S.js (verify-next-build OK). ffa4e6e8 bundle still built from eb64ae5e; cae72887, R04, R02 and R03 not yet rebuilt per user instruction.",
     "isolated_bundle_ffa4e6e8": {
       "built_from_commit": "eb64ae5e6bcc9f8808315ef722fd833acad74418",
       "bundle_path": "product/app/target-next/parity-20261223-ffa4e6e8/OpenLumind Next.app",
@@ -107,7 +107,7 @@
       ],
       "desktop_bug_found_and_fixed_in_source": "SECRET_VAULT_BAD_NAME on keyed custom model save (ol_model_custom:model-ab8ce220); fixed in cae72887 (unit+mutation verified, pending next batched bundle rebuild)",
       "minor_observations": [
-        "Desktop Agent retried approval 4 extra times after initial deny before stopping (all denied, zero side effects)",
+        "Desktop Agent retried approval 4 extra times after initial deny before stopping (all denied, zero side effects; fixed in source b4835c05 via approvalDenialGuard.ts + toolLoop.ts circuit breaker, pending next batched bundle rebuild)",
         "Switching workspace from sum-desktop to sum-ide kept sum-desktop/sum.mjs tab open until restart (fixed in source 2311a802 via editorStore.pruneWorkspaceTabs, pending next batched bundle rebuild)"
       ]
     },
@@ -980,7 +980,7 @@
   "original_app_parity": {
     "plan": "design/frontend-next/original-app-parity.md",
     "as_of": "2026-12-23",
-    "source_head": "2311a802ca2bdac755aabbe29ce8093b643a35e7",
+    "source_head": "b4835c05ca7d5fc8813ded24cfe7340feba5ec3c",
     "uncommitted": false,
     "reference_local_main": "6dc2a70e8ca07cc82ccf044cbe9f8b25e1e6aa42",
     "remote_main_model_dialog_blob": "86957ace069225565644af02d126eb9ce8f6dda6",
@@ -1011,12 +1011,29 @@
     "instance_closed": true,
     "release_gate": "pending",
     "next": [
-      "推进 R03 对话与智能体复刻（重点排查 ffa4e6e8 观察到的拒绝写审批后模型重试 4 次）",
-      "集中重编一次隔离包统一复验 cae72887（带密钥保存/跨源清密钥）、R04 多窗口同步与 R02 跨工作区标签清理",
+      "拍板集中重编一次隔离包统一真机复验 cae72887（带密钥保存/跨源清密钥）、R04 多窗口同步、R02 跨工作区标签清理与 R03 拒绝防骚扰，或先推进 R05 编辑器与工具面板",
       "R00 同场景原版采集及双向清点（需日常正式版）",
       "复核包内扫描，保留现有门禁",
       "R05–R08 其余界面逐屏复刻"
     ],
+    "r03_chat_agent": {
+      "doc": "design/frontend-next/r03-chat-agent-inventory.md",
+      "test": "product/app/test/next-r03-chat-agent-parity.test.mjs",
+      "test_cases": 8,
+      "scenarios_covered": [
+        "S04",
+        "S05",
+        "S08"
+      ],
+      "fixed_defects": [
+        "Split toolCallProfile.ts (toolLoop.ts 1198 -> 864 lines) and added approvalDenialGuard.ts (round-scoped consecutive denial cap default 2, target-locked writes with real paths + commands, 2-round auto-denied break, preserves E2 7/7 batch prompts & AW63 dynamic MCP retry)",
+        "attachments.ts compressImageDataUrl fills #ffffff backdrop before both drawImage calls (matches ol_chat_media.js)",
+        "ComposerOptions.tsx guards Escape dismissal with !isImeComposing(event)",
+        "ToolCallCard.tsx distinguishes USER_DENIED label; ApprovalDialog.tsx adds formatApprovalGateReason display mapping without mutating request.gateReason"
+      ],
+      "visual_parity": "not_run (missing installed official app screenshots)",
+      "bundle_rebuilt": false
+    },
     "r04_settings_inventory": {
       "doc": "design/frontend-next/r04-settings-inventory.md",
       "test": "product/app/test/next-r04-settings-parity.test.mjs",
