@@ -755,10 +755,10 @@
   "rollback_backup": "~/Applications/OpenLumind.app.bak-20261219-080104",
   "frontend_pure_source_2026_12_21": {
     "verified_at": "2026-12-23",
-    "status": "committed_locally_ahead_9_isolated_app_smoked_not_device_accepted",
-    "head_commit": "9e3df5673c03a20d3b7aa718055f1b27dba5ff32",
-    "head_short": "9e3df567",
-    "ahead_of_origin": 9,
+    "status": "committed_locally_ahead_12_isolated_app_smoked_npm_test_green_not_device_accepted",
+    "head_commit": "6284befa25791ff50b612e524a2592a7126d0af2",
+    "head_short": "6284befa",
+    "ahead_of_origin": 12,
     "commit_window_from_2e35dbbd": {
       "total": 152,
       "non_merges": 107,
@@ -1049,6 +1049,21 @@
         "8 项独立 Chromium 浏览器交互与 16 组视觉矩阵",
         "补齐外部独立性规则文件后的源码独立性扫描"
       ]
+    },
+    "npm_test_baseline_chromium_2026_12_23": {
+      "verified_at": "2026-12-23",
+      "commit": "6284befa",
+      "chromium": "chromium_headless_shell-1237 (152.0.7977.8) + ffmpeg-1011 in ~/Library/Caches/ms-playwright/",
+      "playwright_core": "1.63.0-alpha-2026-08-05 (~/.npm-global/lib/node_modules/@playwright/cli/node_modules/playwright-core)",
+      "fixes": [
+        "7b3774d8: test/helpers/browser.mjs dedupe react/react-dom and restrict optimizeDeps.entries to src-next/index.html + test/**/index.html (prevents Vite scanning leftover target/next-n01.Z3jMnx copy; metadata refs 6 -> 0)",
+        "6284befa: test/ui7-interaction.test.mjs:198 switched from hidden preference JSON import to visible controls (dark, desktop layout, 110% zoom, Control+Shift+k shortcut, en-US) and asserts input[type=file] count is 0"
+      ],
+      "result": "5294 tests / 146 suites: 5293 passed / 0 failed / 1 skipped (53.0s)",
+      "skipped_item": "real packaged A CLI receives frozen host events and rejects an incomplete required group (requires explicit read-only A-track resource path)",
+      "log_path": "/tmp/ol_npm_test_green.log",
+      "previous_baseline": "5294 tests: 5251 passed / 8 failed (missing standalone Chromium) / 35 skipped",
+      "note": "Does not substitute for U0-U6 side-by-side screenshots, real model, or native desktop acceptance."
     },
     "isolated_next_app": {
       "path": "/Users/luobinger/projects/10.openlumind/product/app/target-next/release/bundle/macos/OpenLumind Next.app",
