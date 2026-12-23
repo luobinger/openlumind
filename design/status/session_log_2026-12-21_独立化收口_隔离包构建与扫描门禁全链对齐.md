@@ -1,6 +1,6 @@
 ---
 status: active
-verified_at: 2026-12-21
+verified_at: 2026-12-23
 source_of_truth: design/status/current.json
 ---
 
@@ -288,3 +288,47 @@ source_of_truth: design/status/current.json
 - 三项 fail-closed 增强已提交为 `4c6353f3`（凭据扫描 0 命中）。
 - `product/scripts/build_next_app.sh` 已接入自动查找 `$TARGET_DIR/$BUILD_MODE/build/` 下最新且 `mtime >= BUILD_START_MS` 的 `tauri-codegen-assets` 目录（兼容 Cargo `lumind-ide/*/out/tauri-codegen-assets` 与 `lumind-ide-*/out/tauri-codegen-assets` 两种布局）并透传 `--codegen-assets-dir`；同时支持可选环境变量 `OPENLUMIND_TRUSTED_RUNTIME_MANIFEST`（及 `OPENLUMIND_TRUSTED_RUNTIME_MANIFEST_SHA256`）。
 - 使用实际构建目录 `product/app/target-next/release/build/lumind-ide/dd9d03252a2fb245/out/tauri-codegen-assets`（206 资产）复扫 `215d7f7e`：`missingCoverage=0`、`partialCoverage=0`，**包内阻断 `26 → 2 → 0`**（`third-party-static-dict=2`、`compressed-verified-asset=2`、`third-party-runtime=20`、`guard-denylist=51`、`exact-exemption=6`）；仅剩 6 项主仓根目录 Git 已忽略的 `.DS_Store`。
+
+## 13. 原版复刻交接与双布局真模型验收（2026-12-23）
+
+**接手入口**　[原版复刻方案](../frontend-next/original-app-parity.md)。基于 `bb9be30c` 的源码与测试已本地提交为 `30c74251`，含模型页和专用样式两个新源码文件。历史主程序 `b6752198` 用于早期问题复现，当时中文选择器请求在 WebKit 抛 Type error。旧包的拒绝、补测和恢复结果没有沿用为本轮通过。
+
+### 13.1 实现与前端验证
+
+- 自定义模型的入口、字段及分组按 main 的模型弹窗重排，支持空密钥本地 HTTP 发现和真实测试调用。请求体保留已有模型选择器，不能安全写入请求头时省略该头。新增中文名称自动派生稳定 ASCII ID。四个回归守卫分别重引入旧请求头、旧 ID、同名覆盖、旧发现路径，临时副本 4/4 按预期变红。
+- 首轮全量前端回归有 18 项失败，涉及模型菜单定位、设置搜索、IME、索引、超时及独立性测试环境。修复相关源码和测试，完整复跑时不向自建规则夹具注入外部扫描环境。5316 项中通过 5315，失败 0，需显式 A 轨包的 1 项跳过。未修改 Rust，未重跑 Rust 全量。离线套件 105 文件，1074 条 Python 断言与 19 条 Node 断言共 1093/1093 通过，独立的可选上游探针跳过。
+- 受信规则下隔离副本 `verify:next`、`build:next` 通过。IPC 557/557，架构 368 文件零违规。静态 `audit-next-ipc.mjs --json` 的 current.count 为 270/557，不表示逐项真机通过。主仓与实测包构建副本的 src-next 目录逐文件相同。
+
+### 13.2 隔离包及扫描阻断
+
+- 实测包留存于 `product/app/target-next/parity-20261223-73c4aaa6/OpenLumind Next.app`。主程序 SHA-256 为 `73c4aaa6aa8703a6e18de3049ad7e15f21d8d1c9a288374abc57bff36c62e1c2`，`ai.openlumind.next`，本机 Lumind Local Signing 深度严格签名检查通过。核对嵌入的 Brotli 数据与 `main-C6JkSSAC.js`、`ModelDialog-jbAT3R6T.js`、`main-KVTtXqgh.css` 匹配。默认旧包与正式目录均未覆盖。
+- 构建脚本最终返回失败。源码阶段 0 阻断，实测包扫描为 brand 和 legacy-path 各 1 项。临时诊断仅记录偏移，二者对应同一段 3 字节 ASCII，文件偏移 1768552（0x1afc68）。`otool -l` 和下述命令确认其处于 `__TEXT,__text` 的一条 ARM64 `bl` 指令。证据支持指令字节误报，原门禁依旧判失败。另一次目录结构复编生成 `277806bb…`，该次未自动选中 codegen 资产目录，报告 4 阻断，未用于桌面验收。
+- 接手时按原规则复核扫描。若另行处理扫描器，先以真实指令、同字节文本常量、混合二进制和损坏包建立正反例，确保真实字符串仍阻断。不得按名称、偏移或整段代码区直接豁免。未改扫描器、规则文件或正式验收状态。
+
+```sh
+app="product/app/target-next/parity-20261223-73c4aaa6/OpenLumind Next.app"
+bin="$app/Contents/MacOS/lumind-ide"
+shasum -a 256 "$bin"
+codesign --verify --deep --strict "$app"
+xcrun objdump --disassemble --start-address=0x1001afc5c --stop-address=0x1001afc74 "$bin"
+```
+
+### 13.3 真实调用证据
+
+仅使用临时 HOME、临时求和项目、本机空密钥代理和指定模型。通过 macOS 辅助功能操作签名桌面窗口。以下结果按实测包记录，尚缺原版并排截图。
+
+| 场景 | 观察与结论 |
+|---|---|
+| 对话布局旧中文 ID | 选择 Agent，旧 `custom:Agent自定义回归` 调用 read_file 已执行，回显正确代码 |
+| 对话布局新增 | 输入「智能体验收」和本机地址，密钥留空，拉取到指定模型，勾选后测试调用通过，添加并设为当前，记录 `custom:auto-deepseek-v4.1-flash`。重启选中项保留并能执行根目录测试 |
+| 首次启动异常 | 外层 sandbox-exec 与应用内置沙箱叠加，模型修复文件后命令报 sandbox_apply exit 71。正常启动同一签名包，沿用临时 HOME、应用内置沙箱和逐次审批，复测命令 exit 0 |
+| 编辑器新增 | 「编辑验收」手填「求和助手」，上游设为指定模型。保存生成 `custom:model-4ac11017`，激活后真实读文件成功 |
+| 两布局分别测试 | Ask 均回答 5 和 −1。Plan 返回只读计划，样本未变化。Agent 各从减法故障和 1 条失败开始，分别经 edit_file 审批、根目录 bash 测试审批，在同轮完成加法修复，`node --test sum.test.mjs` 返回 exit 0、1 通过、0 失败。与正确样本目录对比无差异 |
+| 公开搜索 | Desktop Agent 调用 web_search 查 Python 公开官网，回执合并 10 条，仅 Bing 有结果，返回 python.org。未核验其它搜索来源 |
+| 结束状态 | 已退出测试实例，18787 已释放。安装、发布、正式验收均未执行，pending 保持原值 |
+
+现场线索仅在本机临时目录，可能随系统清理消失。构建和回归日志位于 `/private/tmp/ol-ui.JKjVOc` 的 build2.log、build3.log、trace.log、npm2.log。窗口记录位于 `/private/tmp/ol-next-e2e-130ec439.ALLcMX` 的 desktop-old-id-ui2.ax、test-ui2.ax、activated-ui2.ax、restart-ui2.ax、retest-ui2.ax、ide-read-ui2.ax、desktop-chain3-ui2-done.ax、ide-chain-ui2-done.ax、desktop-search-ui2.ax。额外构建副本 `/private/tmp/ol-next-build-bb9be30c.5qWh4W` 仅用于复现。临时副本留待按项目规则清理，不纳入 Git。
+
+### 13.4 未完成项
+
+先按 R00 补基准，再按 R01 检查整组编辑、网关七页、官方订阅适用性、价格表与抽屉、非本机路由、多凭据和保存失败重试。R02–R08 另按清单推进。尚缺两端同图、全设置读写实效、完整原生场景、负数与零边界、当前包的拒绝及复验矩阵。全 APP 复刻和正式发布均未验收。

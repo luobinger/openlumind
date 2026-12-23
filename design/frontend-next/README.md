@@ -1,6 +1,6 @@
 ---
 status: active
-verified_at: 2026-12-21
+verified_at: 2026-12-23
 source_of_truth: product/app/src-next/
 ---
 
@@ -8,7 +8,9 @@ source_of_truth: product/app/src-next/
 
 本专区是 OpenLumind 前端纯源码化重构（`product/app/src-next/`，分支 `feat/frontend-pure-source`）的独立权威文档集，配套决策记录见 [ADR-009](../decisions/ADR-009_pure-source-frontend-microkernel.md)。
 
-**下一轮规划（草案）**　先读[隔离桌面版需求与验收](next-requirements.md)，再按[开发计划](next-development-plan.md)核对候选包，用同一份求和项目记录从聊天到文件、测试与重启的实际结果。下方各批次记录只描述对应时点。
+**当前复刻任务**　先读[原版界面复刻方案与执行交接](original-app-parity.md)，按 R00–R08 分工。当前优先核对对话布局下的智能体模型入口与全设置清单。
+
+**隔离桌面版需求与规划**　先读[隔离桌面版需求与验收](next-requirements.md)，再按[开发计划](next-development-plan.md)核对候选包，用同一份求和项目记录从聊天到文件、测试与重启的实际结果。下方各批次记录只描述对应时点。
 
 > **物理隔离与旧链退役**：
 > - 本专区**仅描述纯源码新轨**（`src-next/`、`vite.next.config.ts`、`tsconfig.next.json`、`dist-next/`）。

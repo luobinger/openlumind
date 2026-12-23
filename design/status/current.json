@@ -22,16 +22,16 @@
   "data_backup_dir": "~/openlumind-backups/pre-cutover-20261219-075448",
   "rollback_backup": "~/Applications/OpenLumind.app.bak-20261219-080104",
   "latest_session_log": "design/status/session_log_2026-12-21_独立化收口_隔离包构建与扫描门禁全链对齐.md",
-  "latest_session_title": "2026-12-23 收口：extraCatalogToolsPart2 接通第 2 批 6 个现成 Rust IPC 工具（92=25/23/44，52.2% 首次过半）",
+  "latest_session_title": "2026-12-23 自定义模型双布局实测、原版复刻 R00–R08 交接，隔离包扫描未通过",
   "source_branch": "feat/frontend-pure-source",
   "active_worktree_branch": "feat/frontend-pure-source",
-  "active_worktree_base_commit": "8dd9f317",
+  "active_worktree_base_commit": "bb9be30c",
   "source_base_commit": "802732af",
-  "latest_code_commit": "feat/frontend-pure-source（紧随 dbeeb324：extraCatalogToolsPart2 接通 6 项现成 Rust IPC 工具）",
-  "status_closeout_commit": "新增 extraCatalogToolsPart2.ts 接通 db_query/openapi_parser（complete）与 http_request/live/scaffold/push_notification（partial），契约升至 92=25/23/44（首次过半）；typecheck 0、verify:ipc 557/557、verify:arch 367/0、build:next OK；npm test 5313 项 5310/2(audit-R 旧断言已修并 25/25 通过)/1；next_acceptance.txt 维持 pending。",
+  "latest_code_commit": "30c74251960f75e2f283d39e186e79baee5915b9",
+  "status_closeout_commit": "原版复刻方案与实测交接随 30c74251 后的文档提交保存。仅本地提交，未推送。",
   "head_policy": "当前开发主线为 feat/frontend-pure-source（备份推送至 origin/feat/frontend-pure-source）；dev/origin/dev 维持 b46392ec，main/origin/main 维持冻结 6dc2a70e；正式验收标记 product/scripts/next_acceptance.txt 维持 pending（rc=6）。",
-  "source_delivery": "已完成纯源码 Next 前端切链、UI U1–U5、审核 P1–P3、N04、U0 两批对照及修复、会话自动恢复、list_dir(\".\") 修复、补测续跑分段（7adcf740）、状态文档归档瘦身（8dd9f317）、git(action=\"worktree\")（cc96f8f1）、独立性扫描三项 fail-closed 增强（4c6353f3/304fee95）、terminal.keys 与 browser 18 项新增动作（41b676a8/5598c6e0/2eac6307）、search glob/context（954a2ccb）、worktree/probe_env/download_file（0bab4b7e）、QuickOpenDialog/Sidebar aria-modal（4d58970c/811af5e0）、隔离包 3203f9dd 与全面测试，以及 extraCatalogTools 6 项高频工具接通（92=23/19/50）；未重装正式版。",
-  "source_vs_installed": "三件事严格区分（2026-12-23）：(1) 源码主线 feat/frontend-pure-source（130ec439，含 811af5e0、dbeeb324 与第 2 批 6 项 extraCatalogToolsPart2）；(2) 隔离验证包 OpenLumind Next.app（lumind-ide b675219866b9c77e…，基于 130ec439，已同步全部最新源码并冒烟 PASS）；(3) 正式已装包记录为 83258131…（本机 ~/Applications/ 未检出），next_acceptance.txt 仍为 pending，禁止擅自重装。",
+  "source_delivery": "本轮自定义模型与双布局实测见 original_app_parity，原版对照未验收。此前记录如下。已完成纯源码 Next 前端切链、UI U1–U5、审核 P1–P3、N04、U0 两批对照及修复、会话自动恢复、list_dir(\".\") 修复、补测续跑分段（7adcf740）、状态文档归档瘦身（8dd9f317）、git(action=\"worktree\")（cc96f8f1）、独立性扫描三项 fail-closed 增强（4c6353f3/304fee95）、terminal.keys 与 browser 18 项新增动作（41b676a8/5598c6e0/2eac6307）、search glob/context（954a2ccb）、worktree/probe_env/download_file（0bab4b7e）、QuickOpenDialog/Sidebar aria-modal（4d58970c/811af5e0）、隔离包 3203f9dd 与全面测试，以及 extraCatalogTools 6 项高频工具接通（92=23/19/50）；未重装正式版。",
+  "source_vs_installed": "本轮源码已提交为 30c74251。已测隔离副本 73c4aaa6 的包内扫描有两项阻断。默认路径 b6752198 未更新。正式包为历史记录 83258131，本机常用路径未检出。正式门禁 pending。",
   "branch_freeze": {
     "since": "2026-12-15",
     "scope": [
@@ -75,19 +75,19 @@
   "archived_handoff_snapshot": "design/archive/status_snapshots/HANDOFF_pre_slim_2026-12-23.md",
   "latest_verified_measurements": {
     "verified_at": "2026-12-23",
-    "commit": "dbeeb324+extra_catalog_p2_6",
+    "commit": "30c74251 (frontend only, prior Rust and tool measurements retained)",
     "targeted_contract_tests": "audit-E2/E63/AL/R/AF all green (R+AF 25/25) + audit-AW63 21/21 + audit-AM 23/23 + src-tauri 1025/1025 (1024 + 1 non-/tmp rerun)",
-    "npm_test": "5313 tests / 146 suites: 5310 passed / 2 fixed stale assertions (audit-R-integration, re-verified 25/25 with AF) / 1 skipped (55.8s)",
+    "npm_test": "5316 tests / 146 suites / 5315 passed / 0 failed / 1 skipped (requires explicit A-track fixture)",
     "typecheck_next": "0 errors",
     "verify_ipc": "557/557 (77 modules, 0 cycles, 0 drift)",
-    "verify_arch": "367 files / 0 violations",
-    "build_next": "OK (1.07s, main-pRFJpl1b.js) + verify-next-build OK",
+    "verify_arch": "368 files / 0 violations",
+    "build_next": "OK main-C6JkSSAC.js, ModelDialog-jbAT3R6T.js, main-KVTtXqgh.css. Bundle audit failed separately.",
     "automation_framework_rust": "95 passed / 0 failed / 13 ignored",
     "lsp_initialize_probes": "5/5 OK (typescript, pyright, json, html, rust-analyzer)",
     "sqlite3_ro_probe": "OK",
-    "run_offline": "105 files / 1074 Python + 19 Node = 1093/1093 ALL GREEN",
+    "run_offline": "105 files / 1074 Python + 19 Node = 1093/1093 ALL GREEN (separate optional real-upstream probe skipped)",
     "next_acceptance_gate": "REFUSED rc=6 (pending)",
-    "static_business_ipc": "242/557 (43.4%)",
+    "static_business_ipc": "270/557 (48.5%, audit-next-ipc.mjs current.count)",
     "tool_contract": "25 complete / 23 partial / 44 missing (total 92, loadable=0)",
     "isolated_bundle_b6752198": {
       "built_from_commit": "130ec439",
@@ -126,8 +126,22 @@
       "u6_matrix_16": "16/16 OK (light/dark x ide/desktop x 4 palettes @ 1440x900, overflowX=false, err=0)",
       "u6_viewports_3_tiers": "6/6 OK (1440x900, 1180x760, 880x560 x light/ide & dark/desktop, overflowX=false, err=0)",
       "u5_keyboard_modals": "Meta+Shift+p command palette aria-modal=true + Esc closed OK; mode menu open/Esc OK; Meta+p quick open aria-modal=true + Esc closed OK (fixed in 4d58970c)",
-      "findings": ["Sidebar.tsx:913 history dialog (.session-dialog) fixed with aria-modal=\"true\" in source (not yet rebuilt into 3203f9dd)"],
-      "blocked_requiring_human_or_external": ["native file picker click", "OS drag-and-drop", "TCC/notification permission prompt", "real child WKWebView occlusion & cross-process locks", "macOS vibrancy material", "real SSH/keychain", "OAuth callback", "online extension marketplace", "real paid model", "mitmproxy", "gopls"]
+      "findings": [
+        "Sidebar.tsx:913 history dialog (.session-dialog) fixed with aria-modal=\"true\" in source (not yet rebuilt into 3203f9dd)"
+      ],
+      "blocked_requiring_human_or_external": [
+        "native file picker click",
+        "OS drag-and-drop",
+        "TCC/notification permission prompt",
+        "real child WKWebView occlusion & cross-process locks",
+        "macOS vibrancy material",
+        "real SSH/keychain",
+        "OAuth callback",
+        "online extension marketplace",
+        "real paid model",
+        "mitmproxy",
+        "gopls"
+      ]
     },
     "isolated_bundle_9e0988a6": {
       "built_from_commit": "2eac6307",
@@ -220,14 +234,15 @@
         "exact_exemption": 6,
         "remaining_note": "all 4 executables in OpenLumind Next.app have 0 blocking hits; only 6 gitignored repo-root .DS_Store hits remain in main checkout"
       }
-    }
+    },
+    "targeted_contract_tests_current": "4/4 mutations rejected in separate fixture. Previous targeted_contract_tests retained."
   },
   "frontend_pure_source_2026_12_21": {
     "verified_at": "2026-12-23",
-    "status": "committed_locally_ahead_19_retest_separator_fixed_bundle_26_attributed_not_formal_accepted",
-    "head_commit": "7adcf74096d82fdf2dc8abc07ea0c5f078bbdf8d",
-    "head_short": "7adcf740",
-    "ahead_of_origin": 19,
+    "status": "committed_locally_model_ui_see_original_app_parity",
+    "head_commit": "30c74251960f75e2f283d39e186e79baee5915b9",
+    "head_short": "30c74251",
+    "ahead_of_origin": 1,
     "commit_window_from_2e35dbbd": {
       "total": 152,
       "non_merges": 107,
@@ -251,7 +266,7 @@
       "81de02c1 (3 bundle scanner gaps fixed: --binaries-dir, streaming Mach-O, PyInstaller onefile)"
     ],
     "origin_backup_synced": {
-      "feat_frontend_pure_source": "b804f34e9675a788d6e3f9f3eff043cf6f844863",
+      "feat_frontend_pure_source": "bb9be30cdc79f14b46ade52119573db628e3492b",
       "dev": "b46392ec",
       "main": "6dc2a70e",
       "dev_and_main_unchanged": true
@@ -930,6 +945,47 @@
     ],
     "archived_logs_rotated": [
       "design/archive/sessions/session_log_2026-12-20_第三至第四批本地整合AP交接与文档收口.md"
+    ],
+    "head_scope": "源码提交时的本地快照，不计随后的交接文档提交。"
+  },
+  "original_app_parity": {
+    "plan": "design/frontend-next/original-app-parity.md",
+    "as_of": "2026-12-23",
+    "source_head": "30c74251960f75e2f283d39e186e79baee5915b9",
+    "uncommitted": false,
+    "reference_local_main": "6dc2a70e8ca07cc82ccf044cbe9f8b25e1e6aa42",
+    "remote_main_model_dialog_blob": "86957ace069225565644af02d126eb9ce8f6dda6",
+    "tested_app": "product/app/target-next/parity-20261223-73c4aaa6/OpenLumind Next.app",
+    "lumind_ide_sha256": "73c4aaa6aa8703a6e18de3049ad7e15f21d8d1c9a288374abc57bff36c62e1c2",
+    "signing": "Lumind Local Signing, deep strict verified on host",
+    "source_scan_blocking": 0,
+    "bundle_scan_blocking": 2,
+    "bundle_scan_result": "failed",
+    "scan_note": "arm64 __TEXT,__text offset 1768552, brand + legacy-path. No scan exception applied.",
+    "model": "auto/deepseek-v4.1-flash",
+    "desktop": [
+      "legacy_unicode_id_read",
+      "empty_key_fetch_test_add_activate",
+      "restart_and_execute",
+      "ask_math",
+      "plan_readonly",
+      "agent_fix_and_test_1_pass_0_fail",
+      "public_search_10_results_1_of_5_sources"
+    ],
+    "ide": [
+      "manual_unicode_name_add_activate",
+      "agent_read",
+      "ask_math",
+      "plan_readonly",
+      "agent_fix_and_test_1_pass_0_fail"
+    ],
+    "instance_closed": true,
+    "release_gate": "pending",
+    "next": [
+      "R00 同场景原版采集及双向清点",
+      "R01 M01–M09 补差",
+      "复核包内扫描，保留现有门禁",
+      "R02–R08 含 20 个 Next 设置入口及原版独有项"
     ]
   }
 }
