@@ -755,10 +755,10 @@
   "rollback_backup": "~/Applications/OpenLumind.app.bak-20261219-080104",
   "frontend_pure_source_2026_12_21": {
     "verified_at": "2026-12-23",
-    "status": "committed_locally_ahead_12_isolated_app_smoked_npm_test_green_not_device_accepted",
-    "head_commit": "6284befa25791ff50b612e524a2592a7126d0af2",
-    "head_short": "6284befa",
-    "ahead_of_origin": 12,
+    "status": "committed_locally_ahead_15_web_visual_matrix_captured_not_device_accepted",
+    "head_commit": "4049350d8f178daacf5fac2641565e51324e9a49",
+    "head_short": "4049350d",
+    "ahead_of_origin": 15,
     "commit_window_from_2e35dbbd": {
       "total": 152,
       "non_merges": 107,
@@ -1064,6 +1064,36 @@
       "log_path": "/tmp/ol_npm_test_green.log",
       "previous_baseline": "5294 tests: 5251 passed / 8 failed (missing standalone Chromium) / 35 skipped",
       "note": "Does not substitute for U0-U6 side-by-side screenshots, real model, or native desktop acceptance."
+    },
+    "visual_matrix_and_fixes_2026_12_23": {
+      "verified_at": "2026-12-23",
+      "commits": [
+        "0e9bcea7: fix IDE left rail 4-tab wrapping (ide.css, WorkbenchCanvas.tsx) and localize DEMO_CHUNKS ol-steps denied/executed -> warn/已拦截/已执行 + 1440px browser regression",
+        "4049350d: sync design-system.md palette names (松烟玫瑰/千里青绿/羊绒焦糖/单色) and openlumind.* preference keys to src-next"
+      ],
+      "checks_0e9bcea7": {
+        "typecheck_next": "0 errors",
+        "verify_ipc": "557/557",
+        "verify_arch": "363 files / 0 violations",
+        "targeted": "ui7-interaction + next-ui-phase3 + next-ui-phase2 = 28/28 (7.71s)",
+        "build_next": "OK (1.07s) + verify-next-build OK",
+        "offline": "105 files / 1074 Python + 19 Node = 1093/1093 ALL GREEN (/tmp/ol_offline_ui_fix.log)"
+      },
+      "checks_4049350d": {
+        "doc_links": "3/3 passed"
+      },
+      "web_preview_evidence": {
+        "matrix_16_groups": "light/dark x ide/desktop x 4 palettes at 1440x900@1x (32 PNGs, 16/16 overflow=false, clipped=0, err=0/0; spot-checked after 0e9bcea7)",
+        "palette_sse_8_views": "light/dark x 4 palettes with controlled SSE H2/H3/strong/quote/table/17-line folded code block at 1440x900@1x (8/8 OK, overflow=false, fold=展开, RGB matched preferences.css)"
+      },
+      "minor_observations": [
+        "inline code `oil-film` wraps at hyphen across lines",
+        "pixel sprite placement (empty state lower-left / reply state upper-right border) pending old OL reference check",
+        "0e9bcea7 frontend micro-fixes are not yet rebuilt into the d123d679 isolated Next bundle",
+        "full npm test baseline (5293/0/1) was recorded at 6284befa prior to 0e9bcea7"
+      ],
+      "old_ol_baseline_available": false,
+      "device_accepted": false
     },
     "isolated_next_app": {
       "path": "/Users/luobinger/projects/10.openlumind/product/app/target-next/release/bundle/macos/OpenLumind Next.app",
