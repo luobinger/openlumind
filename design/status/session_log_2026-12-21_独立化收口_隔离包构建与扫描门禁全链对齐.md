@@ -390,3 +390,22 @@ xcrun objdump --disassemble --start-address=0x1001afc5c --stop-address=0x1001afc
   - `typecheck:next` **0 错误**、`verify:ipc` **557/557**、`verify:arch` **368 文件 0 违规**、`build:next`（`main-DrhMwrX9.js`、`AgentTab-DWpjlg_K.js`、`SecurityTab-xDskl7oq.js`、`GeneralTab-DCVZS7Y-.js`、`ModelDialog-D7rA2F1n.js`）+ `verify-next-build` **OK**。
   - 全量 `npm test`：**5337 项 / 157 suites：5336 通过 / 0 失败 / 1 预期跳过（55.5s）**（注：首次与离线门禁并发运行时 `ui7-interaction.test.mjs` 出现 1 次 4s `.wb-quick` 超时抖动；单独复跑 `11/11` 通过，无并发重跑全量全绿）。
   - 离线门禁 `run_offline.sh`：**105 文件 / 1074 Python + 19 Node = 1093/1093 ALL GREEN**；`test_doc_links` **3/3**、`test_status_consistency` **2/2**、`test_repo_hygiene` **3/3**；`build_next_app.sh --dry-run` 通过；`next_acceptance.txt` 保持 `pending`。
+
+## 16. 2026-12-23 R04 细节收口与 R02 窗口双布局清点及跨工作区防串位修复（未重编隔离包）
+
+代码与测试已提交于 `feat/frontend-pure-source` @ `2311a802`（`2311a802ca2bdac755aabbe29ce8093b643a35e7`）。遵照用户“不要频繁的重构打包”要求，**未重编隔离包**（现有留存包仍为 `ffa4e6e8`，源自 `eb64ae5e`）。
+
+- **R04 三项细节收口**：
+  1. **`voiceStyle` 统一为 4 档**：`AgentTab.tsx` 移除将 `professional` 折叠为 `default` 的逻辑并补齐 4 档选项（`default`、`professional`、`natural`、`playful`）；`chatOrchestrator.ts` 简化为 `general?.voiceStyle ?? this.voiceStyle`（不再跳过 `professional`）；`settingsModel.ts` 与 `messages.zh-CN.ts` / `messages.en-US.ts` 的搜索提示词补入「专业」/`professional`。
+  2. **`general.reset.detail` 中英文对齐**：补齐实际会被重置的「对话显示与自动恢复」/ `conversation display and auto-resume` 3 项说明。
+  3. **跨窗口 `openlumind.locale` 同步**：`shared/i18n/store.ts` 与 `shared/i18n/index.ts` 新增并导出 `subscribeLocaleStorage`（零回写 `storage`），并入 `App.tsx` 既有的 `useEffect` 清理回调（保持 `App.tsx <= 1200` 行，满足 `verify:arch`）。
+  - 同步更新 [`design/frontend-next/r04-settings-inventory.md`](../frontend-next/r04-settings-inventory.md)。
+- **R02 窗口壳层与双布局推进及跨工作区编辑器防串位修复**：
+  - 新增 [`design/frontend-next/r02-window-layout-inventory.md`](../frontend-next/r02-window-layout-inventory.md)，覆盖源码清单、顶栏/IDE/Desktop/`AgentBar` 几何尺寸表与断点、布局记忆与防串位矩阵、S01–S03 场景验收记录（缺失日常正式版实机截图，外观列统一标「未执行」）。
+  - 修复 `ffa4e6e8` 真机实测中发现的 `sum-desktop` → `sum-ide` 编辑器残留上一项目标签缺陷：`editorStore.ts` 新增并导出 `isPathInsideRoot` 与 `pruneWorkspaceTabs(previousRoot, nextRoot?)`，接入 `bootstrap.ts` 的 `workspaceStore.subscribe`；仅关闭归属 `previousRoot` 且不在 `nextRoot` 下的**干净标签（`!tab.dirty`）**并同步回退 `activeTabId` / 清理过期 `revealTarget`，严格保留未保存脏标签、独立外部文件与新工作区子目录标签。
+- **测试、变异与门禁实跑（未重编隔离包）**：
+  - 扩充 `product/app/test/next-r04-settings-parity.test.mjs`（13 项）并新增 `product/app/test/next-r02-layout-parity.test.mjs`（8 项）：联合 **21/21 通过**。
+  - 隔离副本变异校验 **3/3 全部捕获转红**（还原 `chatOrchestrator.ts` 跳过 `professional`、禁用 `subscribeLocaleStorage` 的 `storage` 监听、移除 `pruneWorkspaceTabs` 的 `!tab.dirty` 保护）。
+  - 纯源码构建与静态门禁：`typecheck:next` **0 错误**、`verify:ipc` **557/557**、`verify:arch` **368 文件 0 违规**、`build:next`（`main-DggygEk9.js`、`AgentTab-ksHZIEE4.js`、`SecurityTab-Dm-VOPIT.js`、`GeneralTab-CyZUGf2i.js`、`EditorTab-CYZlovf8.js`、`AppearanceTab-CnvXOxDg.js`、`ModelDialog-C6BVXhXO.js`）+ `verify-next-build` **OK**。
+  - 全量 `npm test`：**373 文件 / 5349 项 / 161 suites：5348 通过 / 0 失败 / 1 预期跳过（55.0s）**。
+  - 离线门禁 `run_offline.sh`：**105 文件 / 1074 Python + 19 Node = 1093/1093 ALL GREEN**；`test_doc_links` **3/3**、`test_status_consistency` **2/2**、`test_repo_hygiene` **3/3**；`build_next_app.sh --dry-run` 通过；`next_acceptance.txt` 保持 `pending`；`git diff --check` 零错误。

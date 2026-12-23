@@ -22,16 +22,16 @@
   "data_backup_dir": "~/openlumind-backups/pre-cutover-20261219-075448",
   "rollback_backup": "~/Applications/OpenLumind.app.bak-20261219-080104",
   "latest_session_log": "design/status/session_log_2026-12-21_独立化收口_隔离包构建与扫描门禁全链对齐.md",
-  "latest_session_title": "2026-12-23 R04 全设置逐字段清点（20 页 + QuickSettings）与多窗口/跨页同步修复",
+  "latest_session_title": "2026-12-23 R04 细节收口（voiceStyle 4 档/重置文案/跨窗口语言）与 R02 窗口双布局清点及跨工作区编辑器防串位修复",
   "source_branch": "feat/frontend-pure-source",
   "active_worktree_branch": "feat/frontend-pure-source",
   "active_worktree_base_commit": "bb9be30c",
   "source_base_commit": "802732af",
-  "latest_code_commit": "cae728872b08e14f01d4d9109a09012cd1737248",
-  "status_closeout_commit": "R04 全设置清点文档与多窗口/跨页同步修复提交于 feat/frontend-pure-source，未推送、未重编隔离包。",
+  "latest_code_commit": "2311a802ca2bdac755aabbe29ce8093b643a35e7",
+  "status_closeout_commit": "R04 细节收口与 R02 窗口双布局清点及 editorStore.pruneWorkspaceTabs 修复提交于 feat/frontend-pure-source（2311a802），未推送、未重编隔离包。",
   "head_policy": "当前开发主线为 feat/frontend-pure-source（备份推送至 origin/feat/frontend-pure-source）；dev/origin/dev 维持 b46392ec，main/origin/main 维持冻结 6dc2a70e；正式验收标记 product/scripts/next_acceptance.txt 维持 pending（rc=6）。",
   "source_delivery": "本轮自定义模型与双布局实测见 original_app_parity，原版对照未验收。此前记录如下。已完成纯源码 Next 前端切链、UI U1–U5、审核 P1–P3、N04、U0 两批对照及修复、会话自动恢复、list_dir(\".\") 修复、补测续跑分段（7adcf740）、状态文档归档瘦身（8dd9f317）、git(action=\"worktree\")（cc96f8f1）、独立性扫描三项 fail-closed 增强（4c6353f3/304fee95）、terminal.keys 与 browser 18 项新增动作（41b676a8/5598c6e0/2eac6307）、search glob/context（954a2ccb）、worktree/probe_env/download_file（0bab4b7e）、QuickOpenDialog/Sidebar aria-modal（4d58970c/811af5e0）、隔离包 3203f9dd 与全面测试，以及 extraCatalogTools 6 项高频工具接通（92=23/19/50）；未重装正式版。",
-  "source_vs_installed": "最新代码含 cae72887（SECRET_VAULT_BAD_NAME 修复）与本轮 R04 多窗口/跨页同步修复，未重编隔离包。现有留存隔离包 ffa4e6e8 源自 eb64ae5e，不含 cae72887 与 R04，包内扫描仍有 24 阻断（22 PyInstaller + 2 @0x1afc68 ARM64 指令碰撞）。默认路径 b6752198 与历史 73c4aaa6 未覆盖。正式包 83258131 本机常用路径未检出。正式门禁 pending。",
+  "source_vs_installed": "最新代码含 cae72887（SECRET_VAULT_BAD_NAME 修复）、R04 多窗口同步与细节收口（voiceStyle 4 档/重置文案/subscribeLocaleStorage）及 R02 跨工作区编辑器防串位修复（editorStore.pruneWorkspaceTabs，2311a802），未重编隔离包。现有留存隔离包 ffa4e6e8 源自 eb64ae5e，不含 cae72887、R04 与 R02，包内扫描仍有 24 阻断（22 PyInstaller + 2 @0x1afc68 ARM64 指令碰撞）。默认路径 b6752198 与历史 73c4aaa6 未覆盖。正式包 83258131 本机常用路径未检出。正式门禁 pending。",
   "branch_freeze": {
     "since": "2026-12-15",
     "scope": [
@@ -75,13 +75,13 @@
   "archived_handoff_snapshot": "design/archive/status_snapshots/HANDOFF_pre_slim_2026-12-23.md",
   "latest_verified_measurements": {
     "verified_at": "2026-12-23",
-    "commit": "R04 settings sync & inventory (on top of 68815eed / cae72887; ffa4e6e8 bundle NOT rebuilt per user instruction)",
-    "targeted_contract_tests": "next-r04-settings-parity + settings-page + settings-search-next + settings-item-search + security-approval-settings + preferences-storage + desktop-ecosystem: 68/68 passed; 3/3 isolated R04 mutations caught (prior R01+vault: 58/58 & 5/5 mutations)",
-    "npm_test": "5337 tests / 157 suites / 5336 passed / 0 failed / 1 skipped (55.5s, requires explicit A-track fixture; first concurrent run hit 1x 4s .wb-quick flake in ui7-interaction, standalone 11/11 and clean full run both green)",
+    "commit": "2311a802 (R04 details closeout + R02 window/layout inventory & editorStore.pruneWorkspaceTabs; ffa4e6e8 bundle NOT rebuilt per user instruction)",
+    "targeted_contract_tests": "next-r04-settings-parity (13) + next-r02-layout-parity (8): 21/21 passed; 3/3 isolated mutations caught (prior R04 batch: 68/68 & 3/3; R01+vault: 58/58 & 5/5)",
+    "npm_test": "5349 tests / 161 suites / 5348 passed / 0 failed / 1 skipped (55.0s, requires explicit A-track fixture)",
     "typecheck_next": "0 errors",
     "verify_ipc": "557/557 (77 modules, 0 cycles, 0 drift)",
     "verify_arch": "368 files / 0 violations",
-    "build_next": "OK main-DrhMwrX9.js, AgentTab-DWpjlg_K.js, SecurityTab-xDskl7oq.js, GeneralTab-DCVZS7Y-.js, ModelDialog-D7rA2F1n.js (verify-next-build OK). ffa4e6e8 bundle still built from eb64ae5e; cae72887 and R04 not yet rebuilt per user instruction.",
+    "build_next": "OK main-DggygEk9.js, AgentTab-ksHZIEE4.js, SecurityTab-Dm-VOPIT.js, GeneralTab-CyZUGf2i.js, EditorTab-CYZlovf8.js, AppearanceTab-CnvXOxDg.js, ModelDialog-C6BVXhXO.js (verify-next-build OK). ffa4e6e8 bundle still built from eb64ae5e; cae72887, R04 and R02 not yet rebuilt per user instruction.",
     "isolated_bundle_ffa4e6e8": {
       "built_from_commit": "eb64ae5e6bcc9f8808315ef722fd833acad74418",
       "bundle_path": "product/app/target-next/parity-20261223-ffa4e6e8/OpenLumind Next.app",
@@ -108,7 +108,7 @@
       "desktop_bug_found_and_fixed_in_source": "SECRET_VAULT_BAD_NAME on keyed custom model save (ol_model_custom:model-ab8ce220); fixed in cae72887 (unit+mutation verified, pending next batched bundle rebuild)",
       "minor_observations": [
         "Desktop Agent retried approval 4 extra times after initial deny before stopping (all denied, zero side effects)",
-        "Switching workspace from sum-desktop to sum-ide kept sum-desktop/sum.mjs tab open until restart"
+        "Switching workspace from sum-desktop to sum-ide kept sum-desktop/sum.mjs tab open until restart (fixed in source 2311a802 via editorStore.pruneWorkspaceTabs, pending next batched bundle rebuild)"
       ]
     },
     "automation_framework_rust": "95 passed / 0 failed / 13 ignored",
@@ -980,7 +980,7 @@
   "original_app_parity": {
     "plan": "design/frontend-next/original-app-parity.md",
     "as_of": "2026-12-23",
-    "source_head": "30c74251960f75e2f283d39e186e79baee5915b9",
+    "source_head": "2311a802ca2bdac755aabbe29ce8093b643a35e7",
     "uncommitted": false,
     "reference_local_main": "6dc2a70e8ca07cc82ccf044cbe9f8b25e1e6aa42",
     "remote_main_model_dialog_blob": "86957ace069225565644af02d126eb9ce8f6dda6",
@@ -1011,14 +1011,16 @@
     "instance_closed": true,
     "release_gate": "pending",
     "next": [
-      "集中重编隔离包复验 cae72887（带密钥保存/跨源清密钥）与 R04 多窗口同步修复",
+      "推进 R03 对话与智能体复刻（重点排查 ffa4e6e8 观察到的拒绝写审批后模型重试 4 次）",
+      "集中重编一次隔离包统一复验 cae72887（带密钥保存/跨源清密钥）、R04 多窗口同步与 R02 跨工作区标签清理",
       "R00 同场景原版采集及双向清点（需日常正式版）",
       "复核包内扫描，保留现有门禁",
-      "R02–R08 其余界面逐屏复刻"
+      "R05–R08 其余界面逐屏复刻"
     ],
     "r04_settings_inventory": {
       "doc": "design/frontend-next/r04-settings-inventory.md",
       "test": "product/app/test/next-r04-settings-parity.test.mjs",
+      "test_cases": 13,
       "pages_covered": 20,
       "quick_settings_covered": true,
       "readonly_gaps": 46,
@@ -1030,7 +1032,25 @@
       ],
       "fixed_defects": [
         "generalPreferences.ts cross-window storage listener (GENERAL_SETTINGS_KEY / UI_ZOOM_KEY, no echo writes, dispose cleanup)",
-        "settingsPrefs.ts subscribeSecuritySettings + AgentTab/SecurityTab same-window & cross-window sync + AgentTab securityPort?.onChange?.(next)"
+        "settingsPrefs.ts subscribeSecuritySettings + AgentTab/SecurityTab same-window & cross-window sync + AgentTab securityPort?.onChange?.(next)",
+        "voiceStyle unified to 4 tiers across AgentTab.tsx, chatOrchestrator.ts, settingsModel.ts and zh-CN/en-US search hints",
+        "general.reset.detail zh-CN/en-US copy aligned to include conversation display and auto-resume (3 reset fields)",
+        "shared/i18n/store.ts subscribeLocaleStorage mounted in App.tsx kernel cleanup useEffect (no echo writes, <=1200 lines)"
+      ],
+      "visual_parity": "not_run (missing installed official app screenshots)",
+      "bundle_rebuilt": false
+    },
+    "r02_window_layout": {
+      "doc": "design/frontend-next/r02-window-layout-inventory.md",
+      "test": "product/app/test/next-r02-layout-parity.test.mjs",
+      "test_cases": 8,
+      "scenarios_covered": [
+        "S01",
+        "S02",
+        "S03"
+      ],
+      "fixed_defects": [
+        "editorStore.ts isPathInsideRoot + pruneWorkspaceTabs wired into bootstrap.ts workspaceStore.subscribe (closes clean tabs from previousRoot only, preserves dirty tabs, external files and nextRoot subdirectory tabs)"
       ],
       "visual_parity": "not_run (missing installed official app screenshots)",
       "bundle_rebuilt": false

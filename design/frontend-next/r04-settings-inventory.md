@@ -51,11 +51,11 @@ source_of_truth: product/app/src-next/
 
 | 分区（默认折叠） | 行序 / 控件 | 文案与提示 | 类型与选项顺序 | 默认值与范围 | 可见 / 禁用条件 | 搜索词 / 锚点 | 读取与保存位置 | 真实消费者 | 取消 / 重置行为 | 重启与多窗口同步 | 外观 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 语言（展开） | 1 · `SettingsSelect` | 软件语言；英语覆盖核心页与框架 | 枚举：`zh-CN`（简体中文）、`en-US`（English） | `zh-CN`；仅两档 | 常显 | `软件语言`（静态） | `openlumind.locale` + `openlumind.general.v1.language` + 宿主 `ui_language_save`（不进桌面 mirror） | `shared/i18n/store.ts`（`<html lang>`）、`app/firstFrame.ts`、`chatOrchestratorRequest.ts`、`chatPreferencePrompt.ts` | 「恢复默认设置」重置为 `zh-CN` | 重启由 `firstFrame.initLocale` 恢复；Monaco 自带菜单需重载；跨窗口 `openlumind.locale` 未挂全局监听 | 未执行 |
+| 语言（展开） | 1 · `SettingsSelect` | 软件语言；英语覆盖核心页与框架 | 枚举：`zh-CN`（简体中文）、`en-US`（English） | `zh-CN`；仅两档 | 常显 | `软件语言`（静态） | `openlumind.locale` + `openlumind.general.v1.language` + 宿主 `ui_language_save`（不进桌面 mirror） | `shared/i18n/store.ts`（`<html lang>`）、`app/firstFrame.ts`、`chatOrchestratorRequest.ts`、`chatPreferencePrompt.ts` | 「恢复默认设置」重置为 `zh-CN` | 重启由 `firstFrame.initLocale` 恢复；Monaco 自带菜单需重载；跨窗口 `openlumind.locale` 已由 `subscribeLocaleStorage` 实时同步（零回写） | 未执行 |
 | 语言（展开） | 2 · `SettingsSelect` | 国家/地区；默认按系统时区自动识别 | 枚举：`auto`、`CN`、`US`、`GB`、`JP`、`KR`、`DE`、`ES`、`PT`、`BR`、`RU`、`CA`、`AU`、`SG` | `auto`；14 项白名单（回退读取 `lumind-ide-country`） | 常显 | `国家/地区`（静态） | `openlumind.general.v1.country` + 桌面 mirror；探测 `ui_geo_country` | `chatOrchestrator.ts`、`chatOrchestratorRequest.ts`（`x-ide-region`）、`chatPreferencePrompt.ts` | 「恢复默认设置」重置为 `auto` | 本轮已补 `generalPreferences.ts` 跨窗口 `storage` 同步，不回写 | 未执行 |
-| 对话（展开） | 1 · `Switch` | 显示对话时间线；智能体模式右侧时间线 | `boolean` | `false` | 常显（仅 `desktop` 模式显示 UI） | `显示对话时间线`（静态） | `openlumind.general.v1.showTimeline` + 桌面 mirror | `app/App.tsx:1020`、`features/chat/ui/ChatStreamView.tsx:312` | 「恢复默认设置」重置为 `false`（注：`general.reset.detail` 未明列） | 本轮已补跨窗口 `storage` 同步 | 未执行 |
-| 对话（展开） | 2 · `Switch` | 显示发送时间；用户消息下方时间 | `boolean` | `false` | 常显 | `显示发送时间`（静态） | `openlumind.general.v1.showSendTime` + 桌面 mirror | `app/App.tsx:1021`、`ChatStreamView.tsx`、`MessageBubble.tsx:255` | 「恢复默认设置」重置为 `false`（注：`general.reset.detail` 未明列） | 本轮已补跨窗口 `storage` 同步 | 未执行 |
-| 对话（展开） | 3 · `Switch` | 自动恢复未完成任务（带「了解详情」） | `boolean` | `true` | 常显 | `自动恢复未完成任务`（静态） | `openlumind.general.v1.autoRecoverOnCrash` + 桌面 mirror | `app/App.tsx:247` → `useDraftAutoResume` | 「恢复默认设置」重置为 `true`（注：`general.reset.detail` 未明列） | 本轮已补跨窗口 `storage` 同步 | 未执行 |
+| 对话（展开） | 1 · `Switch` | 显示对话时间线；智能体模式右侧时间线 | `boolean` | `false` | 常显（仅 `desktop` 模式显示 UI） | `显示对话时间线`（静态） | `openlumind.general.v1.showTimeline` + 桌面 mirror | `app/App.tsx:1020`、`features/chat/ui/ChatStreamView.tsx:312` | 「恢复默认设置」重置为 `false`（`general.reset.detail` 已明列） | 本轮已补跨窗口 `storage` 同步 | 未执行 |
+| 对话（展开） | 2 · `Switch` | 显示发送时间；用户消息下方时间 | `boolean` | `false` | 常显 | `显示发送时间`（静态） | `openlumind.general.v1.showSendTime` + 桌面 mirror | `app/App.tsx:1021`、`ChatStreamView.tsx`、`MessageBubble.tsx:255` | 「恢复默认设置」重置为 `false`（`general.reset.detail` 已明列） | 本轮已补跨窗口 `storage` 同步 | 未执行 |
+| 对话（展开） | 3 · `Switch` | 自动恢复未完成任务（带「了解详情」） | `boolean` | `true` | 常显 | `自动恢复未完成任务`（静态） | `openlumind.general.v1.autoRecoverOnCrash` + 桌面 mirror | `app/App.tsx:247` → `useDraftAutoResume` | 「恢复默认设置」重置为 `true`（`general.reset.detail` 已明列） | 本轮已补跨窗口 `storage` 同步 | 未执行 |
 | 窗口（**隐藏**） | 1 · `Switch` | 后台系统通知；失焦 >10s 或审批时通知 | `boolean` | `true` | `SHOW_NEXT_ONLY_GENERAL_SECTIONS=false` 隐藏 | `hidden: true` | `openlumind.general.v1.notificationsEnabled` + 桌面 mirror | `app/bootstrap.ts:262` → `notificationController.setEnabled` | 重置不改动 | 隐藏保留，已随 `generalPreferences` 同步 | 未执行 |
 | 窗口（**隐藏**） | 2 · `SettingsReadOnlyValue` | 关闭窗口时隐藏到后台；运行时固定开启 | 只读 | `true` | `SHOW_NEXT_ONLY_GENERAL_SECTIONS=false` 隐藏 | `hidden: true` | `openlumind.general.v1.closeToBackground` + 桌面 mirror | **仅只读展示**；桌面壳固定隐藏后台（`windowLifecycle.ts`） | 无 | 固定开启 | 未执行 |
 | 团队（**默认折叠**） | 1 · `Switch` | 智能体团队（带「了解详情」） | `boolean` | `true` | 常显 | `智能体团队`（静态） | `openlumind.general.v1.agentTeam` + 桌面 mirror | `bootstrap.ts:448`、`chatOrchestrator.ts:646`、`chatOrchestratorRequest.ts:75`、`chatPreferencePrompt.ts:120`、`toolContract.ts` | 「恢复默认设置」**保留不重置** | 本轮已补跨窗口 `storage` 同步 | 未执行 |
@@ -125,7 +125,7 @@ source_of_truth: product/app/src-next/
 
 | 分区（默认折叠） | 行序 / 控件 | 文案与提示 | 类型与选项顺序 | 默认值与范围 | 可见 / 禁用条件 | 搜索词 | 读取与保存位置 | 真实消费者 | 重置 | 重启与多窗口同步 | 外观 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 说话时（展开） | 1 · `SettingsSelect` | 说话风格 | 枚举：`default`（标准）、`natural`（自然）、`playful`（活泼）；注：`professional` 在本页回退显示为 `default` | `default` | 常显 | `说话风格` | `openlumind.general.v1.voiceStyle` + 桌面 mirror | `App.tsx:244`、`chatOrchestrator.ts:443`、`chatOrchestratorRequest.ts:98`、`chatPreferencePrompt.ts:152`、`voiceStylePrompt.ts`、`ChatComposer.tsx:487`（注：`ChatComposer` 含 4 档） | 全局重置保留 | 本轮已补跨窗口 `storage` 同步 | 未执行 |
+| 说话时（展开） | 1 · `SettingsSelect` | 说话风格 | 枚举：`default`（标准）、`professional`（专业）、`natural`（自然）、`playful`（活泼） | `default` | 常显 | `说话风格`（含「专业」/ `professional`） | `openlumind.general.v1.voiceStyle` + 桌面 mirror | `App.tsx`、`chatOrchestrator.ts`、`chatOrchestratorRequest.ts:98`、`chatPreferencePrompt.ts:152`、`voiceStylePrompt.ts`、`ChatComposer.tsx:487`（两处已统一 4 档） | 全局重置保留 | 本轮已补跨窗口 `storage` 同步 | 未执行 |
 | 干活时（展开） | 1 · `Switch` | 改动前审批（带详情） | `boolean`（开 = `strict` 保持或 `ask`，关 = `auto`） | 开（`defaultApprovalMode="ask"`） | 常显 | `改动前审批` | `openlumind.security.v1.defaultApprovalMode` | `bootstrap.ts` → `features/agent/approvalPolicy.ts` | 全局重置保留 | 本轮已补同窗口 `subscribeSecuritySettings` + `securityPort?.onChange` + 跨窗口 `storage` 同步 | 未执行 |
 | 干活时（展开） | 2 · `Switch` | 直接改时先判风险 | `boolean` | `false` | 常显 | `直接改时先判风险` | `openlumind.general.v1.riskReview` + 桌面 mirror | `chatOrchestrator.ts:402,692`、`features/agent/toolLoop.ts:884` | 全局重置保留 | 本轮已补跨窗口 `storage` 同步 | 未执行 |
 | 干活时（展开） | 3 · `Switch` | 实时跟随 | `boolean` | `true` | 常显 | `实时跟随` | `openlumind.general.v1.liveFollow` + 桌面 mirror | `app/App.tsx:578` | 全局重置保留 | 同上 | 未执行 |
@@ -338,16 +338,18 @@ source_of_truth: product/app/src-next/
 | `proxyUrl` | `openlumind.general.v1`（`settingsPrefs.ts:49`） | 在 `settings/` 之外**零消费者**；**明确排除出桌面 mirror**（防止 URL 含凭据落入桌面偏好文件）。 |
 | `proxyPort` | `openlumind.general.v1`（`settingsPrefs.ts:50`） | 在 `settings/` 之外**零消费者**；不写入桌面 mirror。 |
 
-### 3.4 本轮 R04 已修复的多窗口与跨页同步缺陷
+### 3.4 本轮 R04 已修复的同步、一致性与文案缺陷
 
 | 缺陷 | 根因 | 修复文件与行为 |
 | --- | --- | --- |
 | `general.v1` / `ui-zoom` 缺少跨窗口 `storage` 同步 | `preferencesStore.ts` 已监听 `window` 的 `storage` 事件，但 `createGeneralPreferences` 未监听 | `generalPreferences.ts` 新增 `windowTarget` 可选注入与 `storage` 监听（命中 `GENERAL_SETTINGS_KEY` / `UI_ZOOM_KEY` / `null` 时重读状态、仅更新内存与 DOM 缩放、绝不回写 `storage` 或 `desktop.set`，并在 `dispose()` 时解绑）。 |
 | `AgentTab` 与 `SecurityTab` 共用 `openlumind.security.v1` 却各自本地 `useState` 互不同步，且 `AgentTab` 写入未通知 `securityPort?.onChange` | 两页各自读写 `localStorage`，缺乏同窗口发布订阅与跨窗口 `storage` 监听 | `settingsPrefs.ts` 新增 `subscribeSecuritySettings` 并由 `writeSecuritySettings` 通知同 storage 同窗口订阅者；`AgentTab.tsx` 与 `SecurityTab.tsx` 均接入订阅并在 `AgentTab.updateSecurity` 中调用 `securityPort?.onChange?.(next)`。 |
+| `voiceStyle` 选项分裂（`AgentTab` 3 档 vs `ChatComposer` 4 档）且 `chatOrchestrator.ts` 跳过 `professional` | `AgentTab.tsx` 将 `professional` 回退显示为 `default`，`chatOrchestrator.ts` 对 `professional` 退回内存 `this.voiceStyle` | 统一 `AgentTab.tsx` 为 4 档（含 `agent.style.professional`）；`chatOrchestrator.ts` 简化为 `general?.voiceStyle ?? this.voiceStyle`；搜索索引与中英文词条补充「专业」/`professional`。 |
+| `general.reset.detail` 文案遗漏对话分区 3 项 | `GeneralTab` 重置 `showTimeline`/`showSendTime`/`autoRecoverOnCrash`，但中英文详情文案未明列 | `messages.zh-CN.ts` 与 `messages.en-US.ts` 补齐「对话显示与自动恢复」/ `conversation display and auto-resume`。 |
+| `openlumind.locale` 缺少跨窗口 `storage` 监听 | `shared/i18n/store.ts` 未监听其他窗口写入 `openlumind.locale` | 新增并导出 `subscribeLocaleStorage`（零回写 `storage`，支持测试注入 `windowTarget`），在 `App.tsx` `KernelApp` 中挂载并在卸载时解绑。 |
 
-### 3.5 跨入口行为差异与待原图核对观察项
+### 3.5 待补证据项
 
-1. **`voiceStyle` 选项数量不一致**：`AgentTab.tsx:128` 仅提供 3 档（`default`/`natural`/`playful`，遇到 `professional` 时回退显示 `default`），而 `ChatComposer.tsx:34-39` 暴露 4 档（含 `professional`），且 `chatOrchestrator.ts:443` 对 `general.voiceStyle === "professional"` 改取内存 `this.voiceStyle`（依赖 `App.tsx:244` 同步）。需待取得原版实机截图后确认是否将两处统一为 3 档或 4 档。
-2. **「恢复默认设置」详情文案遗漏对话 3 项**：`GeneralTab.tsx:222-235` 实际会同时重置 `showTimeline`、`showSendTime`、`autoRecoverOnCrash`，但 `messages.zh-CN.ts:138`（`general.reset.detail`）仅列语言/地区/缩放/主题/布局/阅读/字体/编辑器；此外默认冷启动 `themeMode` 为 `system`，而重置按钮显式调用 `onSetThemeMode("light")`。
-3. **跨窗口 `openlumind.locale` 切换**：`shared/i18n/store.ts` 尚未挂载全局 `storage` 监听，另一窗口改语言后本窗口需重载或本窗口重新切换才能生效；Monaco 自带菜单同样需下次重载生效。
-4. **原版实机截图缺失**：全部 20 页 + `QuickSettings` 的外观像素核对列仍为「未执行」。
+1. **原版实机截图缺失**：全部 20 页 + `QuickSettings` 的外观像素核对列仍为「未执行」。
+2. **冷启动默认主题与重置按钮差异（待原图核对）**：冷启动默认 `themeMode="system"`，而「恢复默认设置」显式切为 `"light"`（`followSystem="0"`）；待取得原版实机行为后确认是否维持 `"light"` 或改为 `"system"`。
+3. **Monaco 自带菜单语言**：切换语言后仍需下次重载生效（受限于 Monaco 模块求值时加载 NLS 包）。
