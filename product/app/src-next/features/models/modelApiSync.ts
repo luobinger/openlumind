@@ -293,8 +293,9 @@ export async function syncModelsFromGateway(params: {
 
 /**
  * 保存/更新自定义模型：
- * 1. 先通过 ModelStore -> ModelVaultPort（0600 凭据库）落库密钥，绝不写入 localStorage 明文；
- * 2. 再调用 `POST /api/custom-models` 同步到 8787 本地网关。
+ * 1. 先调用 `POST /api/custom-models` 同步到本地网关；网关拒绝或离线时绝不写入本地缓存与凭据库，
+ *    避免出现前端已显示但未落盘的幽灵条目；
+ * 2. 网关确认成功后再通过 ModelStore -> ModelVaultPort（0600 凭据库）落库密钥并更新内存状态。
  */
 export async function saveCustomModelToGateway(params: {
   readonly client: Pick<GatewayClient, "baseUrl" | "upsertCustomModel">;
@@ -303,66 +304,95 @@ export async function saveCustomModelToGateway(params: {
   readonly signal?: AbortSignal;
 }): Promise<ModelDefinition> {
   const { client, store, input, signal } = params;
+  const rawId = (input.id || input.displayName || "").trim();
+  if (!rawId) {
+    throw new Error("模型 ID 或显示名称不能为空");
+  }
+  const id = rawId.startsWith("custom:") || input.managed ? rawId : `custom:${rawId}`;
   const normalizedBaseUrl = normalizeValidatedBaseUrl(input.upstreamBase || input.baseUrl);
   const rawSecret = typeof input.apiKey === "string" ? input.apiKey.trim() : "";
   const hasNewPlaintextSecret = Boolean(rawSecret) && !isPlaceholderSecret(rawSecret);
 
-  const localSaved = await store.saveCustomModel({
-    ...input,
-    baseUrl: normalizedBaseUrl,
-    upstreamBase: normalizedBaseUrl,
-  });
+  const existing = store.getModelById(id);
+  const reportedContext =
+    input.reportedContext !== undefined
+      ? normalizeModelContextWindow(input.reportedContext)
+      : existing?.reportedContext;
+  const context =
+    input.context !== undefined
+      ? normalizeModelContextWindow(input.context)
+      : existing?.context;
+  const groupRatio =
+    input.groupRatio === null
+      ? null
+      : (input.groupRatio ?? existing?.groupRatio);
 
   const payload: CustomModelUpsertPayload = {
-    id: localSaved.id,
-    name: localSaved.displayName,
+    id,
+    name: (input.displayName || rawId).trim(),
     group:
       input.group !== undefined
         ? input.group.trim()
-        : localSaved.group || localSaved.provider || "自定义模型",
+        : (existing?.group || existing?.provider || "自定义模型"),
     baseUrl: normalizedBaseUrl,
     upstreamBase: normalizedBaseUrl,
     ...(input.upstreamModel !== undefined
       ? { upstreamModel: input.upstreamModel.trim() }
       : {}),
-    protocol: localSaved.protocol,
-    ...(input.routing ? {provider: input.routing} : {}),
-    ...(input.price !== undefined ? {price: input.price} : {}),
-    ...(input.advisor !== undefined ? {advisor: input.advisor} : {}),
+    protocol: input.protocol ?? existing?.protocol ?? "openai",
+    ...(input.routing ? { provider: input.routing } : {}),
+    ...(input.price !== undefined ? { price: input.price } : {}),
+    ...(input.advisor !== undefined ? { advisor: input.advisor } : {}),
     ...(hasNewPlaintextSecret ? { upstreamKey: rawSecret } : {}),
     ...(input.clearSecret ? { clearUpstreamKey: true } : {}),
-    ...(localSaved.reportedContext !== undefined
-      ? { reportedContext: localSaved.reportedContext }
-      : {}),
-    ...(localSaved.context !== undefined ? { context: localSaved.context } : {}),
+    ...(reportedContext !== undefined ? { reportedContext } : {}),
+    ...(context !== undefined ? { context } : {}),
     // 以调用方入参判断“是否显式提交”：空串表示清空代理，缺省才保留网关旧值。
     ...(input.proxy !== undefined ? { proxy: input.proxy.trim() } : {}),
-    ...(localSaved.groupRatio !== undefined ? { groupRatio: localSaved.groupRatio } : {}),
+    ...(groupRatio !== undefined ? { groupRatio } : {}),
   };
 
+  let res: Awaited<ReturnType<typeof client.upsertCustomModel>>;
   try {
-    const res = await client.upsertCustomModel(payload, signal);
+    res = await client.upsertCustomModel(payload, signal);
     if (!res?.ok) {
       throw new Error(res?.error || "网关保存自定义模型失败");
     }
-    if (res.model) {
-      const synced = normalizeCustomModelItem(
-        res.model,
-        client.baseUrl || defaultGatewayBaseUrl(readRuntimeProfile()),
-      );
-      const nextModels = store
-        .getSnapshot()
-        .models.map((m) => (m.id === synced.id ? { ...synced, credentialRef: localSaved.credentialRef ?? synced.credentialRef, hasSecret: synced.hasSecret || localSaved.hasSecret } : m));
-      store.replaceModels(nextModels, store.getSnapshot().activeModelId ?? synced.id);
-      return store.getModelById(synced.id) ?? localSaved;
-    }
-    store.setGatewayStatus("online");
-    return localSaved;
   } catch (err) {
     const classified = classifyGatewayError(err);
     store.setSyncError(classified.message, classified.gatewayStatus);
     throw new Error(classified.message);
   }
+
+  const localSaved = await store.saveCustomModel({
+    ...input,
+    id,
+    baseUrl: normalizedBaseUrl,
+    upstreamBase: normalizedBaseUrl,
+  });
+
+  if (res.model) {
+    const synced = normalizeCustomModelItem(
+      res.model,
+      client.baseUrl || defaultGatewayBaseUrl(readRuntimeProfile()),
+    );
+    const nextModels = store
+      .getSnapshot()
+      .models.map((m) =>
+        m.id === synced.id
+          ? {
+              ...synced,
+              credentialRef: localSaved.credentialRef ?? synced.credentialRef,
+              hasSecret: synced.hasSecret || localSaved.hasSecret,
+            }
+          : m,
+      );
+    store.replaceModels(nextModels, store.getSnapshot().activeModelId ?? synced.id);
+    return store.getModelById(synced.id) ?? localSaved;
+  }
+
+  store.setGatewayStatus("online");
+  return localSaved;
 }
 
 /**

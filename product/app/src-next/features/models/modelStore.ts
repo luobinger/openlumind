@@ -472,7 +472,7 @@ export class ModelStore implements Disposable {
         source: input.source ?? existing?.source ?? (input.isLocal ? "local" : "custom"),
         isLocal: input.isLocal ?? existing?.isLocal ?? false,
         group: input.group ?? existing?.group,
-        groupRatio: input.groupRatio ?? existing?.groupRatio,
+        groupRatio: input.groupRatio === null ? undefined : (input.groupRatio ?? existing?.groupRatio),
         advisor: input.advisor ?? existing?.advisor,
         routing: input.routing ?? existing?.routing,
         price: input.price === undefined ? existing?.price : input.price,

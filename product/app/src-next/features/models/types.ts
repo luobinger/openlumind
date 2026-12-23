@@ -74,7 +74,8 @@ export interface ModelInput extends ModelOptions {
   readonly source?: ModelSource;
   readonly isLocal?: boolean;
   readonly group?: string;
-  readonly groupRatio?: number;
+  /** 传入 null 表示显式清空整家倍率；缺省表示保留已有值。 */
+  readonly groupRatio?: number | null;
 }
 
 export interface ModelVaultPort {

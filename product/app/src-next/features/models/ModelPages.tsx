@@ -49,9 +49,10 @@ export function SendingPage({en, provider, change, proxy, setProxy}: {
     <p className="cm-sec__d">{en ? "Where to send discovery, tests and chat requests." : "拉取、测试和聊天从哪里发出去。"}</p>
     <div className="cm-box">
       <div role="radiogroup" aria-label={en ? "Connection" : "连接方式"}>
-        <label><input type="radio" disabled/> {en ? "Server relay (unavailable)" : "经服务器转发（本机版不提供）"}</label>
+        <label><input type="radio" disabled/> {en ? "Server relay (unavailable in standalone build)" : "经服务器转发（本机独立版不提供，仅直连）"}</label>
         <label><input type="radio" checked readOnly/> {en ? "From this computer" : "从这台电脑连接"}</label>
       </div>
+      <p className="cm-field__hint">{en ? "Requests go directly from this device; no third-party relay is used." : "本机独立版仅从这台电脑连接上游服务，不经过第三方服务器转发。"}</p>
       <label>{en ? "Proxy (optional)" : "代理（选填）"}
         <input type="text" data-ol-settings-anchor="models:field:proxy" value={proxy} maxLength={200}
           placeholder="http://127.0.0.1:7890" onChange={e => setProxy(e.target.value)}/>
@@ -105,12 +106,16 @@ export function ModelTable({en, value, update, items, fetchModels, fetching, tes
           <span>{en ? "Model" : "模型"}</span><span>{en ? "In/M" : "输入/M"}</span><span>{en ? "Out/M" : "输出/M"}</span>
           <span>{en ? "Context" : "上下文"}</span><span>{en ? "Test" : "测试"}</span>
         </div>
-        {visible.map(name => <label key={name} className="cm-mrow">
-          <input type="checkbox" checked={picked.includes(name)} onChange={() => update(toggleModelName(value,name))}/>
-          <span title={name}>{name}</span><span>{prices[name]?.input || "—"}</span><span>{prices[name]?.output || "—"}</span>
-          <span>{prices[name]?.context || items.find(m => m.id === name)?.reportedContext || "—"}</span>
-          <span>{results[name] || "—"}</span>
-        </label>)}
+        {visible.map(name => {
+          const status = results[name];
+          const statusKind = status === "通过" || status === "OK" ? "ok" : status === "失败" || status === "Failed" ? "err" : undefined;
+          return <label key={name} className="cm-mrow">
+            <input type="checkbox" checked={picked.includes(name)} onChange={() => update(toggleModelName(value,name))}/>
+            <span title={name}>{name}</span><span>{prices[name]?.input || "—"}</span><span>{prices[name]?.output || "—"}</span>
+            <span>{prices[name]?.context || items.find(m => m.id === name)?.reportedContext || "—"}</span>
+            <span data-status={statusKind}>{status || "—"}</span>
+          </label>;
+        })}
       </> : <p>{en ? "Fetch models or add a model below." : query ? "没有匹配的模型" : "还没有模型。填好「接口」那一页的地址和密钥，点「拉取模型」。清单里没有的，在下面自己填。"}</p>}
       <div className="cm-addrow">
         <input type="text" className="cm-in-name" data-ol-settings-anchor="models:field:displayName"

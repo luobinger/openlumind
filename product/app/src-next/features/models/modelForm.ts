@@ -133,6 +133,59 @@ export function modelInputFromForm(form: ModelFormState): ModelInput {
   };
 }
 
+/** 提取 http/https URL 的 origin（协议+主机+端口），解析失败返回 null。 */
+export function urlOriginOf(rawUrl: string): string | null {
+  try {
+    const parsed = new URL(String(rawUrl ?? "").trim());
+    return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.origin : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 只有编辑中且当前 baseUrl 与原模型记录同源时，才允许继续引用已存密钥占位符。
+ * 地址切到其它主机/端口/协议时强制失效，防止把旧密钥发送给陌生主机。
+ */
+export function isOriginMatchingStoredModel(
+  currentBaseUrl: string,
+  storedModel: Pick<ModelDefinition, "upstreamBase" | "baseUrl" | "hasSecret"> | null | undefined,
+): boolean {
+  if (!storedModel?.hasSecret) return false;
+  const storedOrigin = urlOriginOf(storedModel.upstreamBase || storedModel.baseUrl);
+  const currentOrigin = urlOriginOf(currentBaseUrl);
+  return Boolean(storedOrigin && currentOrigin && storedOrigin === currentOrigin);
+}
+
+/**
+ * 解析可选整家倍率：
+ * - 空串返回 null（显式清空）
+ * - 合法 (0, 100] 数字返回数值
+ * - 其它非法输入抛错
+ */
+export function parseOptionalGroupRatio(raw: string): number | null {
+  const trimmed = String(raw ?? "").trim();
+  if (!trimmed) return null;
+  const num = Number(trimmed);
+  if (!Number.isFinite(num) || num <= 0 || num > 100) {
+    throw new Error("整家倍率必须是大于 0 且不超过 100 的数字");
+  }
+  return num;
+}
+
+/**
+ * 按分组收集可删除的自定义模型（托管模型不可随组删除）。
+ */
+export function findCustomModelsInGroup(
+  models: readonly ModelDefinition[],
+  groupName: string,
+): ModelDefinition[] {
+  const target = String(groupName ?? "").trim() || "自定义模型";
+  return models.filter(
+    (model) => !model.managed && ((model.group ?? "").trim() || "自定义模型") === target,
+  );
+}
+
 export function formatModelSavedMessage(
   saved: Pick<ModelDefinition, "displayName" | "hasSecret">,
   clearedSecret: boolean,

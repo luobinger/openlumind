@@ -29,8 +29,12 @@ import {
 import {
   EMPTY_MODEL_FORM,
   applyDiscoveredModelToForm,
-  modelBatchFromForm, splitModelNames,
+  findCustomModelsInGroup,
+  isOriginMatchingStoredModel,
+  modelBatchFromForm,
   modelToFormState,
+  parseOptionalGroupRatio,
+  splitModelNames,
   type ModelFormState,
 } from "./modelForm";
 import {
@@ -193,18 +197,48 @@ function ModelsWorkspaceContent({
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [selectingId, setSelectingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmDeleteGroup, setConfirmDeleteGroup] = useState(false);
   const [showSecret, setShowSecret] = useState(false);
+  const requestGenRef = useRef(0);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      requestGenRef.current += 1;
+    };
+  }, []);
+
+  const bumpRequestGen = () => {
+    requestGenRef.current += 1;
+    return requestGenRef.current;
+  };
+  const isCurrentRequest = (gen: number) => mountedRef.current && requestGenRef.current === gen;
 
   const busy = formSaving || deletingId !== null || selectingId !== null || discovering || testing;
   const names = splitModelNames(form.displayName);
+  const editingModel = store.getModelById(form.editingId);
+  const originMatchesStored = isOriginMatchingStoredModel(form.baseUrl, editingModel);
+  const originChangedFromStored = Boolean(form.hasStoredSecret && editingModel && !originMatchesStored);
+  const groupModels = editingModel
+    ? findCustomModelsInGroup(snapshot.models, editingModel.group || "自定义模型")
+    : [];
+  const activeInGroup = Boolean(
+    snapshot.activeModelId && groupModels.some((model) => model.id === snapshot.activeModelId),
+  );
   const patch = (values: Partial<ModelFormState>) => {
-    if ("baseUrl" in values || "protocol" in values || "apiKey" in values || "proxy" in values) setDiscoveredList([]);
+    if ("baseUrl" in values || "protocol" in values || "apiKey" in values || "proxy" in values) {
+      bumpRequestGen();
+      setDiscoveredList([]);
+    }
     setResults({});
     setForm((prev) => ({ ...prev, ...values }));
     setErrors({});
     setStatusMessage(null);
+    setConfirmDeleteGroup(false);
   };
   const resetForm = (value = EMPTY_MODEL_FORM) => {
+    bumpRequestGen();
     const existing = store.getModelById(value.editingId);
     setProvider(providerState(existing ?? undefined));
     setProviderChanged(false);
@@ -218,6 +252,7 @@ function ModelsWorkspaceContent({
     setDiscoveredList([]);
     setStatusMessage(null);
     setConfirmDeleteId(null);
+    setConfirmDeleteGroup(false);
   };
 
   const handleEditModel = (model: ModelDefinition) => {
@@ -311,7 +346,13 @@ function ModelsWorkspaceContent({
     setFormSaving(true);
     let count = 0;
     try {
-      const inputs = modelBatchFromForm(form, snapshot.models).map(input => {
+      const parsedRatio = providerChanged ? parseOptionalGroupRatio(provider.ratio) : undefined;
+      const shouldClearMovedSecret = originChangedFromStored &&
+        (!form.apiKey.trim() || form.apiKey === STORED_IN_VAULT_PLACEHOLDER);
+      const inputs = modelBatchFromForm(
+        shouldClearMovedSecret ? { ...form, apiKey: "", clearSecret: true, hasStoredSecret: false } : form,
+        snapshot.models,
+      ).map(input => {
         const name = input.displayName;
         const draft = prices[name];
         const context = draft?.context || discoveredList.find(item => item.id === name)?.reportedContext;
@@ -326,7 +367,8 @@ function ModelsWorkspaceContent({
           ...(providerChanged ? {
             routing: {allow_fallbacks:provider.fallback,data_collection:provider.deny ? "deny" as const : "allow" as const,
               order:splitModelNames(provider.order)},
-            advisor:provider.advisor,groupRatio:provider.ratio ? Number(provider.ratio) : undefined,
+            advisor:provider.advisor,
+            groupRatio: parsedRatio,
           } : {}),
         };
       });
@@ -373,6 +415,37 @@ function ModelsWorkspaceContent({
       setStatusMessage({
         tone: "err",
         text: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const handleDeleteGroup = async () => {
+    if (deletingId || !groupModels.length) return;
+    setStatusMessage(null);
+    setDeletingId("__group__");
+    let removed = 0;
+    try {
+      for (const model of groupModels) {
+        if (gatewayClient) {
+          await deleteCustomModelFromGateway({ client: gatewayClient, store, modelId: model.id });
+        } else {
+          await store.deleteCustomModel(model.id);
+        }
+        removed += 1;
+      }
+      resetForm();
+      setPane("mine");
+      setStatusMessage({
+        tone: "info",
+        text: en ? `Removed ${removed} models in this group` : `已删除该分组的 ${removed} 个模型`,
+      });
+    } catch (err) {
+      setConfirmDeleteGroup(false);
+      setStatusMessage({
+        tone: "err",
+        text: (removed ? `已删除 ${removed} 个，剩余未完成。` : "") + (err instanceof Error ? err.message : String(err)),
       });
     } finally {
       setDeletingId(null);
@@ -427,18 +500,21 @@ function ModelsWorkspaceContent({
       return;
     }
     if (!validEndpoint()) return;
+    const reqGen = bumpRequestGen();
     setDiscoveredList([]);
     setDiscovering(true);
     setStatusMessage(null);
     try {
       const useStoredCredential =
-        form.hasStoredSecret &&
+        originMatchesStored &&
         !form.clearSecret &&
         form.apiKey === STORED_IN_VAULT_PLACEHOLDER;
       const result = await fetchRemoteModels(
         {
           baseUrl: form.baseUrl.trim(),
-          apiKey: useStoredCredential ? undefined : form.apiKey,
+          apiKey: useStoredCredential || (originChangedFromStored && form.apiKey === STORED_IN_VAULT_PLACEHOLDER)
+            ? undefined
+            : form.apiKey,
           useStoredCredential,
           proxy: form.proxy.trim() || undefined,
           provider: form.provider.trim() || "custom",
@@ -446,6 +522,7 @@ function ModelsWorkspaceContent({
         },
         discoveryPort,
       );
+      if (!isCurrentRequest(reqGen)) return;
       if (result.error) {
         setStatusMessage({ tone: "err", text: result.error });
         return;
@@ -456,46 +533,57 @@ function ModelsWorkspaceContent({
         text: `成功拉取 ${result.models.length} 个远端模型`,
       });
     } catch (err) {
+      if (!isCurrentRequest(reqGen)) return;
       setStatusMessage({
         tone: "err",
         text: err instanceof Error ? err.message : String(err),
       });
     } finally {
-      setDiscovering(false);
+      if (mountedRef.current) setDiscovering(false);
     }
   };
 
   const handleTestConnectivity = async () => {
     if (busy || !validEndpoint()) return;
+    const reqGen = bumpRequestGen();
     setTesting(true);
     setStatusMessage(null);
     setResults({});
     try {
       const base = normalizeValidatedBaseUrl(form.baseUrl);
       if (base === gatewayClient?.baseUrl.replace(/\/+$/, "")) throw new Error("请填写上游模型地址");
-      if (!form.apiKey.trim() && !isLocalUrl(base)) throw new Error("请先填写密钥");
+      const effectiveKey = originChangedFromStored && form.apiKey === STORED_IN_VAULT_PLACEHOLDER
+        ? ""
+        : form.apiKey.trim();
+      if (!effectiveKey && !isLocalUrl(base)) throw new Error("请先填写密钥");
       for (const name of names) {
+        if (!isCurrentRequest(reqGen)) return;
         const model = name === names[0] && form.upstreamModel.trim() || name;
         try {
           if (onTestConnection) {
             const result = await onTestConnection({id: form.id || model, displayName:name, upstreamModel:model,
               baseUrl:base, upstreamBase:base, provider:form.provider, protocol:form.protocol, proxy:form.proxy,
-              managed:false, source:"custom", isLocal:isLocalUrl(base), hasSecret:!!form.apiKey});
+              managed:false, source:"custom", isLocal:isLocalUrl(base), hasSecret:!!effectiveKey});
             if (!result.ok) throw new Error(result.message);
           } else {
             if (!gatewayClient) throw new Error("未连接本机网关");
-            await gatewayClient.testCustomModel(model, {byoBase:base, byoKey:stored ? "****" : form.apiKey.trim(),
+            await gatewayClient.testCustomModel(model, {byoBase:base, byoKey:stored ? "****" : effectiveKey,
               byoProto:form.protocol, byoProxy:form.proxy.trim()}, AbortSignal.timeout(60000));
           }
+          if (!isCurrentRequest(reqGen)) return;
           setResults(prev => ({...prev,[name]: en ? "OK" : "通过"}));
         } catch (error) {
+          if (!isCurrentRequest(reqGen)) return;
           setResults(prev => ({...prev,[name]: en ? "Failed" : "失败"}));
           setStatusMessage({tone:"err",text:name + " · " + (error instanceof Error ? error.message : String(error))});
         }
       }
     } catch (error) {
+      if (!isCurrentRequest(reqGen)) return;
       setStatusMessage({tone:"err",text:error instanceof Error ? error.message : String(error)});
-    } finally {setTesting(false);}
+    } finally {
+      if (mountedRef.current) setTesting(false);
+    }
   };
 
   const statusIsError = statusMessage?.tone === "err" || (!statusMessage && !!snapshot.error);
@@ -506,7 +594,8 @@ function ModelsWorkspaceContent({
   ] as const;
   const protocol = protocols.find(([id]) => id === form.protocol);
   const gaps = limits[form.protocol] ?? [];
-  const stored = form.hasStoredSecret && !form.clearSecret && form.apiKey === STORED_IN_VAULT_PLACEHOLDER;
+  const stored = originMatchesStored && !form.clearSecret && form.apiKey === STORED_IN_VAULT_PLACEHOLDER;
+  const customCount = snapshot.models.filter(m => !m.managed).length;
   const prefix = settings ? "settings-cm-" : "cm-";
   const routes = [
     ["api",en ? "API" : "接口","plugin",protocol?.[1]],
@@ -520,19 +609,22 @@ function ModelsWorkspaceContent({
   return (
     <div className="cm-body" ref={pageRootRef}>
       <header className="cm-head">
-        {mine && <button type="button" aria-label={en ? "Back" : "返回"} onClick={() => setPane("api")}>←</button>}
+        {mine && <button className="cm-back" type="button" aria-label={en ? "Back" : "返回"} onClick={() => setPane("api")}>←</button>}
         {settings ? <h2 className="cm-title">{en ? "Custom models" : "自定义模型"}</h2> :
           <DialogTitle className="cm-title">{en ? "Custom models" : "自定义模型"}</DialogTitle>}
-        <button type="button" data-ol-settings-anchor="models:tab:registry" disabled={busy} onClick={() => setPane("mine")}>
-          {en ? "My providers" : "我的中转"} {snapshot.models.filter(m => !m.managed).length || ""}
-        </button>
-        <button type="button" disabled={busy} onClick={() => setPane("gateway")}>{en ? "Gateway" : "网关配置"}</button>
+        {!mine && <div className="cm-form-tools">
+          <button className="cm-mine-btn" type="button" data-ol-settings-anchor="models:tab:registry" disabled={busy} onClick={() => setPane("mine")}>
+            {en ? "My providers" : "我的中转"}
+            {customCount > 0 && <span className="cm-mine-btn__n" translate="no">{customCount}</span>}
+          </button>
+          <button className="cm-gw-btn" type="button" disabled={busy} onClick={() => setPane("gateway")}>{en ? "Gateway" : "网关配置"}</button>
+        </div>}
         {onClose && <button className="cm-close" type="button" aria-label={en ? "Close custom models" : "关闭自定义模型"} onClick={onClose}>
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
         </button>}
       </header>
       <div className="cm-pages" hidden={pane !== "mine"}>
-      <h3 className="cm-form-title">{en ? "Added" : "我的中转"}</h3>
+      <h3 className="cm-form-title" data-ol-settings-anchor={pane === "mine" ? "models:tab:registry" : undefined}>{en ? "Added" : "我的中转"}</h3>
       <div className="cm-list" role="list" aria-label={en ? "Added models" : "我的中转的自定义模型"}>
         {snapshot.models.filter(m => settings || !m.managed).map(model => (
           <div key={model.id} className="cm-row" role="listitem">
@@ -577,6 +669,7 @@ function ModelsWorkspaceContent({
             <div><h3 className="cm-form-title" data-ol-settings-anchor="models:tab:editor">{form.group || (en ? "Add custom model" : "新增自定义模型")}</h3>
               <span>{host}</span></div>
           </div>
+          {!form.editingId && <span className="cm-id__badge">{en ? "Not added yet" : "还没添加"}</span>}
           <nav className="cm-nav" aria-label={en ? "Custom model pages" : "自定义模型的四页"}>
             {routes.map(([id,label,icon,description]) => <button key={id} type="button" data-pane={id}
               className={"cm-nav__i" + (pane === id ? " is-on" : "")} aria-current={pane === id ? "page" : undefined}
@@ -633,7 +726,8 @@ function ModelsWorkspaceContent({
                 autoComplete="off" data-1p-ignore="" data-lpignore="true" maxLength={500}
                 aria-label={en ? "API key" : "对接密钥"} data-ol-settings-anchor="models:field:apiKey" aria-invalid={!!errors.key}
                 placeholder={stored ? (en ? "Saved ••••" : "已保存 ••••") : "sk-…"} disabled={form.clearSecret}
-                value={stored ? "" : form.apiKey} onChange={e => patch({apiKey: e.target.value || (form.hasStoredSecret ? STORED_IN_VAULT_PLACEHOLDER : "")})}/>
+                value={stored || (originChangedFromStored && form.apiKey === STORED_IN_VAULT_PLACEHOLDER) ? "" : form.apiKey}
+                onChange={e => patch({apiKey: e.target.value || (originMatchesStored ? STORED_IN_VAULT_PLACEHOLDER : "")})}/>
               <button type="button" className="cm-reveal" data-ol-settings-anchor="models:field:apiKeyReveal"
                 aria-label={showSecret ? (en ? "Hide key" : "隐藏密钥") : (en ? "Show key" : "显示密钥")}
                 aria-pressed={showSecret} aria-controls={prefix+"key"} disabled={form.clearSecret}
@@ -645,10 +739,15 @@ function ModelsWorkspaceContent({
               </button>
             </div>
             <p className="cm-field__hint">{en ? "Optional for some local services. Keys are stored on this device." : "部分本地服务可留空。"}
-              {form.hasStoredSecret && <button type="button" onClick={() => patch({clearSecret: !form.clearSecret, apiKey: form.clearSecret ? STORED_IN_VAULT_PLACEHOLDER : ""})}>
+              {originMatchesStored && <button type="button" onClick={() => patch({clearSecret: !form.clearSecret, apiKey: form.clearSecret ? STORED_IN_VAULT_PLACEHOLDER : ""})}>
                 {form.clearSecret ? (en ? "Undo" : "撤销清空") : (en ? "Clear key" : "清空密钥")}
               </button>}
             </p>
+            {originChangedFromStored && <p role="status" className="cm-field__hint">
+              {en
+                ? "Endpoint origin changed. The previously saved key will not be sent to the new host."
+                : "对接地址已变更，不会把旧地址保存的密钥发往新主机；如需鉴权请重新填写。"}
+            </p>}
             {errors.key && <p role="alert">{errors.key}</p>}
           </div>
 
@@ -666,7 +765,7 @@ function ModelsWorkspaceContent({
           </section>
           <section data-pane="extra" hidden={pane !== "extra"}>
             <h4 className="cm-sec__t">{en ? "Price & context" : "价格与上下文"}</h4>
-            <p className="cm-sec__d">{en ? "Optional settings for selected models." : "选填。点一行改这个模型的价格和上下文窗口。"}</p>
+            <p className="cm-sec__d">{en ? "Optional settings for selected models." : "选填。当前本地网关未提供 /api/byo/price-table 实时价目表，可在此手动覆盖单模型价格、上下文窗口和整家倍率。"}</p>
             {!names.length && <p>{en ? "Select models first" : "先在「模型」那一页勾上要用的，这里会按模型列出价格和上下文窗口。"}</p>}
             {names.map(name => {
               const draft = prices[name] ?? {input:"",output:"",context:""};
@@ -693,8 +792,28 @@ function ModelsWorkspaceContent({
           </section>
           </fieldset>
         </div>
+        {confirmDeleteGroup && groupModels.length > 0 && (
+          <div className="cm-group-confirm" role="alertdialog" aria-label={en ? "Confirm delete group" : "确认删除这一组"}>
+            <span className="cm-group-confirm__text">
+              {en
+                ? `Delete ${groupModels.length} model(s): ${groupModels.map(m => m.displayName).join(", ")}${activeInGroup ? " (includes current model; will fall back automatically)" : ""}`
+                : `将删除这一组的 ${groupModels.length} 个模型：${groupModels.map(m => m.displayName).join("、")}${activeInGroup ? "（包含当前模型，删除后会自动回退）" : ""}`}
+            </span>
+            <button className="cm-del" type="button" disabled={busy} onClick={() => void handleDeleteGroup()}>
+              {en ? "Confirm delete group" : "确认删除整组"}
+            </button>
+            <button type="button" disabled={busy} onClick={() => setConfirmDeleteGroup(false)}>
+              {en ? "Cancel" : "取消"}
+            </button>
+          </div>
+        )}
         <div className="cm-actions">
           <div className="cm-sum">{form.group || (en ? "Custom models" : "自定义模型")} · {names.length} {en ? "models" : "个模型"} · {en ? "This computer" : "从这台电脑连接"}</div>
+          {form.editingId && groupModels.length > 0 && !confirmDeleteGroup && (
+            <button className="cm-delgroup" type="button" disabled={busy} onClick={() => setConfirmDeleteGroup(true)}>
+              {en ? "Delete group" : "删除这一组"}
+            </button>
+          )}
           {form.editingId && <button type="button" disabled={busy} onClick={() => resetForm()}>{en ? "Cancel edit" : "取消编辑"}</button>}
           <button type="submit" disabled={busy} data-ol-settings-anchor="models:save" className="cm-save">
             {formSaving ? (en ? "Saving…" : "保存中…") : form.editingId ? (en ? "Save changes" : "保存修改") : (en ? "Add" : "添加")}
