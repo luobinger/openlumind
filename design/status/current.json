@@ -755,10 +755,10 @@
   "rollback_backup": "~/Applications/OpenLumind.app.bak-20261219-080104",
   "frontend_pure_source_2026_12_21": {
     "verified_at": "2026-12-23",
-    "status": "committed_locally_ahead_15_web_visual_matrix_captured_not_device_accepted",
-    "head_commit": "4049350d8f178daacf5fac2641565e51324e9a49",
-    "head_short": "4049350d",
-    "ahead_of_origin": 15,
+    "status": "committed_locally_ahead_16_u0_no_project_compared_not_device_accepted",
+    "head_commit": "b3a58e25b67b33b1e0516a529bf6bcb96c2be6ea",
+    "head_short": "b3a58e25",
+    "ahead_of_origin": 16,
     "commit_window_from_2e35dbbd": {
       "total": 152,
       "non_merges": 107,
@@ -1088,11 +1088,45 @@
       },
       "minor_observations": [
         "inline code `oil-film` wraps at hyphen across lines",
-        "pixel sprite placement (empty state lower-left / reply state upper-right border) pending old OL reference check",
         "0e9bcea7 frontend micro-fixes are not yet rebuilt into the d123d679 isolated Next bundle",
         "full npm test baseline (5293/0/1) was recorded at 6284befa prior to 0e9bcea7"
       ],
-      "old_ol_baseline_available": false,
+      "old_ol_baseline_available": true,
+      "old_ol_baseline_source": "git commit 10dc9af1 (isolated prepare_dist.sh web restore; no GitHub Release .app)",
+      "u0_no_project_comparison_2026_12_23": {
+        "verified_at": "2026-12-23",
+        "scope": "7 pairs at 1440x900@1x (Web CSS/DOM only; no native vibrancy/red-yellow-green/WKWebView/real model)",
+        "pairs": [
+          "01_ide_light",
+          "02_ide_dark",
+          "03_desktop_light",
+          "04_desktop_dark",
+          "05_settings_light",
+          "06_settings_dark",
+          "07_exec_menu_light"
+        ],
+        "aligned": [
+          "44px titlebar, 3/2-column proportions, welcome page, rounded composer",
+          "settings 4-group nav, light/dark preview cards, collapsible card geometry",
+          "Ask/Agent/Plan execution menu popup geometry/shadow/selection",
+          "pixel mascot placement verified identical to old OL (lower-left of greeting)"
+        ],
+        "old_ol_bugs_fixed_in_next": [
+          "old OL dark appearance settings wrongly highlighted light preview card",
+          "old OL appearance anchor pill bar duplicated after switching to Desktop",
+          "old OL database button aria-label still contained Michael Premium legacy string"
+        ],
+        "open_minor_diffs_awaiting_preference": [
+          "Desktop sidebar header/default group: old OL=文件夹 + open-folder icon, Next=最近 without icon",
+          "Desktop empty chat header: old OL=blank left + vertical ellipsis, Next=新会话 + horizontal ellipsis"
+        ],
+        "not_yet_compared": [
+          "workspace open (Monaco editor, terminal, Git diff)",
+          "model dialog, approval/Plan dialogs, long streaming dialogue",
+          "native macOS window material, traffic lights, child WKWebView"
+        ],
+        "temp_dir_cleaned": "/tmp/ol-old-10dc9af1 removed"
+      },
       "device_accepted": false
     },
     "isolated_next_app": {
