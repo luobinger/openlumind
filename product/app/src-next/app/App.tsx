@@ -78,7 +78,7 @@ import {
 } from "@/features/workbench/workbenchLayout";
 import { FileTreePanel, joinPath } from "@/features/workspace";
 import { ErrorBoundary } from "@/shared/ErrorBoundary";
-import { useI18n } from "@/shared/i18n"; import { isImeComposing } from "@/shared/keyboard";
+import { subscribeLocaleStorage, useI18n } from "@/shared/i18n"; import { isImeComposing } from "@/shared/keyboard";
 
 // 首屏拆包绝对红线：Monaco / xterm / Three.js 所属面板全部使用 React.lazy 按需拆包，禁止静态导入
 const LazyEditorPanel = lazy(() =>
@@ -358,9 +358,8 @@ function KernelApp() {
   }, [activeSessionId, kernel]);
 
   useEffect(() => {
-    return () => {
-      kernel.dispose();
-    };
+    const disposeLocale = subscribeLocaleStorage();
+    return () => { disposeLocale(); kernel.dispose(); };
   }, [kernel]);
 
   const handleSelectMode = useCallback(

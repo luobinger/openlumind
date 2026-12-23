@@ -615,9 +615,13 @@ export function createAppKernel(): AppKernel {
       if (nextRoot === lastWorkspaceRoot) {
         return;
       }
+      const previousRoot = lastWorkspaceRoot;
       lastWorkspaceRoot = nextRoot;
       const normalized = nextRoot ?? "";
       subagentRunner?.cancelAll("workspace_changed");
+      if (previousRoot) {
+        editorStore.pruneWorkspaceTabs(previousRoot, nextRoot);
+      }
       chatOrchestrator.setWorkspaceRoot(normalized);
       gitStore.setRoot(normalized);
       terminalStore.setDefaultCwd(normalized);

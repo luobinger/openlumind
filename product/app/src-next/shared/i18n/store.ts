@@ -172,3 +172,60 @@ export function setLocale(locale: unknown, options: SetLocaleOptions = {}): UiLo
   }
   return next;
 }
+
+export interface LocaleStorageEventLike {
+  readonly key: string | null;
+  readonly newValue?: string | null;
+}
+
+export interface LocaleStorageWindowLike {
+  addEventListener(type: "storage", listener: (event: LocaleStorageEventLike) => void): void;
+  removeEventListener(type: "storage", listener: (event: LocaleStorageEventLike) => void): void;
+}
+
+export interface SubscribeLocaleStorageOptions {
+  readonly storage?: LocaleStorageLike | null;
+  readonly root?: LocaleDocumentRoot | null;
+  readonly windowTarget?: LocaleStorageWindowLike | null;
+}
+
+function resolveDefaultLocaleWindowTarget(): LocaleStorageWindowLike | null {
+  const win = (globalThis as { window?: LocaleStorageWindowLike }).window;
+  if (
+    win &&
+    typeof win.addEventListener === "function" &&
+    typeof win.removeEventListener === "function"
+  ) {
+    return win;
+  }
+  return null;
+}
+
+/**
+ * 监听跨窗口 `openlumind.locale` 变更并同步刷新当前窗口语言。
+ * 收到 storage 事件后绝不回写 storage，避免多窗口写风暴。
+ */
+export function subscribeLocaleStorage(
+  options: SubscribeLocaleStorageOptions = {},
+): () => void {
+  const windowTarget =
+    options.windowTarget !== undefined
+      ? options.windowTarget
+      : options.storage === undefined
+        ? resolveDefaultLocaleWindowTarget()
+        : null;
+  if (!windowTarget) {
+    return () => {};
+  }
+  const onStorageEvent = (event: LocaleStorageEventLike): void => {
+    if (event.key !== null && event.key !== LOCALE_STORAGE_KEY) {
+      return;
+    }
+    const resolved = resolveInitialLocale(resolveStorage(options.storage));
+    setLocale(resolved.locale, { persist: false, root: options.root });
+  };
+  windowTarget.addEventListener("storage", onStorageEvent);
+  return () => {
+    windowTarget.removeEventListener("storage", onStorageEvent);
+  };
+}

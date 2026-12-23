@@ -141,9 +141,6 @@ export function AgentTab({ storage, generalPort, securityPort, agentPort }: Sett
     }
     return schedule.state || t("agent.schedules.unknown");
   };
-  const voiceStyle =
-    generalState.voiceStyle === "professional" ? "default" : generalState.voiceStyle;
-
   const worktreeStatus = (worktree: AgentWorktreeView): string => {
     if (worktree.locked) return t("agent.worktrees.locked");
     const parts: string[] = [];
@@ -174,9 +171,10 @@ export function AgentTab({ storage, generalPort, securityPort, agentPort }: Sett
             >
               <SettingsSelect
                 ariaLabel={t("agent.speakingStyle.label")}
-                value={voiceStyle}
+                value={generalState.voiceStyle}
                 options={[
                   { value: "default", label: t("agent.style.default") },
+                  { value: "professional", label: t("agent.style.professional") },
                   { value: "natural", label: t("agent.style.natural") },
                   { value: "playful", label: t("agent.style.playful") },
                 ]}

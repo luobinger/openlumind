@@ -136,7 +136,7 @@ export const zhCN = {
   "general.reset.hint":
     "外观和编辑器的选项回到初始值，AI 相关的开关不受影响。",
   "general.reset.detail":
-    "语言、地区、缩放、主题、布局、阅读、字体和编辑器选项回到初始值；这一页的智能体团队，以及智能体、隐私与安全、操作电脑几页的开关和最上面的模型配置都不受影响，快捷键也保留。",
+    "语言、地区、对话显示与自动恢复、缩放、主题、布局、阅读、字体和编辑器选项回到初始值；这一页的智能体团队，以及智能体、隐私与安全、操作电脑几页的开关和最上面的模型配置都不受影响，快捷键也保留。",
   "general.reset.button": "恢复默认设置",
   "general.reset.status": "已恢复当前已接入选项的默认值。",
 
@@ -663,7 +663,7 @@ export const zhCN = {
 
   // ---- Search index (agent rows) ----
   "search.agent.speakingStyle.hint":
-    "AI 跟你说话的方式：照现在这样、更像真人，或者再带上梗和玩笑。标准 自然 活泼 说话风格 语气 风格",
+    "AI 跟你说话的方式：照现在这样、专业直白、更像真人，或者再带上梗和玩笑。标准 专业 自然 活泼 说话风格 语气 风格 professional",
   "search.agent.approval.hint":
     "开启后写文件、删除、运行命令前先问；关闭后进入自动模式，高危命令拦截仍生效。自动 / 询问 / 严格三档可在隐私与安全页签保存。审批 改动前审批 门禁 审批队列 自动 询问 严格 approval command dangerous",
   "search.agent.riskCheck.hint":

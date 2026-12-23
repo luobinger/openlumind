@@ -78,6 +78,7 @@ export interface EditorStore extends Disposable {
   closeTab(tabId: string): boolean;
   closeOtherTabs(tabId: string): boolean;
   closeAllTabs(): void;
+  pruneWorkspaceTabs(previousRoot: string, nextRoot?: string | null): number;
   updateContent(tabId: string, content: string): boolean;
   setCursor(tabId: string, line: number, column: number): void;
   saveTab(tabId: string, options?: SaveTabOptions): Promise<SaveTabResult>;
@@ -154,6 +155,15 @@ export function inferLanguageFromPath(filePath: string): string {
 
 export function normalizeEditorPath(filePath: string): string {
   return filePath.replace(/\\/g, "/").replace(/\/+$/, "") || "/";
+}
+
+export function isPathInsideRoot(filePath: string, rootPath: string): boolean {
+  const normalizedFile = normalizeEditorPath(filePath);
+  const normalizedRoot = normalizeEditorPath(rootPath);
+  if (normalizedRoot === "/") {
+    return normalizedFile.startsWith("/");
+  }
+  return normalizedFile === normalizedRoot || normalizedFile.startsWith(`${normalizedRoot}/`);
 }
 
 function extractFileTitle(filePath: string): string {
@@ -344,6 +354,38 @@ export function createEditorStore(options: CreateEditorStoreOptions = {}): Edito
       tabs = [];
       activeTabId = null;
       commit();
+    },
+
+    pruneWorkspaceTabs(previousRoot: string, nextRoot?: string | null): number {
+      const prev = previousRoot.trim() ? normalizeEditorPath(previousRoot) : "";
+      const next = nextRoot && nextRoot.trim() ? normalizeEditorPath(nextRoot) : "";
+      if (!prev || prev === next || tabs.length === 0) {
+        return 0;
+      }
+      const removedPaths = new Set<string>();
+      const keptTabs = tabs.filter((tab) => {
+        const shouldRemove =
+          !tab.dirty &&
+          isPathInsideRoot(tab.path, prev) &&
+          !(next && isPathInsideRoot(tab.path, next));
+        if (shouldRemove) {
+          removedPaths.add(tab.path);
+          return false;
+        }
+        return true;
+      });
+      if (removedPaths.size === 0) {
+        return 0;
+      }
+      tabs = keptTabs;
+      if (activeTabId !== null && !tabs.some((tab) => tab.id === activeTabId)) {
+        activeTabId = tabs[0]?.id ?? null;
+      }
+      if (revealTarget && removedPaths.has(revealTarget.path)) {
+        revealTarget = null;
+      }
+      commit();
+      return removedPaths.size;
     },
 
     updateContent(tabId: string, content: string): boolean {

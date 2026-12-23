@@ -18,11 +18,15 @@ export {
   persistLocale,
   setLocale,
   subscribeLocale,
+  subscribeLocaleStorage,
   t,
   translateFor,
   type InitLocaleOptions,
   type LocaleDocumentRoot,
+  type LocaleStorageEventLike,
+  type LocaleStorageWindowLike,
   type SetLocaleOptions,
+  type SubscribeLocaleStorageOptions,
   type TranslateParams,
 } from "./store";
 

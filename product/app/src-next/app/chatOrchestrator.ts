@@ -439,8 +439,7 @@ export class ChatOrchestrator implements Disposable {
 
     const store = this.store;
     const general = this.readGeneralSettings?.();
-    const effectiveVoice: VoiceStyle =
-      general && general.voiceStyle !== "professional" ? general.voiceStyle : this.voiceStyle;
+    const effectiveVoice: VoiceStyle = general?.voiceStyle ?? this.voiceStyle;
     const userText = params.initialUserContent
       ? extractPlainTextFromContent(params.initialUserContent)
       : "";

@@ -161,7 +161,7 @@ export const enUS: Record<MessageKey, string> = {
   "general.reset.hint":
     "Appearance and editor options return to their defaults. AI-related switches are not affected.",
   "general.reset.detail":
-    "Language, region, zoom, theme, layout, reading, fonts and editor options return to their defaults. The Agent team switch on this page, switches on the Agent, Privacy and security, and Computer use pages, the model configuration above, and shortcuts are not affected.",
+    "Language, region, conversation display and auto-resume, zoom, theme, layout, reading, fonts and editor options return to their defaults. The Agent team switch on this page, switches on the Agent, Privacy and security, and Computer use pages, the model configuration above, and shortcuts are not affected.",
   "general.reset.button": "Reset to defaults",
   "general.reset.status": "Restored defaults for the connected options.",
 
@@ -637,7 +637,7 @@ export const enUS: Record<MessageKey, string> = {
 
   // ---- Search index (agent rows) ----
   "search.agent.speakingStyle.hint":
-    "How AI talks to you: current style, more natural, or with memes and jokes. Standard Natural Lively speaking style tone 说话风格 语气 风格",
+    "How AI talks to you: standard, professional, more natural, or with memes and jokes. Standard Professional Natural Lively speaking style tone 专业 说话风格 语气 风格",
   "search.agent.approval.hint":
     "When on, asks before writing files, deleting, or running commands; when off, uses Auto mode while dangerous-command blocking remains active. Fine-grained Auto / Ask / Strict modes are saved in Privacy & Security. approval mode automatic auto ask strict approval command dangerous block blocking 审批 改动前审批 门禁 审批队列 自动 询问 严格 高危命令拦截 默认审批模式",
   "search.agent.riskCheck.hint":

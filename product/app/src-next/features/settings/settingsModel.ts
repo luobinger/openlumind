@@ -384,7 +384,7 @@ export const SETTINGS_SEARCH_INDEX: Readonly<
     { label: "回滚行数", section: "终端", labelKey: "editor.scrollback.label", sectionKey: "editor.section.terminal", hintKey: "search.editor.scrollback.hint", hint: "控制终端最多保留的历史行数。终端往上翻最多能看到多少行。回滚行数 回滚 行数 scrollback 终端" },
   ],
   agent: [
-    { label: "说话风格", section: "说话时", labelKey: "agent.speakingStyle.label", sectionKey: "agent.section.speaking", hintKey: "search.agent.speakingStyle.hint", hint: "AI 跟你说话的方式：照现在这样、更像真人，或者再带上梗和玩笑。标准 自然 活泼 说话风格 语气 风格" },
+    { label: "说话风格", section: "说话时", labelKey: "agent.speakingStyle.label", sectionKey: "agent.section.speaking", hintKey: "search.agent.speakingStyle.hint", hint: "AI 跟你说话的方式：照现在这样、专业直白、更像真人，或者再带上梗和玩笑。标准 专业 自然 活泼 说话风格 语气 风格 professional" },
     { label: "改动前审批", section: "干活时", labelKey: "agent.approval.label", sectionKey: "agent.section.working", hintKey: "search.agent.approval.hint", hint: "开启后写文件、删除、运行命令前先问；关闭后进入自动模式，高危命令拦截仍生效。自动 / 询问 / 严格三档可在隐私与安全页签保存。审批 改动前审批 门禁 审批队列 自动 询问 严格 approval command dangerous" },
     { label: "直接改时先判风险", section: "干活时", labelKey: "agent.riskCheck.label", sectionKey: "agent.section.working", hintKey: "search.agent.riskCheck.hint", hint: "不需要审批时，跑命令、删除、推送、碰项目外面这类步骤，先让当前模型看一眼：有风险的拦下、把原因告诉智能体；连着拦了几次后照常执行。风险 拦截 模型 预审" },
     { label: "实时跟随", section: "干活时", labelKey: "agent.follow.label", sectionKey: "agent.section.working", hintKey: "search.agent.follow.hint", hint: "开启后，智能体修改文件时自动在编辑器和文件树中定位，启动可见终端任务时自动展开终端。跟随 自动跟随 live follow" },

@@ -4,9 +4,21 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { registerHooks } from "node:module";
 import { register } from "tsx/esm/api";
+import React, { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 
+registerHooks({
+  load(url, context, nextLoad) {
+    if (url.endsWith(".css")) {
+      return { format: "module", source: "export default {};", shortCircuit: true };
+    }
+    return nextLoad(url, context);
+  },
+});
 register();
+globalThis.React = React;
 
 const APP_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const SRC_NEXT = join(APP_ROOT, "src-next");
@@ -71,6 +83,16 @@ const {
   applyShortcutRebind,
   effectiveBindingMap,
 } = await import("../src-next/core/shortcuts/keybindings.ts");
+const {
+  LOCALE_STORAGE_KEY,
+  getLocale,
+  setLocale,
+  subscribeLocaleStorage,
+} = await import("../src-next/shared/i18n/index.ts");
+const { zhCN } = await import("../src-next/shared/i18n/messages.zh-CN.ts");
+const { enUS } = await import("../src-next/shared/i18n/messages.en-US.ts");
+const { AgentTab } = await import("../src-next/features/settings/AgentTab.tsx");
+const { ChatOrchestrator } = await import("../src-next/app/chatOrchestrator.ts");
 
 function createFakeWindow() {
   const listeners = new Set();
@@ -521,5 +543,97 @@ describe("R04 shortcut rebind, conflict preemption and reset", () => {
     const restored = effectiveBindingMap({}, "mac");
     assert.equal(restored["mod+,"], "file.settings");
     assert.equal(restored["mod+p"], "view.quickOpen");
+  });
+});
+
+describe("R04 follow-up: unified voiceStyle, reset copy & cross-window locale sync", () => {
+  test("AgentTab exposes 4 voiceStyle options including professional and search hits speaking style", () => {
+    const storage = new MemoryStorage();
+    writeGeneralSettings({ ...DEFAULT_GENERAL_SETTINGS, voiceStyle: "professional" }, storage);
+    const registries = createContributionRegistries();
+    const registration = registerDefaultSettingsTabs(registries.settingsTabs);
+    try {
+      const tabs = registries.settingsTabs.list();
+      const agentTab = tabs.find((t) => t.id === "agent");
+      const html = renderToStaticMarkup(h(AgentTab, { tab: agentTab, storage }));
+      assert.match(html, /data-testid="agent-speaking-style"/);
+      assert.match(html, /专业/, "AgentTab 在 voiceStyle=professional 时应显示「专业」而非回退为标准");
+
+      const zhHit = searchSettings(tabs, "专业", "zh-CN");
+      assert.ok(zhHit.some((item) => item.id === "agent" && item.label === "说话风格"));
+      const enHit = searchSettings(tabs, "professional", "en-US");
+      assert.ok(enHit.some((item) => item.id === "agent"));
+    } finally {
+      registration.dispose();
+    }
+  });
+
+  test("ChatOrchestrator honors professional voiceStyle directly from readGeneralSettings", async () => {
+    let capturedHeaders = null;
+    const fakeGateway = {
+      baseUrl: "http://127.0.0.1:0",
+      async *streamChatCompletions(req) {
+        capturedHeaders = req.headers;
+        yield { choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] };
+      },
+    };
+    const orchestrator = new ChatOrchestrator({
+      sessionId: "r04-voice-test",
+      gatewayClient: fakeGateway,
+      modelProvider: () => "test-model",
+      readGeneralSettings: () => ({ ...DEFAULT_GENERAL_SETTINGS, voiceStyle: "professional" }),
+      workspaceRoot: "/tmp/ws",
+    });
+    try {
+      await orchestrator.sendMessage("你好");
+      assert.equal(capturedHeaders?.voice, "professional", "不应把 general.voiceStyle=professional 静默回退为 default");
+    } finally {
+      orchestrator.dispose();
+    }
+  });
+
+  test("general.reset.detail covers conversation display and auto-resume in zh-CN & en-US", () => {
+    assert.match(zhCN["general.reset.detail"], /对话显示与自动恢复/);
+    assert.match(enUS["general.reset.detail"], /conversation display and auto-resume/i);
+  });
+
+  test("subscribeLocaleStorage syncs cross-window locale without echoing storage writes", () => {
+    const storage = new MemoryStorage({ [LOCALE_STORAGE_KEY]: "zh-CN" });
+    const fakeWindow = createFakeWindow();
+    const root = {
+      lang: "zh-CN",
+      dataset: {},
+      setAttribute(name, val) {
+        if (name === "lang") this.lang = val;
+      },
+    };
+    let setItemCalls = 0;
+    const origSetItem = storage.setItem.bind(storage);
+    storage.setItem = (k, v) => {
+      setItemCalls += 1;
+      origSetItem(k, v);
+    };
+
+    const prevLocale = getLocale();
+    const unsub = subscribeLocaleStorage({ storage, root, windowTarget: fakeWindow });
+    try {
+      setLocale("zh-CN", { persist: false, root });
+      assert.equal(fakeWindow.listenerCount(), 1);
+
+      origSetItem(LOCALE_STORAGE_KEY, "en-US");
+      fakeWindow.dispatchStorage({ key: LOCALE_STORAGE_KEY, newValue: "en-US" });
+      assert.equal(getLocale(), "en-US");
+      assert.equal(root.lang, "en-US");
+      assert.equal(setItemCalls, 0, "收到 storage 事件后不得回写 openlumind.locale");
+
+      unsub();
+      assert.equal(fakeWindow.listenerCount(), 0);
+      origSetItem(LOCALE_STORAGE_KEY, "zh-CN");
+      fakeWindow.dispatchStorage({ key: LOCALE_STORAGE_KEY, newValue: "zh-CN" });
+      assert.equal(getLocale(), "en-US", "取消订阅后不应再响应 storage 事件");
+    } finally {
+      unsub();
+      setLocale(prevLocale, { persist: false });
+    }
   });
 });
