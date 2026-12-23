@@ -713,11 +713,13 @@ test("R gateway declarations: Next real requests yield the same wired tool contr
     assert.deepEqual(plan.read_file.parameters, agent.read_file.parameters, wire);
     for (const tools of [agent, plan]) {
       const search = tools.search.parameters.properties;
-      assert.deepEqual(sorted(Object.keys(search)), ["about", "case_sensitive", "head_limit", "mode", "offset", "output_mode", "path", "query"], wire);
+      assert.deepEqual(sorted(Object.keys(search)), ["about", "case_sensitive", "context", "glob", "head_limit", "mode", "offset", "output_mode", "path", "query"], wire);
       assert.deepEqual(search.mode.enum, ["literal", "regex"]);
       assert.deepEqual(search.output_mode.enum, CATALOG_MAP.search.parameters.properties.output_mode.enum);
       assert.equal(search.head_limit.minimum, 1);
       assert.equal(search.offset.minimum, 0);
+      assert.equal(search.context.minimum, 0);
+      assert.equal(search.context.maximum, 20);
     }
     assert.ok(!("prompt" in agentProps("web_fetch")), wire);
     for (const key of ["scope", "plan_mode"]) assert.ok(!(key in agentProps("update_plan")), wire);

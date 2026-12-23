@@ -244,7 +244,7 @@ export const WIRED_TOOL_CONTRACTS: Readonly<Record<string, ToolContractEntry>> =
     name: "search",
     status: "partial",
     planReadOnly: true,
-    gaps: ["glob/context 与 mode=semantic 不支持；分页和计数仅限 search_in_project 返回窗口，不能续扫被截断或跳过的文件"],
+    gaps: ["mode=semantic 不支持；分页和计数仅限 search_in_project 返回窗口，不能续扫被截断或跳过的文件"],
   },
   search_tools: {
     name: "search_tools",

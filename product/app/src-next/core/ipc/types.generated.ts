@@ -981,6 +981,8 @@ export interface SearchMatch {
   text: string;
   start: number;
   end: number;
+  before_context?: string[] | null;
+  after_context?: string[] | null;
 }
 
 export interface SearchResponse {

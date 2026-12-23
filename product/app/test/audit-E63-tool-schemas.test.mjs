@@ -212,7 +212,6 @@ for (const wire of ["chat", "responses", "anthropic"]) {
       const props = name => tools[name].parameters.properties;
       for (const [name, keys] of Object.entries({
         read_file: ["pages"],
-        search: ["glob", "context"],
         update_plan: ["scope", "plan_mode"], web_fetch: ["prompt"],
         browser: ["op", "args", "steps", "fields", "rpcArgs", "code",
           ...(mode === "plan" ? ["script", "url", "requestHeaders", "key", "tabOp", "paths"] : [])],

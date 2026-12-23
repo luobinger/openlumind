@@ -124,9 +124,10 @@ test("unsupported and invalid options never reach IPC through any alias", async 
   assert.equal(WIRED_TOOL_CONTRACTS.search.status, "partial");
   let calls = 0;
   const dispatch = dispatchWith(async () => { calls++; return response; });
-  const unsupported = [{ glob: "*.rs" }, { context: 0 }, { mode: "semantic" }, { limit: 2 }, { unknown: false }];
+  const unsupported = [{ mode: "semantic" }, { limit: 2 }, { unknown: false }];
   const malformed = [{ output_mode: "bad" }, { output_mode: null }, { case_sensitive: "false" }, { query: " " },
     { query: 2 }, { about: 3 }, { mode: "other" }, { path: " " }, { path: false }, { path: "src", root: "alt" },
+    { glob: " " }, { glob: "../escape" }, { glob: 123 }, { context: -1 }, { context: 21 }, { context: 1.5 }, { context: "1" },
     { text: "other" }, { caseSensitive: true, case_sensitive: false }, { head_limit: 0 }, { head_limit: 2001 },
     ...[-1, 1.5, NaN, Infinity, "1", null, true, Number.MAX_SAFE_INTEGER + 1].flatMap(v => [{ head_limit: v }, { offset: v }])];
   for (const type of ["search", "search_in_project", "grep_search"]) {
@@ -163,6 +164,18 @@ test("invalid IPC envelopes, empty scope and transport failures are not zero mat
     const r = await dispatch(call, signal);
     assert.deepEqual([r.status, r.attempted, r.failure.code], ["failed", false, code]);
   }
+  // glob 筛后 0 文件属于合法空结果；无 glob 时仍拒收 scanned_files=0；context 字段坏类型必拒。
+  const emptyGlob = await dispatchWith(async () => ({ files: [], scanned_files: 0, truncated: false, size_skipped: 0 }))(
+    { ...call, glob: "*.go" },
+    signal,
+  );
+  assert.equal(emptyGlob.ok, true);
+  assert.equal(emptyGlob.attempted, true);
+  const badCtx = await dispatchWith(async () => ({
+    ...response,
+    files: [file("a", [{ ...match(1), before_context: [123] }])],
+  }))({ ...call, context: 1 }, signal);
+  assert.deepEqual([badCtx.ok, badCtx.failure?.code], [false, "SEARCH_INVALID_RESPONSE"]);
 });
 
 // 不启动桌面或真实模型：只替换网络和 Tauri 传输，保留实际编排、审批、SSE、SDK 与工具回放。
@@ -203,7 +216,7 @@ test("Agent → Plan, desktop child and Ask keep a narrow contract and paired th
     search("bad", { offset: -1 }), search("control", { type: "read_file" }), search("fake", { mcpReadOnly: true })];
   const second = [["enter", "enter_plan_mode", {}], search("files", { output_mode: "files_with_matches", offset: 1 }),
     search("counts", { output_mode: "count" }), ["write", "write_file", { path: "blocked", content: "never" }]];
-  const child = [search("child", { output_mode: "count", head_limit: 1 }), search("denied", { context: 1 }),
+  const child = [search("child", { output_mode: "count", head_limit: 1 }), search("denied", { context: 21 }),
     search("alias", {}, "grep_search"), search("legacy", {}, "search_in_project")];
   const h = harness(t, [first, second, [], child, [], [search("ask")]], async () => ({ ...response, truncated: true, size_skipped: 2 }));
   const result = await h.chat.sendMessage("搜索后进入规划");
@@ -214,19 +227,25 @@ test("Agent → Plan, desktop child and Ask keep a narrow contract and paired th
   assert.deepEqual(JSON.parse(byId.files.content).files, [info("a")]);
   assert.equal(JSON.parse(byId.counts.content).files[0].count, 2);
   assert.equal(JSON.parse(byId.counts.content).coverage.counts, "lower_bound");
-  for (const id of ["glob", "ctx", "unsupported", "bad", "control", "fake", "write"]) {
+  assert.equal(byId.glob.status, "executed");
+  assert.equal(byId.ctx.status, "executed");
+  for (const id of ["unsupported", "bad", "control", "fake", "write"]) {
     assert.deepEqual([byId[id].status, byId[id].attempted], ["denied", false], id);
   }
   assert.equal(byId.write.failure.code, "PLAN_MODE_READ_ONLY");
   const sub = await h.agent.subagentRunner.spawn({ prompt: "只读核查", role: "reviewer" });
   assert.deepEqual(sub.toolReceipts.map(r => r.failure?.code ?? r.status),
-    ["executed", "UNSUPPORTED_TOOL_ARGUMENT", "TOOL_NOT_IN_ALLOWED_SCOPE", "TOOL_NOT_IN_ALLOWED_SCOPE"]);
+    ["executed", "INVALID_TOOL_ARGUMENTS", "TOOL_NOT_IN_ALLOWED_SCOPE", "TOOL_NOT_IN_ALLOWED_SCOPE"]);
   assert.deepEqual(JSON.parse(sub.toolReceipts[0].content).files, [{ ...info("b"), count: 2 }]);
   h.chat.setExecutionMode("ask");
   assert.equal((await h.chat.sendMessage("问答")).outcome, "error");
   assert.deepEqual(h.requests.map(r => r.headers["x-ide-mode"]), ["agent", "agent", "plan", "subagent", "subagent", "chat"]);
-  assert.deepEqual(h.calls, [["search_in_project", { root: "/fixture/src", query: "hit", mode: "regex", caseSensitive: true }],
-    ...Array(3).fill(["search_in_project", { root: "/fixture", query: "hit", mode: null, caseSensitive: false }])]);
+  assert.deepEqual(h.calls, [
+    ["search_in_project", { root: "/fixture/src", query: "hit", mode: "regex", caseSensitive: true }],
+    ["search_in_project", { root: "/fixture", query: "hit", mode: null, caseSensitive: false, glob: "*.rs" }],
+    ["search_in_project", { root: "/fixture", query: "hit", mode: null, caseSensitive: false, context: 0 }],
+    ...Array(3).fill(["search_in_project", { root: "/fixture", query: "hit", mode: null, caseSensitive: false }]),
+  ]);
   assert.deepEqual(h.approvals, []);
   const [initial, again, plan, subInit, subNext, ask] = prepareWireRequests(h.requests);
   assertWireReceipts(again, first, result.receipts.slice(0, first.length));
@@ -235,7 +254,7 @@ test("Agent → Plan, desktop child and Ask keep a narrow contract and paired th
   for (const wire of Object.keys(initial)) {
     for (const prepared of [initial, again, plan, subInit, subNext]) {
       const schema = wireTools(prepared[wire]).get("search").parameters;
-      assert.deepEqual(Object.keys(schema.properties).sort(), ["about", "case_sensitive", "head_limit", "mode", "offset", "output_mode", "path", "query"], wire);
+      assert.deepEqual(Object.keys(schema.properties).sort(), ["about", "case_sensitive", "context", "glob", "head_limit", "mode", "offset", "output_mode", "path", "query"], wire);
       assert.deepEqual(schema.properties.mode.enum, ["literal", "regex"]);
       assert.deepEqual(schema.properties.output_mode.enum, ["files_with_matches", "content", "count"]);
       assert.equal(schema.additionalProperties, false);
@@ -246,7 +265,7 @@ test("Agent → Plan, desktop child and Ask keep a narrow contract and paired th
 
 // 合法但越界走原审批；未接通的参数在审批前拒绝。错误回执不挤掉同批工具的调用号。
 test("approval denial, path escape, failed IPC and valid alias share one real turn", async t => {
-  const batch = [search("outside", { path: "/outside" }), search("bad", { path: "/outside", glob: "*" }),
+  const batch = [search("outside", { path: "/outside" }), search("bad", { path: "/outside", mode: "semantic" }),
     search("escape", { search_path: "../other" }, "grep_search"), search("broken", { query: "broken" }),
     search("valid", { output_mode: "count", root: "src" }, "search_in_project")];
   const h = harness(t, [batch], async args => args.query === "broken" ? {} : response);

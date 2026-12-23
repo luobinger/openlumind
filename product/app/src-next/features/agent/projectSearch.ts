@@ -7,6 +7,8 @@ export const SEARCH_OUTPUT_MODES = ["files_with_matches", "content", "count"] as
 // 旧产品按命中位置计 HIT_CAP；新分页不能越过 files.rs 的单次返回上限。
 export const SEARCH_DEFAULT_HEAD = 150;
 export const SEARCH_MAX_HEAD = 2000;
+export const SEARCH_MAX_CONTEXT = 20;
+export const SEARCH_MAX_GLOB_LEN = 256;
 
 type SearchPage = {
   output_mode: typeof SEARCH_OUTPUT_MODES[number];
@@ -19,13 +21,15 @@ type SearchArgs = {
   path: string;
   mode: "literal" | "regex" | null;
   caseSensitive: boolean;
+  glob?: string;
+  context?: number;
   page?: SearchPage;
 };
 
 const QUERY_KEYS = ["query", "pattern", "text"];
 const PATH_KEYS = ["root", "path", "search_path"];
 const CASE_KEYS = ["caseSensitive", "case_sensitive"];
-const KEYS = new Set(["type", "about", "mode", "output_mode", "head_limit", "offset", ...QUERY_KEYS, ...PATH_KEYS, ...CASE_KEYS]);
+const KEYS = new Set(["type", "about", "mode", "glob", "context", "output_mode", "head_limit", "offset", ...QUERY_KEYS, ...PATH_KEYS, ...CASE_KEYS]);
 
 function invalid(message: string, code = "INVALID_TOOL_ARGUMENTS") {
   return { allowed: false as const, code, message: `search ${message}。未执行。` };
@@ -63,6 +67,22 @@ export function parseSearchArgs(raw: Record<string, unknown>):
     caseSensitive: Boolean(raw.caseSensitive ?? raw.case_sensitive),
     mode: mode ?? null,
   };
+  if (Object.hasOwn(raw, "glob")) {
+    const glob = raw.glob;
+    if (typeof glob !== "string" || !glob.trim()) return invalid("glob 必须是非空字符串");
+    if (glob.trim().length > SEARCH_MAX_GLOB_LEN) return invalid(`glob 长度不得超过 ${SEARCH_MAX_GLOB_LEN} 字节`);
+    if (glob.includes("\0")) return invalid("glob 不能包含 NUL 字符");
+    const norm = glob.trim().replaceAll("\\", "/").replace(/^\.\//, "");
+    if (norm.split("/").some(seg => seg === "..")) return invalid("glob 不能包含 '..' 路径穿越段");
+    args.glob = glob.trim();
+  }
+  if (Object.hasOwn(raw, "context")) {
+    const context = raw.context;
+    if (!integer(context, 0) || context > SEARCH_MAX_CONTEXT) {
+      return invalid(`context 须为 0 到 ${SEARCH_MAX_CONTEXT} 的整数`);
+    }
+    args.context = context;
+  }
   if ("output_mode" in raw || "head_limit" in raw || "offset" in raw) {
     const output_mode = "output_mode" in raw ? raw.output_mode : "content";
     const head_limit = "head_limit" in raw ? raw.head_limit : SEARCH_DEFAULT_HEAD;
@@ -77,16 +97,23 @@ export function parseSearchArgs(raw: Record<string, unknown>):
   return { allowed: true, args };
 }
 
+function validContextLines(value: unknown): boolean {
+  return value === undefined || value === null || (Array.isArray(value) && value.every(line => typeof line === "string"));
+}
+
 function validMatch(hit: SearchMatch): boolean {
   // Rust 的 start/end 按原行字符计，正则可零宽，长行展示仅前 500 字符，不能用 JS text.length 限制位置。
   return !!hit && integer(hit.line, 1) && integer(hit.column, 1) && typeof hit.text === "string" &&
-    integer(hit.start, 0) && hit.column === hit.start + 1 && integer(hit.end, hit.start);
+    integer(hit.start, 0) && hit.column === hit.start + 1 && integer(hit.end, hit.start) &&
+    validContextLines((hit as { before_context?: unknown }).before_context) &&
+    validContextLines((hit as { after_context?: unknown }).after_context);
 }
 
 /** 即使只列文件，也不能把坏数据当成零命中，或用损坏的页外记录计算总数。 */
-export function validSearchResponse(res: SearchResponse): boolean {
+export function validSearchResponse(res: SearchResponse, allowEmptyScope = false): boolean {
+  const minScanned = allowEmptyScope ? 0 : 1;
   if (!res || !Array.isArray(res.files) || typeof res.truncated !== "boolean" ||
-      !integer(res.scanned_files, 1) || !integer(res.size_skipped, 0) || res.files.length > res.scanned_files) return false;
+      !integer(res.scanned_files, minScanned) || !integer(res.size_skipped, 0) || res.files.length > res.scanned_files) return false;
   let hits = 0;
   for (const file of res.files) {
     if (!file || ![file.path, file.name, file.rel].every(s => typeof s === "string" && s.length > 0) ||
@@ -153,15 +180,23 @@ export async function handleProjectSearch(
       ? makeDeniedReceipt(h.operationId, h.toolName, h.call, parsed.code, parsed.message)
       : makeInvalidArgumentsReceipt(h.operationId, h.toolName, h.call, parsed.message);
   }
-  const { query, path, mode, caseSensitive, page } = parsed.args;
+  const { query, path, mode, caseSensitive, glob, context, page } = parsed.args;
   const root = h.resolvePath(path);
   if (!root) return h.fail("NO_WORKSPACE", "未打开工作区，无法搜索项目内容。", { attempted: false });
   if (typeof files?.searchInProject !== "function") {
     return h.fail("SEARCH_UNAVAILABLE", "当前宿主不支持项目搜索。", { attempted: false });
   }
-  const res = await untilCancelled(signal, () => files.searchInProject({ root, query, caseSensitive, mode }));
+  const ipcArgs = {
+    root,
+    query,
+    caseSensitive,
+    mode,
+    ...(glob !== undefined ? { glob } : {}),
+    ...(context !== undefined ? { context } : {}),
+  };
+  const res = await untilCancelled(signal, () => files.searchInProject(ipcArgs));
   if (signal.aborted) return makeCancelledReceipt(h.operationId, h.toolName, h.call, true);
-  if (!validSearchResponse(res)) {
+  if (!validSearchResponse(res, glob !== undefined)) {
     return h.fail("SEARCH_INVALID_RESPONSE", "项目搜索未返回有效的扫描范围或匹配记录，无法判断命中情况。");
   }
   const result = searchResult(res, page);

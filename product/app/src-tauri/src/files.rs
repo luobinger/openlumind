@@ -20,6 +20,9 @@ const SEARCH_MAX_PER_FILE: usize = 50;
 const SEARCH_MAX_SCANNED_FILES: usize = 20_000;
 /// Display lines are truncated to this many characters in search results.
 const SEARCH_MAX_LINE_CHARS: usize = 500;
+const SEARCH_MAX_CONTEXT: usize = 20;
+const SEARCH_MAX_GLOB_LEN: usize = 256;
+const SEARCH_MAX_GLOB_BRANCHES: usize = 16;
 const INSPECT_FULL_PARSE_MAX: u64 = 64 * 1024 * 1024;
 const INSPECT_HEX_BYTES: usize = 16 * 1024;
 const INSPECT_STRING_SCAN_BYTES: usize = 1024 * 1024;
@@ -3216,6 +3219,12 @@ pub struct SearchMatch {
     start: usize,
     /// Character offset of the match end within `text`.
     end: usize,
+    /// Optional lines immediately before the matching line (truncated like `text`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    before_context: Option<Vec<String>>,
+    /// Optional lines immediately after the matching line (truncated like `text`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    after_context: Option<Vec<String>>,
 }
 
 /// All matches found within a single file.
@@ -3289,13 +3298,165 @@ struct ProjectSearch {
     size_skipped: usize,
 }
 
+struct SearchGlob {
+    regex: Regex,
+    match_basename: bool,
+}
+
+fn truncate_search_line(line: &str) -> String {
+    if line.chars().count() > SEARCH_MAX_LINE_CHARS {
+        let mut truncated: String = line.chars().take(SEARCH_MAX_LINE_CHARS).collect();
+        truncated.push('\u{2026}');
+        truncated
+    } else {
+        line.to_string()
+    }
+}
+
+fn compile_search_glob(raw: &str) -> Result<SearchGlob, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("[INVALID_SEARCH_GLOB] glob pattern cannot be empty".into());
+    }
+    if trimmed.len() > SEARCH_MAX_GLOB_LEN {
+        return Err(format!(
+            "[INVALID_SEARCH_GLOB] glob pattern exceeds {SEARCH_MAX_GLOB_LEN} bytes"
+        ));
+    }
+    if trimmed.contains('\0') {
+        return Err("[INVALID_SEARCH_GLOB] glob pattern cannot contain NUL byte".into());
+    }
+    let norm = trimmed.replace('\\', "/");
+    let norm = norm.strip_prefix("./").unwrap_or(&norm);
+    if norm.split('/').any(|seg| seg == "..") {
+        return Err("[INVALID_SEARCH_GLOB] glob pattern cannot contain '..' segments".into());
+    }
+    let match_basename = !norm.contains('/');
+    let mut re = String::with_capacity(norm.len() * 2 + 4);
+    re.push('^');
+    let chars: Vec<char> = norm.chars().collect();
+    let mut i = 0usize;
+    let push_escaped = |buf: &mut String, ch: char| {
+        if ".+^$()|[]\\{}".contains(ch) {
+            buf.push('\\');
+        }
+        buf.push(ch);
+    };
+    while i < chars.len() {
+        match chars[i] {
+            '*' => {
+                if i + 1 < chars.len() && chars[i + 1] == '*' {
+                    i += 2;
+                    if i < chars.len() && chars[i] == '/' {
+                        re.push_str("(?:.*/)?");
+                        i += 1;
+                    } else {
+                        re.push_str(".*");
+                    }
+                } else {
+                    re.push_str("[^/]*");
+                    i += 1;
+                }
+            }
+            '?' => {
+                re.push_str("[^/]");
+                i += 1;
+            }
+            '{' => {
+                let mut end = None;
+                for j in (i + 1)..chars.len() {
+                    if chars[j] == '{' {
+                        return Err("[INVALID_SEARCH_GLOB] nested braces are not supported".into());
+                    }
+                    if chars[j] == '}' {
+                        end = Some(j);
+                        break;
+                    }
+                }
+                let Some(close_idx) = end else {
+                    return Err("[INVALID_SEARCH_GLOB] unclosed '{' in glob pattern".into());
+                };
+                let inner: String = chars[(i + 1)..close_idx].iter().collect();
+                let parts: Vec<&str> = inner.split(',').collect();
+                if parts.is_empty() || parts.len() > SEARCH_MAX_GLOB_BRANCHES {
+                    return Err("[INVALID_SEARCH_GLOB] brace group has invalid branch count".into());
+                }
+                re.push_str("(?:");
+                for (bi, part) in parts.iter().enumerate() {
+                    if bi > 0 {
+                        re.push('|');
+                    }
+                    for ch in part.chars() {
+                        match ch {
+                            '*' => re.push_str("[^/]*"),
+                            '?' => re.push_str("[^/]"),
+                            _ => push_escaped(&mut re, ch),
+                        }
+                    }
+                }
+                re.push(')');
+                i = close_idx + 1;
+            }
+            '}' => {
+                return Err("[INVALID_SEARCH_GLOB] unmatched '}' in glob pattern".into());
+            }
+            ch => {
+                push_escaped(&mut re, ch);
+                i += 1;
+            }
+        }
+    }
+    re.push('$');
+    let regex = Regex::new(&re)
+        .map_err(|e| format!("[INVALID_SEARCH_GLOB] invalid glob pattern '{trimmed}': {e}"))?;
+    Ok(SearchGlob {
+        regex,
+        match_basename,
+    })
+}
+
+impl SearchGlob {
+    fn matches(&self, rel: &str, name: &str) -> bool {
+        let rel_norm = rel.replace('\\', "/");
+        if self.match_basename {
+            self.regex.is_match(name) || self.regex.is_match(&rel_norm)
+        } else {
+            self.regex.is_match(&rel_norm)
+        }
+    }
+}
+
 fn search_project_scope(
     root: &str,
     query: &str,
     case_sensitive: bool,
     mode: Option<&str>,
 ) -> Result<ProjectSearch, String> {
+    search_project_scope_with_options(root, query, case_sensitive, mode, None, None)
+}
+
+fn search_project_scope_with_options(
+    root: &str,
+    query: &str,
+    case_sensitive: bool,
+    mode: Option<&str>,
+    glob: Option<&str>,
+    context: Option<usize>,
+) -> Result<ProjectSearch, String> {
     let matcher = build_search_matcher(query, case_sensitive, mode)?;
+    let glob_matcher = match glob {
+        Some(pattern) => Some(compile_search_glob(pattern)?),
+        None => None,
+    };
+    let ctx_lines = match context {
+        Some(n) if n > SEARCH_MAX_CONTEXT => {
+            return Err(format!(
+                "[INVALID_SEARCH_CONTEXT] context must be between 0 and {SEARCH_MAX_CONTEXT}"
+            ));
+        }
+        Some(n) => n,
+        None => 0,
+    };
 
     // Keep the search confined to a registered workspace root and validate the
     // resolved scope before traversal. `read_dir` on a file and `os.walk` on a
@@ -3372,6 +3533,20 @@ fn search_project_scope(
         if !md.is_file() {
             continue;
         }
+        let rel_str = path
+            .strip_prefix(relative_base)
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .to_string();
+        let name_str = path
+            .file_name()
+            .map(|name| name.to_string_lossy().to_string())
+            .unwrap_or_default();
+        if let Some(ref g) = glob_matcher {
+            if !g.matches(&rel_str, &name_str) {
+                continue;
+            }
+        }
         if md.len() > SEARCH_MAX_FILE {
             // 跳过是对的，但要记一笔：调用方必须能分清「这些文件里没有」和「这些文件没看过」。
             size_skipped += 1;
@@ -3392,7 +3567,19 @@ fn search_project_scope(
         scanned_files += 1;
 
         let mut file_matches: Vec<SearchMatch> = Vec::new();
-        for (line_index, line) in content.lines().enumerate() {
+        let all_lines: Option<Vec<&str>> = if ctx_lines > 0 {
+            Some(content.lines().collect())
+        } else {
+            None
+        };
+        let line_iter: Vec<&str>;
+        let lines_slice: &[&str] = if let Some(ref v) = all_lines {
+            v.as_slice()
+        } else {
+            line_iter = content.lines().collect();
+            line_iter.as_slice()
+        };
+        for (line_index, line) in lines_slice.iter().copied().enumerate() {
             if file_matches.len() >= SEARCH_MAX_PER_FILE || total >= SEARCH_MAX_RESULTS {
                 // 这个文件（或整次搜索）的命中没列全。只在 while 循环顶部标记是不够的：
                 // 那里只有「还有下一个目录要弹栈」时才会被执行，而命中上限最常见的触发点
@@ -3405,12 +3592,21 @@ fn search_project_scope(
             if hits.peek().is_none() {
                 continue;
             }
-            let display = if line.chars().count() > SEARCH_MAX_LINE_CHARS {
-                let mut truncated: String = line.chars().take(SEARCH_MAX_LINE_CHARS).collect();
-                truncated.push('\u{2026}');
-                truncated
+            let display = truncate_search_line(line);
+            let (before_ctx, after_ctx) = if ctx_lines > 0 {
+                let start_idx = line_index.saturating_sub(ctx_lines);
+                let end_idx = (line_index + 1 + ctx_lines).min(lines_slice.len());
+                let before: Vec<String> = lines_slice[start_idx..line_index]
+                    .iter()
+                    .map(|l| truncate_search_line(l))
+                    .collect();
+                let after: Vec<String> = lines_slice[(line_index + 1)..end_idx]
+                    .iter()
+                    .map(|l| truncate_search_line(l))
+                    .collect();
+                (Some(before), Some(after))
             } else {
-                line.to_string()
+                (None, None)
             };
             for (column, start, end) in hits {
                 if file_matches.len() >= SEARCH_MAX_PER_FILE || total >= SEARCH_MAX_RESULTS {
@@ -3423,31 +3619,24 @@ fn search_project_scope(
                     text: display.clone(),
                     start,
                     end,
+                    before_context: before_ctx.clone(),
+                    after_context: after_ctx.clone(),
                 });
                 total += 1;
             }
         }
 
         if !file_matches.is_empty() {
-            let name = path
-                .file_name()
-                .map(|name| name.to_string_lossy().to_string())
-                .unwrap_or_default();
-            let rel = path
-                .strip_prefix(relative_base)
-                .unwrap_or(&path)
-                .to_string_lossy()
-                .to_string();
             results.push(FileMatches {
                 path: strip_verbatim(&path.to_string_lossy()),
-                name,
-                rel,
+                name: name_str,
+                rel: rel_str,
                 matches: file_matches,
             });
         }
     }
 
-    if scanned_files == 0 {
+    if scanned_files == 0 && glob_matcher.is_none() {
         return Err(format!(
             "[NO_SEARCHABLE_FILES] search scope '{}' contained no readable UTF-8 text files",
             root_path.display()
@@ -3482,9 +3671,19 @@ pub fn search_in_project(
     query: String,
     case_sensitive: bool,
     mode: Option<String>,
+    glob: Option<String>,
+    context: Option<usize>,
 ) -> Result<SearchResponse, String> {
-    let search = search_project_scope(&root, &query, case_sensitive, mode.as_deref())?;
-    debug_assert!(search.scanned_files > 0);
+    let has_glob = glob.is_some();
+    let search = search_project_scope_with_options(
+        &root,
+        &query,
+        case_sensitive,
+        mode.as_deref(),
+        glob.as_deref(),
+        context,
+    )?;
+    debug_assert!(has_glob || search.scanned_files > 0);
     Ok(SearchResponse {
         files: search.files,
         scanned_files: search.scanned_files,
@@ -5247,7 +5446,7 @@ mod tests {
             !listed.files.iter().any(|f| f.path.contains(".ssh") || f.path.contains(".aws") || f.path.contains("model-credentials")),
             "list_project_files leaked sensitive paths"
         );
-        let searched = search_in_project(fake_home_str.clone(), "PRIVATE-SSH-KEY".into(), false, None).unwrap();
+        let searched = search_in_project(fake_home_str.clone(), "PRIVATE-SSH-KEY".into(), false, None, None, None).unwrap();
         assert!(
             searched.files.is_empty(),
             "search_in_project must not search inside ~/.ssh (matched {} files)",
@@ -5260,6 +5459,42 @@ mod tests {
         assert!(require_inside_workspace(&mem_file.to_string_lossy(), true).is_ok());
 
         let _ = std::fs::remove_dir_all(fake_home);
+    }
+
+    #[test]
+    fn search_supports_glob_and_context_with_validation() {
+        let _roots_guard = roots_serial();
+        let root = std::env::temp_dir().join(format!("ol-search-glob-ctx-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("src/sub")).unwrap();
+        let root_str = root.to_string_lossy().to_string();
+        register_workspace_root(root_str.clone()).unwrap();
+        std::fs::write(root.join("src/sub/a.ts"), "l1\nl2\ntarget_hit\nl4\nl5\n").unwrap();
+        std::fs::write(root.join("src/b.tsx"), "target_hit\n").unwrap();
+        std::fs::write(root.join("src/c.py"), "target_hit\n").unwrap();
+
+        let ts_only = search_in_project(root_str.clone(), "target_hit".into(), true, None, Some("*.{ts,tsx}".into()), None).unwrap();
+        assert_eq!(ts_only.files.len(), 2);
+        assert!(ts_only.files.iter().all(|f| f.name.ends_with(".ts") || f.name.ends_with(".tsx")));
+        assert!(ts_only.files[0].matches[0].before_context.is_none());
+
+        let deep_ts = search_in_project(root_str.clone(), "target_hit".into(), true, None, Some("src/**/*.ts".into()), Some(2)).unwrap();
+        assert_eq!(deep_ts.files.len(), 1);
+        assert_eq!(deep_ts.files[0].name, "a.ts");
+        let m = &deep_ts.files[0].matches[0];
+        assert_eq!(m.before_context.as_deref(), Some(&["l1".to_string(), "l2".to_string()][..]));
+        assert_eq!(m.after_context.as_deref(), Some(&["l4".to_string(), "l5".to_string()][..]));
+
+        let empty_glob = search_in_project(root_str.clone(), "target_hit".into(), true, None, Some("*.go".into()), None).unwrap();
+        assert_eq!(empty_glob.scanned_files, 0);
+        assert!(empty_glob.files.is_empty());
+
+        assert!(search_in_project(root_str.clone(), "target_hit".into(), true, None, Some("../escape.ts".into()), None).err().unwrap().contains("INVALID_SEARCH_GLOB"));
+        assert!(search_in_project(root_str.clone(), "target_hit".into(), true, None, Some("".into()), None).err().unwrap().contains("INVALID_SEARCH_GLOB"));
+        assert!(search_in_project(root_str.clone(), "target_hit".into(), true, None, Some("*.{a,{b,c}}".into()), None).err().unwrap().contains("INVALID_SEARCH_GLOB"));
+        assert!(search_in_project(root_str.clone(), "target_hit".into(), true, None, None, Some(SEARCH_MAX_CONTEXT + 1)).err().unwrap().contains("INVALID_SEARCH_CONTEXT"));
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

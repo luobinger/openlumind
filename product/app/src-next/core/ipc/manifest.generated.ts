@@ -148,7 +148,7 @@ export interface IpcCommandArgsMap {
   path_mtimes: { paths: string[] };
   import_path: { from: string; to: string };
   delete_path: { path: string };
-  search_in_project: { root: string; query: string; caseSensitive: boolean; mode?: string | null };
+  search_in_project: { root: string; query: string; caseSensitive: boolean; mode?: string | null; glob?: string | null; context?: number | null };
   list_project_files: { root: string; limit?: number | null };
   replace_in_file: { filePath: string; query: string; replacement: string; caseSensitive: boolean };
   replace_in_project: { root: string; query: string; replacement: string; caseSensitive: boolean };
@@ -1275,7 +1275,7 @@ export const IPC_COMMAND_SPECS: Record<IpcCommandName, IpcCommandSpec> = {
   path_mtimes: { command: "path_mtimes", module: "files", modulePath: "files", renameAll: "camelCase", params: ["paths"], requiredParams: ["paths"] },
   import_path: { command: "import_path", module: "files", modulePath: "files", renameAll: "camelCase", params: ["from", "to"], requiredParams: ["from", "to"] },
   delete_path: { command: "delete_path", module: "files", modulePath: "files", renameAll: "camelCase", params: ["path"], requiredParams: ["path"] },
-  search_in_project: { command: "search_in_project", module: "files", modulePath: "files", renameAll: "camelCase", params: ["root", "query", "caseSensitive", "mode"], requiredParams: ["root", "query", "caseSensitive"] },
+  search_in_project: { command: "search_in_project", module: "files", modulePath: "files", renameAll: "camelCase", params: ["root", "query", "caseSensitive", "mode", "glob", "context"], requiredParams: ["root", "query", "caseSensitive"] },
   list_project_files: { command: "list_project_files", module: "files", modulePath: "files", renameAll: "camelCase", params: ["root", "limit"], requiredParams: ["root"] },
   replace_in_file: { command: "replace_in_file", module: "files", modulePath: "files", renameAll: "camelCase", params: ["filePath", "query", "replacement", "caseSensitive"], requiredParams: ["filePath", "query", "replacement", "caseSensitive"] },
   replace_in_project: { command: "replace_in_project", module: "files", modulePath: "files", renameAll: "camelCase", params: ["root", "query", "replacement", "caseSensitive"], requiredParams: ["root", "query", "replacement", "caseSensitive"] },

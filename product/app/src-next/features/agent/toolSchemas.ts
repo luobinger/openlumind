@@ -7,7 +7,7 @@ import { skillReadDenial } from "../../core/security/skillReadPolicy";
 import { LIST_DIR_MAX_DEPTH } from "./listDirTool";
 import { BROWSER_READ_ACTIONS, isGitReadCall } from "./toolClassification";
 import { DEFAULT_PAGE_LINES, MAX_READ_OFFSET, WHOLE_FILE_LINES } from "./readFilePage";
-import { SEARCH_DEFAULT_HEAD, SEARCH_MAX_HEAD, SEARCH_OUTPUT_MODES } from "./projectSearch";
+import { SEARCH_DEFAULT_HEAD, SEARCH_MAX_CONTEXT, SEARCH_MAX_HEAD, SEARCH_OUTPUT_MODES } from "./projectSearch";
 
 type Schema = Record<string, unknown>;
 type Fields = Record<string, Schema>;
@@ -175,11 +175,13 @@ export function staticToolSchema(name: string, actions: readonly string[] | unde
         ["path"],
       );
     case "search":
-      return schema("Search one workspace file or tree (literal by default). Ranked by observed matches descending, then relative path ascending. " +
+      return schema("Search one workspace file or tree (literal by default). Use glob (e.g. *.{ts,tsx}, src/**/*.rs) to filter files before reading and context (0..20) to include surrounding lines. Ranked by observed matches descending, then relative path ascending. " +
         "content pages individual occurrences in line/column order; files_with_matches and count page files (count = occurrences per file). " +
         "No output or paging options returns the original grouped hits. Repeat the same search with page.next_offset; each call rescans. " +
         "Only scanned text is covered: truncated or size_skipped (>2 MiB) means incomplete results, not recoverable by paging.", {
         ...strings("path", "about"), query: { type: "string", minLength: 1 },
+        glob: { type: "string", minLength: 1, description: "Optional glob filter applied before reading files (supports *, **, ?, single-level {a,b}; no '..')." },
+        context: { type: "integer", minimum: 0, maximum: SEARCH_MAX_CONTEXT, description: `Optional context lines before and after each match (0..${SEARCH_MAX_CONTEXT}).` },
         mode: choice(["literal", "regex"]), case_sensitive: { type: "boolean" },
         output_mode: { ...choice(SEARCH_OUTPUT_MODES), description: "Defaults to content." },
         head_limit: { type: "integer", minimum: 1, maximum: SEARCH_MAX_HEAD, description: `Page size (default ${SEARCH_DEFAULT_HEAD}).` },

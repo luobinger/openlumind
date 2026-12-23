@@ -477,9 +477,40 @@ test('release receipt text and the Rust text layer share the same literals', () 
   // Rust 侧的任务结果 combined 与文件诊断回执是另一条真实出口；两处措辞必须逐字一致，
   // 否则同一件事在模型上下文和 IPC 回执里会变成两种说法。先剥注释再断言，避免注释
   // 里引用旧写法让守卫永远绿着。
-  const strip = source => source.replace(/\/\*[\s\S]*?\*\//g, '')
-    .split('\n').filter(line => !/^\s*\/\//.test(line)).join('\n')
-    .replace(/\/\/[^\n"']*$/gm, '');
+  const strip = source => {
+    let out = '', i = 0;
+    while (i < source.length) {
+      const ch = source[i], next = source[i + 1];
+      if (ch === '/' && next === '/') {
+        while (i < source.length && source[i] !== '\n') i++;
+      } else if (ch === '/' && next === '*') {
+        let depth = 1; i += 2;
+        while (i < source.length && depth > 0) {
+          if (source[i] === '/' && source[i + 1] === '*') { depth++; i += 2; }
+          else if (source[i] === '*' && source[i + 1] === '/') { depth--; i += 2; }
+          else i++;
+        }
+      } else if (ch === 'r' && (next === '"' || next === '#')) {
+        let j = i + 1; while (source[j] === '#') j++;
+        if (source[j] === '"') {
+          const hashes = '#'.repeat(j - i - 1), close = '"' + hashes;
+          const end = source.indexOf(close, j + 1);
+          if (end !== -1) { out += source.slice(i, end + close.length); i = end + close.length; continue; }
+        }
+        out += ch; i++;
+      } else if (ch === '"') {
+        let j = i + 1;
+        while (j < source.length && source[j] !== '"') { j += source[j] === '\\' ? 2 : 1; }
+        out += source.slice(i, j + 1); i = j + 1;
+      } else if (ch === "'") {
+        const m = /^'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]+\}|.)|[^'\\])'/.exec(source.slice(i, i + 16));
+        if (m) { out += m[0]; i += m[0].length; } else { out += ch; i++; }
+      } else {
+        out += ch; i++;
+      }
+    }
+    return out;
+  };
   const tasks = strip(fs.readFileSync(path.join(root, 'product/app/src-tauri/src/tasks.rs'), 'utf8'));
   const files = strip(fs.readFileSync(path.join(root, 'product/app/src-tauri/src/files.rs'), 'utf8'));
   assert.match(tasks, /"\[exit 0\]"/, 'tasks.rs 成功前缀');
