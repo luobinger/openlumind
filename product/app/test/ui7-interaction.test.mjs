@@ -195,7 +195,8 @@ describe("顶栏：菜单键盘/焦点与窄屏可见性", () => {
 
   // The narrow desktop toolbar used to force every popup button to icon width,
   // and the IDE's Chinese-only selector hid the English settings button entirely.
-  test("390px: imported zoom and English survive reload without clipping quick settings", async t => {
+  // U1 hid the JSON preference import row, so drive visible controls end-to-end.
+  test("390px: zoom, mode, shortcut and English set via visible controls survive reload without clipping", async t => {
     if (skipIfNoBrowser(t)) return;
     const opened = await openPage({ width: 390, height: 844 });
     const { page } = opened;
@@ -208,13 +209,23 @@ describe("顶栏：菜单键盘/焦点与窄屏可见性", () => {
     await page.keyboard.press("Escape");
     await page.locator(".wb-settings > button").click();
     await page.locator(".wb-quick").getByRole("button", { name: "设置", exact: true }).click();
-    await page.locator('[data-ol-tab-id="general"]').click();
-    await page.locator('[role="dialog"] input[type=file]').setInputFiles({
-      name: "preferences.json", mimeType: "application/json",
-      buffer: Buffer.from(JSON.stringify({ "copy.ui-theme": "light", "copy.ui-mode": "desktop",
-        "copy.ui-zoom": "1.1", "copy-locale": "en", keybindings: { "ctrl+shift+k": "file.settings" } })),
-    });
-    await page.getByText(/已导入 4 项，保留 1 项/).waitFor();
+    const dialog = page.getByRole("dialog");
+    await dialog.locator('[data-ol-tab-id="appearance"]').click();
+    await dialog.getByRole("button", { name: "布局", exact: true }).click();
+    await dialog.getByRole("option", { name: /智能体/ }).click();
+    await dialog.getByRole("button", { name: "界面缩放", exact: true }).click();
+    await dialog.getByRole("option", { name: "110%", exact: true }).click();
+    await dialog.locator('[data-ol-tab-id="shortcuts"]').click();
+    const shortcut = dialog.locator('[data-ol-settings-anchor="shortcuts:action:file.settings"]');
+    await shortcut.getByRole("button").click();
+    await shortcut.locator('[data-shortcut-recording="true"]').waitFor();
+    await page.keyboard.press("Control+Shift+k");
+    await shortcut.locator(".shortcut-row__badge").waitFor();
+    await dialog.locator('[data-ol-tab-id="general"]').click();
+    assert.equal(await dialog.locator('input[type=file]').count(), 0);
+    await dialog.getByRole("button", { name: "软件语言", exact: true }).click();
+    await dialog.getByRole("option", { name: "English (en-US)" }).click();
+    await page.locator('html[lang="en-US"]').waitFor();
     await page.reload();
     await page.locator('.wb-frame[data-mode=desktop]').waitFor();
     const state = await page.evaluate(() => {
@@ -235,19 +246,10 @@ describe("顶栏：菜单键盘/焦点与窄屏可见性", () => {
       await page.keyboard.press("Escape");
     }
     await page.keyboard.press("Control+Shift+k");
-    await page.getByRole("dialog", { name: "Settings" }).waitFor();
-    // The receipt belongs next to the file picker, not off-screen in a fixed-width header.
-    const picker = page.locator('[role="dialog"] input[type=file]');
-    await picker.setInputFiles({
-      name: "preferences.json", mimeType: "application/json",
-      buffer: Buffer.from(JSON.stringify({ "copy.ui-theme": "light", "copy.ui-zoom": "1.1" })),
-    });
-    const status = page.getByText(/Imported 0; kept 1/);
-    await status.scrollIntoViewIfNeeded();
-    assert.equal(await status.evaluate(element => {
-      const pane = element.closest(".feature-panel__body");
-      return pane.scrollWidth <= pane.clientWidth + 1 && element.getBoundingClientRect().right <= innerWidth;
-    }), true);
+    const reloadedDialog = page.getByRole("dialog", { name: "Settings" });
+    await reloadedDialog.waitFor();
+    assert.equal(await reloadedDialog.locator(".feature-panel__body").evaluate(pane =>
+      pane.scrollWidth <= pane.clientWidth + 1), true);
     assert.equal(requests.some(path => path.startsWith("/api/") || path === "/health"), false);
   });
 
