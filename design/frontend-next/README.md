@@ -6,6 +6,8 @@ source_of_truth: product/app/src-next/
 
 # OpenLumind 纯源码前端新架构专区（`frontend-next`）
 
+**下一阶段开发入口**　[项目进度与下一阶段开发验收书](r07-r08-development-and-acceptance.md)汇总 R06 之后的实际进度，列出工作流审批、原生桌面和 R08 同包验收的工单、依赖与通过标准。排期为建议稿。
+
 本专区是 OpenLumind 前端纯源码化重构（`product/app/src-next/`，分支 `feat/frontend-pure-source`）的独立权威文档集，配套决策记录见 [ADR-009](../decisions/ADR-009_pure-source-frontend-microkernel.md)。
 
 **当前复刻任务**　先读[原版界面复刻方案与执行交接](original-app-parity.md)、[R00 静态基准与入口清点表](r00-baseline-inventory.md)、[R02 窗口壳层与双布局对照清点表](r02-window-layout-inventory.md)、[R03 对话与智能体清点与验收表](r03-chat-agent-inventory.md)、[R04 全设置逐字段清点与消费者矩阵](r04-settings-inventory.md)、[R05 编辑与工具面板清点与验收表](r05-editor-tools-inventory.md)与 [R06 扩展、自动化与远程集成清点与验收表](r06-runtime-integrations-inventory.md)，按 R00–R08 分工。当前已完成 R00 静态清点、R01 自定义模型六项补差（含 `cae72887` 凭据名修复与分组倍率收口）、R04 全 20 个设置页 + `QuickSettings` 清点/多窗口同步/细节收口、R02 窗口双布局与跨工作区编辑器干净标签防串位（`2311a802`）、R03 对话与智能体 4 项修复（`b4835c05`）、R05 编辑与工具面板清点与 4 项修复（`5e9fdb57`），以及 R06 MCP、REA、SSH、Proxy 完整性与模型倍率修复（`e9c255c1`）；新隔离包真实模型双布局 E2E 已于 2026-12-24 通过并留证。缺日常正式版实机截图，整机像素对照、真实 MCP/扩展、SSH 主机与系统代理恢复仍未验收。
