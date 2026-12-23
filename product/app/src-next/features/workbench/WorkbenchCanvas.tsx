@@ -394,17 +394,18 @@ export function WorkbenchCanvas(props: WorkbenchCanvasProps) {
                       aria-controls={`wb-left-panel-${tab.id}`}
                       tabIndex={active ? 0 : -1}
                       data-ol-left-tab={tab.id}
+                      title={t(tab.labelKey)}
                       onClick={() => onLeftTabChange?.(tab.id)}
                       onKeyDown={(event) => navigateLeftTabs(event, index)}
                     >
                       {tab.id === "files" ? (
-                        <SolarIcon name="files" size={14} />
+                        <SolarIcon name="files" size={13} className="shrink-0" />
                       ) : tab.id === "git" ? (
-                        <WorkbenchIcon name="git" size={14} />
+                        <WorkbenchIcon name="git" size={13} />
                       ) : tab.id === "search" ? (
-                        <Search size={13} aria-hidden="true" />
+                        <Search size={12} className="shrink-0" aria-hidden="true" />
                       ) : (
-                        <Bug size={13} aria-hidden="true" />
+                        <Bug size={12} className="shrink-0" aria-hidden="true" />
                       )}
                       {t(tab.labelKey)}
                     </button>

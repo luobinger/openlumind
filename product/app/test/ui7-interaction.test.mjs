@@ -253,6 +253,49 @@ describe("顶栏：菜单键盘/焦点与窄屏可见性", () => {
     assert.equal(requests.some(path => path.startsWith("/api/") || path === "/health"), false);
   });
 
+  test("1440px ide left rail tabs stay on a single line without vertical wrapping", async t => {
+    if (skipIfNoBrowser(t)) return;
+    const opened = await openPage({ width: 1440, height: 900 });
+    const { page } = opened;
+    t.after(() => closePage(opened));
+    await page.locator('[data-ol-ide-left-rail="true"] .wb-tabs').waitFor();
+    const tabMetrics = await page.evaluate(() => {
+      const bar = document.querySelector('[data-ol-ide-left-rail="true"] .wb-tabs');
+      const buttons = [...bar.querySelectorAll('button[role="tab"]')];
+      return {
+        barWidth: bar.clientWidth,
+        barScrollWidth: bar.scrollWidth,
+        tabs: buttons.map((btn) => {
+          const walker = document.createTreeWalker(btn, NodeFilter.SHOW_TEXT);
+          let lineRects = 0;
+          let node;
+          while ((node = walker.nextNode())) {
+            if (!node.textContent?.trim()) continue;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            lineRects += range.getClientRects().length;
+          }
+          return {
+            text: btn.textContent?.trim(),
+            height: btn.getBoundingClientRect().height,
+            lineRects,
+            whiteSpace: getComputedStyle(btn).whiteSpace,
+          };
+        }),
+      };
+    });
+    assert.equal(tabMetrics.tabs.length, 4);
+    assert.ok(
+      tabMetrics.barScrollWidth <= tabMetrics.barWidth + 1,
+      `中文 1440px 左栏 4 页签不应溢出：${JSON.stringify(tabMetrics)}`,
+    );
+    for (const tab of tabMetrics.tabs) {
+      assert.equal(tab.whiteSpace, "nowrap", `${tab.text} 必须 nowrap`);
+      assert.ok(tab.lineRects <= 1, `${tab.text} 不应折成多行：${JSON.stringify(tab)}`);
+      assert.ok(tab.height <= 27, `${tab.text} 高度异常：${JSON.stringify(tab)}`);
+    }
+  });
+
   test("顶栏「对话/代码」：aria-checked 是唯一选中状态，点击和方向键都切换并移动焦点", async (t) => {
     if (skipIfNoBrowser(t)) return;
     const opened = await openPage({ width: 1440, height: 900 });
