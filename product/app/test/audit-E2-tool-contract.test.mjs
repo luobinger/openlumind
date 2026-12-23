@@ -1180,13 +1180,23 @@ test("E2 cancel during approval wait: late consent never dispatches new terminal
 // 6. MCP 可信元数据边界 + 动态 MCP 名字
 // ---------------------------------------------------------------------------
 
-test("E2 MCP boundary: production host has no trustedMcpReadOnly wiring; spoofed mcpReadOnly stays conservative", async (t) => {
+test("E2 MCP boundary: host derives trustedMcpReadOnly from tool specs; spoofed mcpReadOnly stays conservative", async (t) => {
   const stripComments = (source) => source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
   const bootstrapCode = stripComments(readFileSync(resolve(APP_DIR, "src-next/app/bootstrap.ts"), "utf8"));
   const orchestratorCode = stripComments(readFileSync(resolve(APP_DIR, "src-next/app/chatOrchestrator.ts"), "utf8"));
   const toolLoopCode = stripComments(readFileSync(resolve(APP_DIR, "src-next/features/agent/toolLoop.ts"), "utf8"));
-  assert.equal(/trustedMcpReadOnly/.test(bootstrapCode), false, "生产宿主未注入 trustedMcpReadOnly");
-  assert.equal(/trustedMcpReadOnly/.test(orchestratorCode), false, "ChatOrchestrator 未注入 trustedMcpReadOnly");
+  assert.equal(
+    /trustedMcpReadOnly/.test(bootstrapCode),
+    false,
+    "bootstrap 不得把模型参数直接接成可信只读标记",
+  );
+  assert.match(
+    orchestratorCode,
+    /trustedMcpReadOnly:\s*\(call\)\s*=>/,
+    "ChatOrchestrator 应从宿主持有的工具规格派生可信只读标记",
+  );
+  assert.match(orchestratorCode, /mcpToolsProvider\?\.\(\)/);
+  assert.match(orchestratorCode, /hit\?\.readOnlyHint\s*===\s*true/);
   assert.match(toolLoopCode, /delete\s+sanitized\.mcpReadOnly/, "入口必须剥离模型自带的 mcpReadOnly");
 
   const fixture = createPorts();

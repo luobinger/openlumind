@@ -9,8 +9,6 @@
 
 import {
   evaluateSecurityGates,
-  type ApprovalMode,
-  type GateDecision,
   type SecurityGateRequest,
 } from "../../core/security";
 import { createAbortScope } from "../../shared/disposable";
@@ -24,11 +22,7 @@ import {
   mutationTargets,
   workspaceMutationFor,
   type AgentToolCall,
-  type ArtifactProbeReply,
-  type CompletionGateResult,
-  type EvidenceLedger,
   type ReceiptLike,
-  type TargetResolver,
 } from "./evidenceLedger";
 import {
   extractFirstActionableError,
@@ -58,35 +52,22 @@ import {
   parseDynamicMcpToolName,
   terminalTargetId,
 } from "./toolClassification";
+import type {
+  ToolLoopCall,
+  ToolLoopDeps,
+  ToolLoopMessage,
+  ToolLoopResult,
+} from "./toolLoopTypes";
 
-export interface ToolLoopCall {
-  readonly id: string;
-  readonly name: string;
-  readonly args: Record<string, unknown>;
-  /** 参数展开前的校验失败。独立于模型能写入的 args。 */
-  readonly argumentError?: string;
-}
-
-export interface ModelTurnOutput {
-  readonly text: string;
-  readonly calls: readonly ToolLoopCall[];
-}
-
-export type ModelTurnProvider = (input: {
-  readonly round: number;
-  readonly generation: number;
-  readonly history: readonly ToolLoopMessage[];
-  readonly signal: AbortSignal;
-}) => Promise<ModelTurnOutput>;
-
-export type ToolAuthorization =
-  | { readonly allowed: true }
-  | { readonly allowed: false; readonly code: string; readonly message: string };
-
-export type ToolLoopMessage =
-  | { readonly role: "user"; readonly content: string }
-  | { readonly role: "assistant"; readonly content: string; readonly calls?: readonly ToolLoopCall[] }
-  | { readonly role: "tool"; readonly toolCallId: string; readonly toolName: string; readonly receipt: ToolReceipt };
+export type {
+  ModelTurnOutput,
+  ModelTurnProvider,
+  ToolAuthorization,
+  ToolLoopCall,
+  ToolLoopDeps,
+  ToolLoopMessage,
+  ToolLoopResult,
+} from "./toolLoopTypes";
 
 // Python / Rust 都会从 assistant 声明取指南，回执文字不参与判定。仅在发往网关的
 // 副本里清空未受理的参数，避免 id 或旧别名触发附加。原历史、调用名和回执原样保留。
@@ -171,40 +152,6 @@ export function formatToolLoopMessages(
     }
   }
   return messages;
-}
-
-export interface ToolLoopDeps {
-  readonly root: string;
-  readonly workspaceRoots?: readonly string[];
-  readonly ledger: EvidenceLedger;
-  readonly model: ModelTurnProvider;
-  readonly dispatch: (call: AgentToolCall, signal: AbortSignal, operationId: string) => Promise<ReceiptLike | null | undefined>;
-  /** 模式级调用前闸门；拒绝时不会进入审批或桌面分发。 */
-  readonly authorizeTool?: (call: AgentToolCall) => ToolAuthorization | null | undefined;
-  /** 能力门禁：拒绝未接通工具/动作/参数，发生在安全门禁、审批与分发之前。 */
-  readonly capabilityGate?: (call: AgentToolCall) => ToolAuthorization | null | undefined;
-  readonly securityGate?: (request: SecurityGateRequest) => GateDecision;
-  readonly requestApproval?: (call: AgentToolCall, decision: GateDecision, signal: AbortSignal) => Promise<boolean>;
-  /** 宿主已接收最终方案时，核对整批回执并走完成门禁，避免再请求模型改写待确认正文。 */
-  readonly finalPlan?: (receipts: readonly ToolReceipt[]) => string | undefined;
-  readonly probeArtifact?: (action: "begin" | "verify" | "release", token?: string | null) => Promise<ArtifactProbeReply | null>;
-  readonly resolveTargets?: TargetResolver;
-  /** 本地可信 MCP 只读声明（由宿主按 MCP 发现元数据注入），不读取模型参数。 */
-  readonly trustedMcpReadOnly?: (call: AgentToolCall) => boolean;
-  readonly mode?: ApprovalMode;
-  readonly maxRounds?: number;
-  readonly maxRemediationRetries?: number;
-  readonly signal?: AbortSignal;
-}
-
-export interface ToolLoopResult {
-  readonly outcome: "success" | "incomplete" | "cancelled";
-  readonly text: string;
-  readonly rounds: number;
-  readonly generation: number;
-  readonly gate: CompletionGateResult;
-  readonly receipts: readonly ToolReceipt[];
-  readonly history: readonly ToolLoopMessage[];
 }
 
 function toAgentToolCall(
@@ -636,6 +583,7 @@ export async function runToolLoop(
 ): Promise<ToolLoopResult> {
   const maxRounds = deps.maxRounds ?? 12;
   const maxRemediationRetries = deps.maxRemediationRetries ?? 2;
+  const maxRiskBlocks = Math.max(0, deps.riskReviewMaxBlocks ?? 3);
   const gateFn = deps.securityGate ?? evaluateSecurityGates;
   const workspaceRoots = deps.workspaceRoots ?? [deps.root];
 
@@ -663,6 +611,7 @@ export async function runToolLoop(
   let artifactToken: string | null = null;
   let baselineStarted = false;
   let remediationCount = 0;
+  let riskBlockCount = 0;
   let lastText = "";
   let rounds = 0;
 
@@ -904,7 +853,15 @@ export async function runToolLoop(
           continue;
         }
 
-        const gateDecision = gateFn(buildSecurityRequest(call, deps, blockedReason, gateProfile));
+        const securityRequest = buildSecurityRequest(call, deps, blockedReason, gateProfile);
+        let gateDecision = gateFn(securityRequest);
+        if (gateDecision.action !== "deny" && deps.policyGate) {
+          try {
+            gateDecision = deps.policyGate(call, securityRequest, gateDecision);
+          } catch {
+            // 策略读取失败不能放宽判定：保留核心门禁的原结果。
+          }
+        }
         if (gateDecision.action === "deny") {
           const denied = makeDeniedReceipt(
             rawCall.id,
@@ -921,6 +878,49 @@ export async function runToolLoop(
             receipt: denied,
           });
           continue;
+        }
+
+        if (gateDecision.action === "allow" && deps.riskReview) {
+          let verdict: { readonly risky: boolean; readonly reason: string } | null = null;
+          try {
+            verdict = await deps.riskReview(call, securityRequest, gateDecision, scope.signal);
+          } catch {
+            verdict = null;
+          }
+          if (isStaleOrAborted()) {
+            const cancelled = makeCancelledReceipt(rawCall.id, rawCall.name, rawCall.args, false);
+            receipts.push(cancelled);
+            return {
+              outcome: "cancelled",
+              text: lastText,
+              rounds,
+              generation,
+              gate: deps.ledger.evaluateCompletionGate(),
+              receipts,
+              history,
+            };
+          }
+          if (verdict?.risky === true && riskBlockCount < maxRiskBlocks) {
+            riskBlockCount += 1;
+            const denied = makeDeniedReceipt(
+              rawCall.id,
+              rawCall.name,
+              rawCall.args,
+              "RISK_REVIEW_BLOCKED",
+              `风险预审拦截（第 ${riskBlockCount}/${maxRiskBlocks} 次）：${verdict.reason || "这一步可能有风险，请换一种更安全的方式。"}`,
+            );
+            receipts.push(denied);
+            history.push({
+              role: "tool",
+              toolCallId: rawCall.id,
+              toolName: rawCall.name,
+              receipt: denied,
+            });
+            continue;
+          }
+          if (verdict && !verdict.risky) {
+            riskBlockCount = 0;
+          }
         }
 
         if (gateDecision.action === "require_approval") {
@@ -960,6 +960,7 @@ export async function runToolLoop(
         }
 
         const write = isWriting(call);
+        riskBlockCount = 0;
         const command = isCommand(call);
         const contentWrite = write && !keepsEvidence(call);
         if (contentWrite || command || call.type === "workflow") {

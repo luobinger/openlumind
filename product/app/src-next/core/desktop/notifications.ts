@@ -66,6 +66,50 @@ export interface DesktopNotificationControllerOptions {
   ) => void;
 }
 
+export type DesktopNotificationIssueHandler = (message: string) => void;
+
+/**
+ * 只有用户已开启通知且确实发送失败时才生成提示。
+ * `disabled` 与 `window-focused` 是正常门控，不能当成故障反复打扰用户。
+ */
+export function describeDesktopNotificationIssue(
+  result: DesktopNotificationResult,
+  payload?: Pick<DesktopNotificationPayload, "kind">,
+): string | null {
+  if (result.sent) {
+    return null;
+  }
+
+  const subject =
+    payload?.kind === "approval-required"
+      ? "安全审批提醒"
+      : payload?.kind === "task-complete"
+        ? "任务完成提醒"
+        : "系统通知";
+
+  if (result.reason === "permission-denied") {
+    return `${subject}未发送：系统通知权限未开启。请在系统设置中允许 OpenLumind 发送通知；应用内提醒仍会保留。`;
+  }
+  if (result.reason === "unavailable") {
+    return `${subject}未发送：当前环境不支持系统通知；应用内提醒仍会保留。`;
+  }
+  if (result.reason === "error") {
+    return `${subject}发送失败：系统通知未能送达；应用内提醒仍会保留，请检查系统通知设置后重试。`;
+  }
+  return null;
+}
+
+export function createDesktopNotificationIssueReporter(
+  getHandler: () => DesktopNotificationIssueHandler | null,
+): NonNullable<DesktopNotificationControllerOptions["onNotify"]> {
+  return (result, payload) => {
+    const message = describeDesktopNotificationIssue(result, payload);
+    if (message) {
+      getHandler()?.(message);
+    }
+  };
+}
+
 function defaultIsWindowFocused(): boolean {
   const scope = globalThis as {
     document?: { hasFocus?: () => boolean; visibilityState?: string };

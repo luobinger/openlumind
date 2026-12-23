@@ -56,6 +56,7 @@ export interface ChatMessageRecord {
   toolCalls: ChatToolCallState[];
   attachments?: readonly ChatMessageAttachment[];
   createdAt: number;
+  sentAt?: number;
   settled: boolean;
   error?: string;
   /** 可选真实运行元数据（缺失时不渲染，绝不编造假数值） */
@@ -233,6 +234,7 @@ export class ChatStore implements Disposable {
     this.error = null;
 
     if (options.userContent !== undefined || (options.userAttachments && options.userAttachments.length > 0)) {
+      const sentAt = Date.now();
       this.messages.push({
         id: `user-${turnId}`,
         role: "user",
@@ -253,7 +255,8 @@ export class ChatStore implements Disposable {
                 : {}),
             }
           : {}),
-        createdAt: Date.now(),
+        createdAt: sentAt,
+        sentAt,
         settled: true,
       });
     }

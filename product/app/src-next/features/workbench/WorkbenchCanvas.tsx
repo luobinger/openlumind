@@ -1,11 +1,29 @@
-import { useEffect, useRef, useState, type ReactNode, type PointerEvent as ReactPointerEvent } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
+import { paneSizes } from "./paneSizes";
 import type { AppModeId } from "../../core/registry/contributions";
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
 import { SolarIcon } from "../../shared/icons/solarIcons";
 import { useI18n } from "../../shared/i18n";
-import { ArrowLeft, X } from "lucide-react";
+import { ArrowLeft, Bug, Search, X } from "lucide-react";
 import { Button, cn } from "../../shared/ui";
 import { WorkbenchIcon } from "../../shared/icons/WorkbenchIcon";
+import {
+  readWorkbenchLayout,
+  saveWorkbenchLayout,
+  type IdeCenterTab,
+  type IdeLeftTab,
+  type IdeRightTab,
+} from "./workbenchLayout";
+
+export type { IdeCenterTab, IdeLeftTab, IdeRightTab };
 
 export interface RecentWorkspaceEntry {
   readonly path: string;
@@ -78,16 +96,19 @@ export interface WorkbenchCanvasProps {
   className?: string;
 }
 
-export type IdeCenterTab = "editor" | "chat" | "split" | "workflow" | "rea";
-export type IdeLeftTab = "files" | "search" | "git" | "debug";
-export type IdeRightTab = "browser" | "workflow" | "rea";
-
 const IDE_CENTER_TABS: ReadonlyArray<{ id: IdeCenterTab; labelKey: string }> = [
   { id: "editor", labelKey: "workbench.tab.editor" },
   { id: "chat", labelKey: "workbench.tab.chat" },
   { id: "split", labelKey: "workbench.tab.split" },
   { id: "workflow", labelKey: "workbench.tab.workflow" },
   { id: "rea", labelKey: "workbench.tab.rea" },
+];
+
+const IDE_LEFT_TABS: ReadonlyArray<{ id: IdeLeftTab; labelKey: string }> = [
+  { id: "files", labelKey: "workbench.files" },
+  { id: "search", labelKey: "workbench.search" },
+  { id: "git", labelKey: "workbench.tab.git" },
+  { id: "debug", labelKey: "workbench.debug" },
 ];
 
 const IDE_RIGHT_TABS: ReadonlyArray<{ id: IdeRightTab; labelKey: string }> = [
@@ -121,7 +142,7 @@ function Welcome({
 }: WorkbenchCanvasProps) {
   const { t } = useI18n();
   const hasWorkspace = Boolean(workspaceName);
-  const visibleRecents = hasWorkspace && recentWorkspaces && recentWorkspaces.length > 0
+  const visibleRecents = recentWorkspaces && recentWorkspaces.length > 0
     ? recentWorkspaces.slice(0, 6)
     : [];
 
@@ -196,28 +217,36 @@ function Welcome({
 }
 
 // 实际宽度还受 CSS 约束，避免缩窗后拖动手柄掉出可视范围。
-function Sash({ side, width, resize, collapse }: {
-  side: "left" | "right"; width: number; resize: (width: number) => void; collapse?: () => void;
+function Sash({ side, width, resize, collapse, max }: {
+  side: "left" | "right" | "bottom" | "terminal"; width: number; max: number; resize: (width: number) => void; collapse?: () => void;
 }) {
   const { t } = useI18n();
-  const min = side === "left" ? 185 : 320;
-  const max = side === "left" ? 460 : 800;
+  const horizontal = side === "bottom";
+  const min = horizontal ? 120 : side === "left" ? 185 : 320;
+  const label = side === "left" ? t("workbench.resizeSidebar") : side === "right" ? t("workbench.resizeAssistant") : t("workbench.resizeTerminal");
   const sign = side === "left" ? 1 : -1;
   const change = (value: number) => resize(Math.max(min, Math.min(max, value)));
   const start = (event: ReactPointerEvent<HTMLDivElement>) => {
     const target = event.currentTarget;
-    const initial = target.parentElement!.getBoundingClientRect().width;
-    const x = event.clientX;
+    const initial = width;
+    const origin = horizontal ? event.clientY : event.clientX;
+    const scale = target.parentElement!.getBoundingClientRect().width / target.parentElement!.offsetWidth || 1;
     target.setPointerCapture(event.pointerId);
-    target.onpointermove = e => change(initial + sign * (e.clientX - x));
+    target.onpointermove = current => change(initial + sign * Math.round(((horizontal ? current.clientY : current.clientX) - origin) / scale));
     target.onlostpointercapture = () => { target.onpointermove = null; };
   };
   return <div className={"wb-sash wb-sash-" + side} role="separator" tabIndex={0}
-    aria-label={side === "left" ? t("workbench.resizeSidebar") : t("workbench.resizeAssistant")} aria-orientation="vertical"
+    aria-label={label} aria-orientation={horizontal ? "horizontal" : "vertical"}
     aria-valuemin={min} aria-valuemax={max} aria-valuenow={width}
     onPointerDown={start} onDoubleClick={collapse} onKeyDown={e => {
-      if (e.key === "ArrowLeft" || e.key === "ArrowRight") change(width + sign * (e.key === "ArrowRight" ? 10 : -10));
-      if (e.key === "Enter") collapse?.();
+      const backward = horizontal ? "ArrowUp" : "ArrowLeft";
+      const forward = horizontal ? "ArrowDown" : "ArrowRight";
+      if (e.key === backward || e.key === forward) change(width + sign * (e.key === forward ? 10 : -10));
+      else if (e.key === "Home") change(min);
+      else if (e.key === "End") change(max);
+      else if (e.key === "Enter") collapse?.();
+      else return;
+      e.preventDefault();
     }} />;
 }
 
@@ -230,8 +259,35 @@ export function WorkbenchCanvas(props: WorkbenchCanvasProps) {
     fileTreeSlot, searchSlot, gitSlot, debugSlot, editorSlot, terminalSlot, browserSlot, workflowSlot, reaSlot,
     chatSlot, assistantHeader, sidebarSlot, diagnostics, className,
   } = props;
-  const [leftWidth, setLeftWidth] = useState(250);
-  const [chatWidth, setChatWidth] = useState(440);
+  const [initialLayout] = useState(() => readWorkbenchLayout());
+  const [preferredLeft, setLeftWidth] = useState(initialLayout.leftWidth);
+  const [preferredChat, setChatWidth] = useState(initialLayout.chatWidth);
+  const [preferredBottom, setBottomHeight] = useState(initialLayout.bottomHeight);
+  const [preferredTerminal, setTerminalWidth] = useState<number | undefined>(
+    initialLayout.terminalWidth ?? undefined,
+  );
+  const body = useRef<HTMLDivElement>(null);
+  const [bounds, setBounds] = useState({ width: 1180, height: 690 });
+  useLayoutEffect(() => {
+    const panel = body.current;
+    if (!panel) return;
+    const measure = () => setBounds({ width: panel.clientWidth, height: panel.clientHeight });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(panel);
+    return () => observer.disconnect();
+  }, [activeMode]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      saveWorkbenchLayout({
+        leftWidth: preferredLeft,
+        chatWidth: preferredChat,
+        bottomHeight: preferredBottom,
+        terminalWidth: preferredTerminal ?? null,
+      });
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [preferredBottom, preferredChat, preferredLeft, preferredTerminal]);
   const [showViews, setShowViews] = useState(false);
   const [showProblems, setShowProblems] = useState(false);
   const problemsRef = useRef<HTMLDivElement>(null);
@@ -259,6 +315,12 @@ export function WorkbenchCanvas(props: WorkbenchCanvasProps) {
   const desktop = activeMode === "desktop";
   const solo = !ide || centerTab === "chat";
   const assistant = solo || centerTab === "split";
+  const sizes = paneSizes(bounds.width, bounds.height, !!sidebarOpen, assistant, !!rightPanelOpen);
+  const leftWidth = sizes.left(preferredLeft);
+  const chatMax = sizes.rightMax(preferredLeft);
+  const chatWidth = Math.min(preferredChat, chatMax);
+  const bottomHeight = Math.min(preferredBottom, sizes.bottomMax);
+  const terminalWidth = Math.min(preferredTerminal ?? Math.max(320, Math.round(bounds.width * 0.46)), sizes.terminalMax);
   const special = centerTab === "workflow" || centerTab === "rea";
   const previousView = useRef<IdeCenterTab>("split");
   useEffect(() => {
@@ -269,6 +331,27 @@ export function WorkbenchCanvas(props: WorkbenchCanvasProps) {
     onCenterTabChange?.(next);
   };
   const setRightTab = (next: IdeRightTab) => onRightTabChange?.(next);
+  const navigateLeftTabs = (
+    event: ReactKeyboardEvent<HTMLButtonElement>,
+    index: number,
+  ) => {
+    const count = IDE_LEFT_TABS.length;
+    const target = {
+      ArrowLeft: (index + count - 1) % count,
+      ArrowRight: (index + 1) % count,
+      Home: 0,
+      End: count - 1,
+    }[event.key];
+    if (target === undefined) {
+      return;
+    }
+    event.preventDefault();
+    onLeftTabChange?.(IDE_LEFT_TABS[target]!.id);
+    const tabs = event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>(
+      '[role="tab"]',
+    );
+    tabs?.[target]?.focus();
+  };
   const toggleTerminalOpen = () => onTerminalOpenChange?.(!terminalOpen);
   const renderRightBody = () => <div className="flex min-h-0 flex-1 flex-col overflow-auto">
     {rightTab === "workflow" ? workflowSlot : rightTab === "rea" ? reaSlot : browserSlot}
@@ -277,13 +360,14 @@ export function WorkbenchCanvas(props: WorkbenchCanvasProps) {
   if (desktop) {
     return (
       <div data-ol-workbench="true" data-mode={activeMode} className={cn("wb-shell", className)}>
-        <div className="layout wb-body">
+        <div ref={body} className="layout wb-body">
           <section className="panel assistant" aria-label={t("workbench.assistantAria")}>
             {sidebarSlot}
             {assistantHeader}
             <div className="assistant__body">{chatSlot}</div>
           </section>
-          <aside className={cn("editorwrap", terminalOpen && "has-terminal")} aria-label={t("workbench.terminalPanelAria")}>
+          <aside className={cn("editorwrap", terminalOpen && "has-terminal")} style={{ flexBasis: terminalWidth }} aria-label={t("workbench.terminalPanelAria")}>
+            {terminalOpen && <Sash side="terminal" width={terminalWidth} max={sizes.terminalMax} resize={setTerminalWidth} collapse={toggleTerminalOpen} />}
             <ErrorBoundary scope="workbench-aux">{terminalSlot}</ErrorBoundary>
           </aside>
         </div>
@@ -292,31 +376,55 @@ export function WorkbenchCanvas(props: WorkbenchCanvasProps) {
   }
   return (
     <div data-ol-workbench="true" data-mode={activeMode} className={cn("wb-shell", className)}>
-      <div className="layout wb-body">
+      <div ref={body} className="layout wb-body">
         {ide && sidebarOpen && <ErrorBoundary scope="workbench-aux">
           <aside aria-label={t("workbench.fileTreeAria")} data-ol-ide-left-rail="true" style={{ width: leftWidth }}
             className="panel explorer wb-explorer w-[250px]">
             <div className="wb-panel-head">
               <div className="wb-tabs" role="tablist" aria-label={t("workbench.leftTabsAria")}>
-                <button role="tab" aria-selected={leftTab === "files"} onClick={() => onLeftTabChange?.("files")}>
-                  <SolarIcon name="files" size={14} />{t("workbench.files")}
-                </button>
-                <button role="tab" aria-selected={leftTab === "git"} onClick={() => onLeftTabChange?.("git")}>
-                  <WorkbenchIcon name="git" size={14} />Git
-                </button>
-                {(leftTab === "search" || leftTab === "debug") && (
-                  <button role="tab" aria-selected aria-label={leftTab === "search" ? t("workbench.search") : t("workbench.debug")}
-                    title={t("workbench.backToFiles")} onClick={() => onLeftTabChange?.("files")}>
-                    {leftTab === "search" ? t("workbench.search") : t("workbench.debug")} <X size={12} />
-                  </button>
-                )}
+                {IDE_LEFT_TABS.map((tab, index) => {
+                  const active = leftTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      id={`wb-left-tab-${tab.id}`}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      aria-controls={`wb-left-panel-${tab.id}`}
+                      tabIndex={active ? 0 : -1}
+                      data-ol-left-tab={tab.id}
+                      onClick={() => onLeftTabChange?.(tab.id)}
+                      onKeyDown={(event) => navigateLeftTabs(event, index)}
+                    >
+                      {tab.id === "files" ? (
+                        <SolarIcon name="files" size={14} />
+                      ) : tab.id === "git" ? (
+                        <WorkbenchIcon name="git" size={14} />
+                      ) : tab.id === "search" ? (
+                        <Search size={13} aria-hidden="true" />
+                      ) : (
+                        <Bug size={13} aria-hidden="true" />
+                      )}
+                      {t(tab.labelKey)}
+                    </button>
+                  );
+                })}
               </div>
               <button type="button" className="wb-panel-dismiss" aria-label={t("workbench.collapseWorkspacePanel")}
                 onClick={props.onToggleSidebar}><X size={15} /></button>
             </div>
-            {leftTab === "files" ? fileTreeSlot : leftTab === "search" ? searchSlot : leftTab === "debug" ? debugSlot :
-              gitSlot}
-            <Sash side="left" width={leftWidth} resize={setLeftWidth} collapse={props.onToggleSidebar} />
+            <div
+              id={`wb-left-panel-${leftTab}`}
+              role="tabpanel"
+              aria-labelledby={`wb-left-tab-${leftTab}`}
+              className="flex min-h-0 flex-1 flex-col"
+              data-ol-left-panel={leftTab}
+            >
+              {leftTab === "files" ? fileTreeSlot : leftTab === "search" ? searchSlot : leftTab === "debug" ? debugSlot :
+                gitSlot}
+            </div>
+            <Sash side="left" width={leftWidth} max={sizes.leftMax} resize={setLeftWidth} collapse={props.onToggleSidebar} />
           </aside>
         </ErrorBoundary>}
 
@@ -370,7 +478,8 @@ export function WorkbenchCanvas(props: WorkbenchCanvasProps) {
             {special ? <div className="wb-tool-body min-h-0 flex-1 overflow-auto">{centerTab === "workflow" ? workflowSlot : reaSlot}</div>
               : hasDocument ? editorSlot : <Welcome {...props} />}
           </ErrorBoundary>
-          {terminalOpen && <section aria-label={t("workbench.terminalAreaAria")} className="flex h-56 max-h-[60%] shrink-0 flex-col">
+          {terminalOpen && <section aria-label={t("workbench.terminalAreaAria")} style={{ height: bottomHeight }} className="relative flex max-h-[60%] shrink-0 flex-col">
+            <Sash side="bottom" width={bottomHeight} max={sizes.bottomMax} resize={setBottomHeight} collapse={toggleTerminalOpen} />
             <ErrorBoundary scope="workbench-aux">{terminalSlot}</ErrorBoundary>
           </section>}
         </div>}
@@ -379,7 +488,7 @@ export function WorkbenchCanvas(props: WorkbenchCanvasProps) {
           hidden={!assistant || (ide && !!rightPanelOpen)} style={{ width: solo ? undefined : chatWidth }}>
           {ide && assistantHeader}
           {chatSlot}
-          {!solo && <Sash side="right" width={chatWidth} resize={setChatWidth} collapse={() => onQuickAction?.("view.assistant")} />}
+          {!solo && <Sash side="right" width={chatWidth} max={chatMax} resize={setChatWidth} collapse={() => onQuickAction?.("view.assistant")} />}
         </aside>
       {/* 右侧可折叠预览栏（内置浏览器 / Workflow / REA） */}
       {rightPanelOpen ? (
@@ -437,9 +546,20 @@ export function WorkbenchCanvas(props: WorkbenchCanvasProps) {
           </button>
         )}
         {showProblems && <div ref={problemsRef} className="wb-popup wb-problems" role="status">
-          {hasDocument
+          <span>{hasDocument
             ? t("workbench.problemsSummary", { error, warning })
-            : t("workbench.noFileOpen")}
+            : t("workbench.noFileOpen")}</span>
+          <button
+            type="button"
+            aria-label={t("workbench.closeProblems")}
+            title={t("workbench.closeProblems")}
+            onClick={() => {
+              setShowProblems(false);
+              problemsButton.current?.focus();
+            }}
+          >
+            <X size={12} aria-hidden="true" />
+          </button>
         </div>}
         {hasDocument && !special && !solo && (
           <button type="button" aria-expanded={showViews} onClick={() => setShowViews(!showViews)}>

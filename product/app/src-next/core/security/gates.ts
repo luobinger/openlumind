@@ -12,7 +12,15 @@ import { isDangerousCommand, normalizeCommand } from "./commandNormalize";
 import { hasSecretLeakage, redactSecrets } from "./secretRedaction";
 
 export type GateAction = "allow" | "require_approval" | "deny";
-export type GateName = "command" | "path" | "egress" | "credential" | "scope" | "none";
+export type GateName =
+  | "command"
+  | "path"
+  | "egress"
+  | "credential"
+  | "scope"
+  | "git"
+  | "mcp"
+  | "none";
 export type ApprovalMode = "default" | "auto" | "full";
 
 export interface GateDecision {

@@ -24,8 +24,12 @@ import {
 } from "./languagePreference";
 import {
   applyUiZoomToDocument,
+  COUNTRY_CHOICES,
+  DEFAULT_GENERAL_SETTINGS,
+  normalizeCountryPreference,
   readGeneralSettings,
   writeGeneralSettings,
+  type CountryPreference,
   type GeneralSettingsState,
   type UiLanguage,
 } from "./settingsPrefs";
@@ -33,10 +37,29 @@ import type { SettingsTabComponentProps } from "./types";
 
 const noSubscription = () => () => {};
 
+/**
+ * Next 额外提供、旧版常规页没有的入口。保留实现，不删除；
+ * 第一阶段按旧版界面复刻时默认隐藏，满足“已写内容先屏蔽”的约束。
+ */
+const SHOW_NEXT_ONLY_GENERAL_SECTIONS = false;
+
 const LANGUAGE_OPTIONS = [
   { value: "zh-CN", label: "简体中文 (zh-CN)" },
   { value: "en-US", label: "English (en-US)" },
 ] as const;
+
+function countryFlag(code: string): string {
+  return code.replace(/[A-Z]/g, (letter) =>
+    String.fromCodePoint(0x1f1e6 + letter.charCodeAt(0) - 65));
+}
+
+function countryName(code: string, locale: string): string {
+  try {
+    return new Intl.DisplayNames([locale], { type: "region" }).of(code) || code;
+  } catch {
+    return code;
+  }
+}
 
 export function GeneralTab({
   generalPort,
@@ -59,6 +82,7 @@ export function GeneralTab({
   const [importResult, setImportResult] = useState<{ written: number; conflicts: number } | "error" | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [detectedCountry, setDetectedCountry] = useState<Exclude<CountryPreference, "auto">>("CN");
 
   const readLanguage =
     generalPort?.readUiLanguage ??
@@ -69,6 +93,9 @@ export function GeneralTab({
       ? (language: UiLanguage) =>
           ipc.platformB1.uiLanguageSave({ language, source: "user" })
       : undefined);
+  const readCountry =
+    generalPort?.readCountry ??
+    (isTauriRuntime() ? () => ipc.platformB1.uiGeoCountry() : undefined);
 
   const updateState = (patch: Partial<GeneralSettingsState>, notice?: string) => {
     setErrorMessage(null);
@@ -118,6 +145,36 @@ export function GeneralTab({
       cancelled = true;
     };
     // 只在端口或存储变化时读取宿主状态。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [generalPort, storage]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!readCountry) {
+      return;
+    }
+    readCountry()
+      .then((result) => {
+        if (cancelled || result === null || result === undefined) {
+          return;
+        }
+        const record = typeof result === "object"
+          ? result as Record<string, unknown>
+          : null;
+        const raw = typeof result === "string"
+          ? result
+          : record?.country ?? record?.countryCode ?? record?.country_code;
+        const resolved = normalizeCountryPreference(raw);
+        if (resolved !== "auto") {
+          setDetectedCountry(resolved);
+        }
+      })
+      .catch(() => {
+        // 无系统区域接口时保留 CN 作为展示回退，不写回用户偏好。
+      });
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [generalPort, storage]);
 
@@ -173,12 +230,35 @@ export function GeneralTab({
 
   const handleResetImplementedDefaults = async () => {
     await handleLanguageChange("zh-CN", "general.reset.status");
-    updateState({ uiZoom: 1, notificationsEnabled: true });
+    updateState({
+      country: "auto",
+      uiZoom: 1,
+      autoRecoverOnCrash: true,
+      showTimeline: false,
+      showSendTime: false,
+      editor: DEFAULT_GENERAL_SETTINGS.editor,
+    });
     appearancePort?.onSetThemeMode("light");
     appearancePort?.onLayout?.("ide");
     appearancePort?.onReset();
     setStatusMessage(translateFor(getLocale(), "general.reset.status"));
   };
+
+  const resolvedCountry = state.country === "auto" ? detectedCountry : state.country;
+  const countryOptions = COUNTRY_CHOICES.map((code) => {
+    if (code === "auto") {
+      return {
+        value: code,
+        label: t("general.country.option.auto", {
+          country: `${countryFlag(resolvedCountry)} ${countryName(resolvedCountry, locale)}`,
+        }),
+      };
+    }
+    return {
+      value: code,
+      label: `${countryFlag(code)} ${countryName(code, locale)}`,
+    };
+  });
 
   return (
     <SettingsGroupedPage
@@ -217,71 +297,102 @@ export function GeneralTab({
                 label={t("general.country.label")}
                 hint={t("general.country.hint")}
               >
-                <SettingsReadOnlyValue>{t("sections.notConnected")}</SettingsReadOnlyValue>
+                <SettingsSelect
+                  ariaLabel={t("general.country.label")}
+                  value={state.country}
+                  options={countryOptions}
+                  onChange={(value) =>
+                    updateState(
+                      { country: normalizeCountryPreference(value) },
+                      t("general.country.saved"),
+                    )
+                  }
+                  data-testid="general-country-select"
+                />
               </SettingsRow>
             </>
           ),
         },
         {
           title: t("general.section.conversation"),
-          count: 5,
+          count: 3,
           children: (
             <>
-              <SettingsRow
-                label={t("general.notifications.label")}
-                hint={t("general.notifications.hint")}
-              >
-                <Switch
-                  aria-label={t("general.notifications.label")}
-                  checked={state.notificationsEnabled}
-                  onCheckedChange={(checked) =>
-                    updateState(
-                      { notificationsEnabled: checked },
-                      t(
-                        checked
-                          ? "general.notifications.enabled"
-                          : "general.notifications.disabled",
-                      ),
-                    )
-                  }
-                />
+              <SettingsRow label={t("general.timeline.label")} hint={t("general.timeline.hint")}>
+                <Switch aria-label={t("general.timeline.label")} checked={state.showTimeline}
+                  onCheckedChange={showTimeline => updateState({ showTimeline })} />
               </SettingsRow>
-              <SettingsRow
-                label={t("general.closeToBackground.label")}
-                hint={t("general.closeToBackground.hint")}
-              >
-                <SettingsReadOnlyValue tone="success">
-                  {t("general.closeToBackground.value")}
-                </SettingsReadOnlyValue>
-              </SettingsRow>
-              <SettingsRow
-                label={t("general.timeline.label")}
-                hint={t("general.timeline.hint")}
-              >
-                <SettingsReadOnlyValue>{t("sections.notConnected")}</SettingsReadOnlyValue>
-              </SettingsRow>
-              <SettingsRow
-                label={t("general.sendTime.label")}
-                hint={t("general.sendTime.hint")}
-              >
-                <SettingsReadOnlyValue>{t("sections.notConnected")}</SettingsReadOnlyValue>
+              <SettingsRow label={t("general.sendTime.label")} hint={t("general.sendTime.hint")}>
+                <Switch aria-label={t("general.sendTime.label")} checked={state.showSendTime}
+                  onCheckedChange={showSendTime => updateState({ showSendTime })} />
               </SettingsRow>
               <SettingsRow
                 label={t("general.autoRecover.label")}
                 hint={t("general.autoRecover.hint")}
+                detail={t("general.autoRecover.detail")}
               >
-                <SettingsReadOnlyValue>{t("general.autoRecover.value")}</SettingsReadOnlyValue>
+                <Switch
+                  aria-label={t("general.autoRecover.label")}
+                  checked={state.autoRecoverOnCrash}
+                  onCheckedChange={(autoRecoverOnCrash) =>
+                    updateState({ autoRecoverOnCrash })
+                  }
+                />
               </SettingsRow>
             </>
           ),
         },
+        ...(SHOW_NEXT_ONLY_GENERAL_SECTIONS
+          ? [{
+              title: t("general.section.window"),
+              count: 2,
+              children: (
+                <>
+                  <SettingsRow
+                    label={t("general.notifications.label")}
+                    hint={t("general.notifications.hint")}
+                  >
+                    <Switch
+                      aria-label={t("general.notifications.label")}
+                      checked={state.notificationsEnabled}
+                      onCheckedChange={(checked) =>
+                        updateState(
+                          { notificationsEnabled: checked },
+                          t(
+                            checked
+                              ? "general.notifications.enabled"
+                              : "general.notifications.disabled",
+                          ),
+                        )
+                      }
+                    />
+                  </SettingsRow>
+                  <SettingsRow
+                    label={t("general.closeToBackground.label")}
+                    hint={t("general.closeToBackground.hint")}
+                  >
+                    <SettingsReadOnlyValue tone="success">
+                      {t("general.closeToBackground.value")}
+                    </SettingsReadOnlyValue>
+                  </SettingsRow>
+                </>
+              ),
+            }]
+          : []),
         {
           title: t("general.section.team"),
           count: 1,
-          defaultCollapsed: true,
           children: (
-            <SettingsRow label={t("general.team.label")} hint={t("general.team.hint")}>
-              <SettingsReadOnlyValue>{t("sections.notConnected")}</SettingsReadOnlyValue>
+            <SettingsRow
+              label={t("general.team.label")}
+              hint={t("general.team.hint")}
+              detail={t("general.team.detail")}
+            >
+              <Switch
+                aria-label={t("general.team.label")}
+                checked={state.agentTeam}
+                onCheckedChange={(agentTeam) => updateState({ agentTeam })}
+              />
             </SettingsRow>
           ),
         },
@@ -290,28 +401,33 @@ export function GeneralTab({
           collapsible: false,
           children: (
             <>
-              <SettingsRow label={t("general.import.label")} hint={t("general.import.hint")}>
-                <input
-                  hidden type="file" accept="application/json,.json" ref={fileInput}
-                  onChange={event => {
-                    const file = event.currentTarget.files?.[0];
-                    event.currentTarget.value = "";
-                    if (file) void importCopy(file);
-                  }}
-                />
-                <Button variant="secondary" size="sm" disabled={importing} onClick={() => fileInput.current?.click()}>
-                  {t("general.import.button")}
-                </Button>
-              </SettingsRow>
-              {importResult && (
-                <p role={importResult === "error" ? "alert" : "status"}
-                  className="px-2 py-1 text-xs text-[var(--ol-muted)]">
-                  {importResult === "error" ? t("general.import.error") : t("general.import.result", importResult)}
-                </p>
-              )}
+              {SHOW_NEXT_ONLY_GENERAL_SECTIONS ? (
+                <>
+                  <SettingsRow label={t("general.import.label")} hint={t("general.import.hint")}>
+                    <input
+                      hidden type="file" accept="application/json,.json" ref={fileInput}
+                      onChange={event => {
+                        const file = event.currentTarget.files?.[0];
+                        event.currentTarget.value = "";
+                        if (file) void importCopy(file);
+                      }}
+                    />
+                    <Button variant="secondary" size="sm" disabled={importing} onClick={() => fileInput.current?.click()}>
+                      {t("general.import.button")}
+                    </Button>
+                  </SettingsRow>
+                  {importResult && (
+                    <p role={importResult === "error" ? "alert" : "status"}
+                      className="px-2 py-1 text-xs text-[var(--ol-muted)]">
+                      {importResult === "error" ? t("general.import.error") : t("general.import.result", importResult)}
+                    </p>
+                  )}
+                </>
+              ) : null}
               <SettingsRow
                 label={t("general.reset.label")}
                 hint={t("general.reset.hint")}
+                detail={t("general.reset.detail")}
               >
                 <Button
                   variant="secondary"

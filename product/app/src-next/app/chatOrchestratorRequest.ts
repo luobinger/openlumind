@@ -21,6 +21,7 @@ import { resolveGatewayMode } from "./chatOrchestratorPlan";
 export interface ToolSettingsSnapshot {
   readonly advisor?: boolean;
   readonly wallAutoAdvisor?: boolean;
+  readonly agentTeam?: boolean;
 }
 
 export interface ToolContextSnapshot {
@@ -49,6 +50,9 @@ export interface ModelTurnRequestInput {
   readonly contextWindow: number;
   readonly voiceStyle: VoiceStyle;
   readonly workspaceRoot: string;
+  readonly locale?: string;
+  readonly country?: string;
+  readonly timezone?: string;
   readonly toolContext: ToolContextSnapshot;
   readonly activatedMcpTools?: ReadonlySet<string>;
 }
@@ -68,10 +72,25 @@ export function createModelTurnRequest(params: ModelTurnRequestInput): ModelTurn
     gatewayMode,
     advisorEnabled: toolSettings.advisor,
     wallAutoAdvisor: toolSettings.wallAutoAdvisor,
+    agentTeamEnabled: toolSettings.agentTeam,
     interactiveQuestionHost: params.interactiveQuestionHost === true,
     dynamicMcpTools,
     activatedMcpTools: params.activatedMcpTools,
   });
+
+  const extra: Record<string, string | undefined> = {};
+  if (params.locale) extra["x-ide-language"] = params.locale;
+  if (params.timezone) {
+    extra["x-ide-timezone"] = params.timezone;
+    try {
+      extra["x-ide-utc-offset-minutes"] = String(-new Date().getTimezoneOffset());
+    } catch {
+      // Intl/Date 不可用时省略偏移头，不影响请求正文。
+    }
+  }
+  if (params.country && params.country !== "auto") {
+    extra["x-ide-region"] = params.country.toLowerCase();
+  }
 
   const headers: GatewayHeaderOptions = {
     sessionId: params.sessionId,
@@ -83,6 +102,7 @@ export function createModelTurnRequest(params: ModelTurnRequestInput): ModelTurn
     modelId: params.resolvedModel,
     tools: toolPlan.staticTools.join(","),
     loadable: loadableHint(toolPlan.loadableTools) || undefined,
+    ...(Object.keys(extra).length > 0 ? { extra } : {}),
   };
 
   const body: Record<string, unknown> = {

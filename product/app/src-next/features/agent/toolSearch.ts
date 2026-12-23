@@ -6,6 +6,8 @@ export interface DynamicMcpToolSpec {
   readonly tool: string;
   readonly description: string;
   readonly parameters: Record<string, unknown>;
+  /** 来自宿主 MCP 发现元数据的只读声明；绝不读取模型参数。 */
+  readonly readOnlyHint?: boolean;
 }
 
 export function mcpSchema(tool: DynamicMcpToolSpec) {

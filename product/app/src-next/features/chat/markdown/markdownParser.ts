@@ -330,7 +330,8 @@ function parseBlocks(
           lang: fence.lang,
           code,
           closed,
-          streaming: isStreaming && !closed,
+          // 流式期间保持长代码展开，方便看着代码写入；回复收尾后再按行数默认折叠。
+          streaming: isStreaming,
         });
       }
       continue;

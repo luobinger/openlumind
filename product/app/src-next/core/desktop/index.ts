@@ -4,10 +4,13 @@
  */
 
 export {
+  createDesktopNotificationIssueReporter,
   createDesktopNotificationController,
+  describeDesktopNotificationIssue,
   type DesktopNotificationChannel,
   type DesktopNotificationController,
   type DesktopNotificationControllerOptions,
+  type DesktopNotificationIssueHandler,
   type DesktopNotificationKind,
   type DesktopNotificationPayload,
   type DesktopNotificationResult,

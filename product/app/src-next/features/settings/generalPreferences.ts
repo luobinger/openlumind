@@ -1,14 +1,25 @@
 import type { DesktopPreferencesStore } from "../../core/desktop/desktopStore";
+import { readEditorPreferences } from "../../core/storage/editorPreferences";
 import type { StorageLike } from "../../core/storage";
 import {
   applyUiZoomToDocument, GENERAL_SETTINGS_KEY, readGeneralSettings, writeGeneralSettings,
+  normalizeCountryPreference,
+  normalizeGitApprovalLevel,
+  normalizeMcpPolicies,
+  normalizeNewTaskPolicy,
+  normalizeProactivity,
+  normalizeVoiceStyle,
+  normalizeWorkflowScale,
   type GeneralSettingsState,
 } from "./settingsPrefs";
 
 // Only mirror display/window preferences. Proxy URLs can contain credentials,
 // and language has a separate host API.
 const desktopKeys = [
-  "notificationsEnabled", "showTimeline", "closeToBackground", "autoRecoverOnCrash", "uiZoom",
+  "notificationsEnabled", "showTimeline", "showSendTime", "closeToBackground",
+  "autoRecoverOnCrash", "liveFollow", "agentTeam", "country", "uiZoom", "editor", "voiceStyle",
+  "riskReview", "newTaskPolicy", "proactivity", "gitApproval", "commitAttribution",
+  "dynamicWorkflows", "ultracodeKeyword", "workflowScale", "dailyBrief", "mcpPolicies",
 ] as const;
 
 export function createGeneralPreferences(
@@ -51,8 +62,31 @@ export function createGeneralPreferences(
     for (const key of desktopKeys) {
       const value = saved?.[key];
       if (changed.has(key)) continue;
-      if (key === "uiZoom" ? typeof value === "number" && Number.isFinite(value)
-        : typeof value === "boolean") patch[key] = value;
+      if (key === "uiZoom") {
+        if (typeof value === "number" && Number.isFinite(value)) patch[key] = value;
+      } else if (key === "editor") {
+        if (value && typeof value === "object" && !Array.isArray(value)) {
+          patch[key] = readEditorPreferences(value);
+        }
+      } else if (key === "country") {
+        if (typeof value === "string") patch[key] = normalizeCountryPreference(value);
+      } else if (key === "voiceStyle") {
+        if (typeof value === "string") patch[key] = normalizeVoiceStyle(value);
+      } else if (key === "newTaskPolicy") {
+        if (typeof value === "string") patch[key] = normalizeNewTaskPolicy(value);
+      } else if (key === "proactivity") {
+        if (typeof value === "string") patch[key] = normalizeProactivity(value);
+      } else if (key === "gitApproval") {
+        if (typeof value === "string") patch[key] = normalizeGitApprovalLevel(value);
+      } else if (key === "workflowScale") {
+        if (typeof value === "string") patch[key] = normalizeWorkflowScale(value);
+      } else if (key === "mcpPolicies") {
+        if (value && typeof value === "object" && !Array.isArray(value)) {
+          patch[key] = normalizeMcpPolicies(value);
+        }
+      } else if (typeof value === "boolean") {
+        patch[key] = value;
+      }
     }
     // A missing native snapshot is not a user decision to save default zoom and language.
     if (!disposed && Object.keys(patch).length) commit(patch);

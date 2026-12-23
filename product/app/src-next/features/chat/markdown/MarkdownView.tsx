@@ -10,6 +10,7 @@ import type {
 } from "../../../core/registry";
 import { ErrorBoundary } from "../../../shared/ErrorBoundary";
 import { CardView, resolveCardRenderer } from "../cards";
+import { CodeBlockCard } from "./CodeBlockCard";
 import {
   parseMarkdown,
   type InlineNode,
@@ -111,6 +112,7 @@ function renderHeading(
 function renderBlocks(
   blocks: readonly MarkdownBlock[],
   cardRegistry?: ContributionRegistry<CardRendererContribution>,
+  foldScopeKey?: string,
 ): ReactNode {
   return blocks.map((block, idx) => {
     switch (block.type) {
@@ -264,24 +266,15 @@ function renderBlocks(
           }
         }
 
-        const stateClass = block.streaming
-          ? "code-card code-card--streaming min-w-0 max-w-full overflow-hidden"
-          : "code-card code-card--settled min-w-0 max-w-full overflow-hidden";
         return (
-          <div
+          <CodeBlockCard
             key={idx}
-            className={stateClass}
-            data-lang={block.lang || undefined}
-          >
-            <div className="code-card__head">
-              <span className="code-card__lang">{formatLangLabel(block.lang)}</span>
-            </div>
-            <pre className="code-card__body min-w-0 max-w-full overflow-x-auto">
-              <code className={block.lang ? `language-${block.lang}` : undefined}>
-                {block.code}
-              </code>
-            </pre>
-          </div>
+            code={block.code}
+            lang={block.lang}
+            label={formatLangLabel(block.lang)}
+            streaming={block.streaming}
+            foldScopeKey={foldScopeKey}
+          />
         );
       }
     }
@@ -295,6 +288,8 @@ export interface MarkdownViewProps {
   isStreaming?: boolean;
   /** 可选微内核卡片渲染器注册表 */
   cardRegistry?: ContributionRegistry<CardRendererContribution>;
+  /** 折叠意图作用域（通常为消息 ID），使流式收尾重建后保留用户展开状态 */
+  foldScopeKey?: string;
   className?: string;
 }
 
@@ -305,6 +300,7 @@ export function MarkdownView({
   content,
   isStreaming = false,
   cardRegistry,
+  foldScopeKey,
   className,
 }: MarkdownViewProps) {
   const blocks = useMemo(
@@ -322,5 +318,5 @@ export function MarkdownView({
     .filter(Boolean)
     .join(" ");
 
-  return <div className={rootClass}>{renderBlocks(blocks, cardRegistry)}</div>;
+  return <div className={rootClass}>{renderBlocks(blocks, cardRegistry, foldScopeKey)}</div>;
 }

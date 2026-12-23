@@ -17,7 +17,9 @@ import {
 import { SolarIcon } from "../../../shared/icons";
 import { WorkbenchIcon } from "../../../shared/icons/WorkbenchIcon";
 import { useI18n } from "../../../shared/i18n";
+import { isImeComposing } from "../../../shared/keyboard";
 import { cn } from "../../../shared/ui";
+import { ContextMenu, type ContextMenuEntry } from "../../../shared/ui/ContextMenu";
 import { normalizeAssistantTabs, type AssistantHeaderTab } from "./assistantMeta";
 import { moveMenuFocus } from "./menuNavigation";
 import { ReadingDialog } from "./ReadingDialog";
@@ -39,6 +41,12 @@ export interface AssistantHeaderProps {
   tabs?: readonly AssistantHeaderTab[];
   onSelectTab?: (id: string) => void;
   onCloseTab?: (id: string) => void;
+  /** 标签重命名（提交非空新标题时触发） */
+  onRenameTab?: (id: string, title: string) => void | Promise<void>;
+  /** 从标签直接分叉会话 */
+  onForkTab?: (id: string) => void | Promise<void>;
+  /** 标签删除；宿主应负责实际删除，标签栏内部已做二次确认 */
+  onDeleteTab?: (id: string) => void | Promise<void>;
   /** 历史会话弹窗内容（如 Sidebar） */
   history?: ReactNode;
   onNew?: () => void;
@@ -81,6 +89,9 @@ export function AssistantHeader({
   tabs,
   onSelectTab,
   onCloseTab,
+  onRenameTab,
+  onForkTab,
+  onDeleteTab,
   history,
   onNew,
   onClose,
@@ -107,6 +118,11 @@ export function AssistantHeader({
     left: number;
   } | null>(null);
   const [readingOpen, setReadingOpen] = useState(false);
+  const [tabMenu, setTabMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [renamingTabId, setRenamingTabId] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+  const [confirmDeleteTabId, setConfirmDeleteTabId] = useState<string | null>(null);
+  const skipRenameBlurRef = useRef(false);
   const historyButtonRef = useRef<HTMLButtonElement | null>(null);
   const historyPanelRef = useRef<HTMLDivElement | null>(null);
   const stripRef = useRef<HTMLDivElement | null>(null);
@@ -124,7 +140,7 @@ export function AssistantHeader({
       }
     };
     const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.isComposing) {
+      if (event.key === "Escape" && !isImeComposing(event)) {
         event.preventDefault();
         setHistoryOpen(false);
         historyButtonRef.current?.focus({ preventScroll: true });
@@ -153,7 +169,7 @@ export function AssistantHeader({
       setCapabilitiesOpen(false);
     };
     const handleEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.isComposing) {
+      if (event.key !== "Escape" || isImeComposing(event)) {
         return;
       }
       event.preventDefault();
@@ -321,6 +337,90 @@ export function AssistantHeader({
   const resolvedTabs = normalizeAssistantTabs(tabs, title);
   const hasRealMultiTabs = Array.isArray(tabs) && tabs.length > 0;
   const activeTabId = resolvedTabs.find((tab) => tab.active)?.id;
+
+  const startRenameTab = (tab: AssistantHeaderTab) => {
+    skipRenameBlurRef.current = false;
+    setRenameValue(tab.title);
+    setRenamingTabId(tab.id);
+    setConfirmDeleteTabId(null);
+  };
+
+  const finishRenameTab = (id: string, commit: boolean) => {
+    if (skipRenameBlurRef.current) return;
+    skipRenameBlurRef.current = true;
+    const nextTitle = renameValue.trim();
+    setRenamingTabId(null);
+    if (commit && nextTitle) {
+      void onRenameTab?.(id, nextTitle);
+    }
+  };
+
+  const handleRenameKeyDown = (
+    event: React.KeyboardEvent<HTMLInputElement>,
+    id: string,
+  ) => {
+    if (isImeComposing(event)) return;
+    if (event.key === "Enter") {
+      event.preventDefault();
+      finishRenameTab(id, true);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      finishRenameTab(id, false);
+    }
+  };
+
+  const requestDeleteTab = (id: string) => {
+    setRenamingTabId(null);
+    setConfirmDeleteTabId(id);
+  };
+
+  const confirmDeleteTab = (id: string) => {
+    setConfirmDeleteTabId(null);
+    void onDeleteTab?.(id);
+  };
+
+  const tabMenuTarget = tabMenu
+    ? resolvedTabs.find((tab) => tab.id === tabMenu.id)
+    : undefined;
+  const tabMenuItems: readonly ContextMenuEntry[] = tabMenuTarget
+    ? [
+        {
+          id: "rename-tab",
+          label: t("sidebar.rename"),
+          icon: <SolarIcon name="rename" size={13} />,
+          disabled: !onRenameTab,
+          onSelect: () => startRenameTab(tabMenuTarget),
+        },
+        {
+          id: "fork-tab",
+          label: t("sidebar.fork"),
+          icon: <SolarIcon name="copy" size={13} />,
+          disabled: !onForkTab,
+          onSelect: () => {
+            void onForkTab?.(tabMenuTarget.id);
+          },
+        },
+        {
+          id: "close-tab",
+          label: t("assistant.closeSession", { title: tabMenuTarget.title }),
+          disabled: !onCloseTab,
+          onSelect: () => onCloseTab?.(tabMenuTarget.id),
+        },
+        ...(onDeleteTab
+          ? [
+              { type: "separator" as const, id: "sep-tab-danger" },
+              {
+                id: "delete-tab",
+                label: t("sidebar.delete"),
+                icon: <SolarIcon name="trash" size={13} />,
+                danger: true,
+                onSelect: () => requestDeleteTab(tabMenuTarget.id),
+              },
+            ]
+          : []),
+      ]
+    : [];
+
   useLayoutEffect(() => {
     stripRef.current
       ?.querySelector('[role="tab"][aria-selected="true"]')
@@ -410,53 +510,117 @@ export function AssistantHeader({
       >
         {resolvedTabs.map((tab) => {
           const isActive = Boolean(tab.active);
+          const isRealTab = hasRealMultiTabs && tab.id !== "current";
+          const isRenaming = renamingTabId === tab.id;
+          const isConfirmingDelete = confirmDeleteTabId === tab.id;
           const canClose = tab.closable !== false && Boolean(onCloseTab || onClose);
+          const hasTabMenu = isRealTab && Boolean(onRenameTab || onForkTab || onDeleteTab || onCloseTab);
           return (
             <div
               key={tab.id}
               role="presentation"
               data-ol-session-tab={tab.id}
               className="wb-session-tab"
+              onContextMenu={hasTabMenu
+                ? (event) => {
+                    event.preventDefault();
+                    setTabMenu({ id: tab.id, x: event.clientX, y: event.clientY });
+                  }
+                : undefined}
             >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={isActive}
-                tabIndex={isActive ? 0 : -1}
-                title={tab.title}
-                onClick={() => onSelectTab?.(tab.id)}
-                className="wb-session-tab-trigger truncate"
-              >
-                <span className="wb-session-tab-label truncate">{tab.title}</span>
-                {tab.project ? (
-                  <span className="wb-session-project" title={tab.project}>
-                    <SolarIcon name="folder" size={10} />
-                    <span className="truncate">{tab.project.split(/[\\/]/).filter(Boolean).pop() ?? tab.project}</span>
-                  </span>
-                ) : null}
-              </button>
-              {canClose ? (
-                <button
-                  type="button"
-                  aria-label={hasRealMultiTabs
-                    ? t("assistant.closeSession", { title: tab.title })
-                    : t("assistant.closeAssistant")}
-                  title={hasRealMultiTabs
-                    ? t("assistant.closeSessionTitle", { title: tab.title })
-                    : t("assistant.closeAssistant")}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    if (hasRealMultiTabs && onCloseTab) {
-                      onCloseTab(tab.id);
-                    } else {
-                      onClose?.();
-                    }
-                  }}
-                  className="wb-session-tab-close"
+              {isConfirmingDelete ? (
+                <span
+                  className="wb-session-tab-confirm"
+                  role="group"
+                  aria-label={t("assistant.confirmDeleteTab", { title: tab.title })}
                 >
-                  ×
-                </button>
-              ) : null}
+                  <span className="wb-session-tab-confirm__label">
+                    {t("assistant.tabDeletePrompt")}
+                  </span>
+                  <button
+                    type="button"
+                    className="wb-session-tab-confirm__danger"
+                    onClick={() => confirmDeleteTab(tab.id)}
+                  >
+                    {t("sidebar.confirm")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteTabId(null)}
+                  >
+                    {t("sidebar.cancel")}
+                  </button>
+                </span>
+              ) : isRenaming ? (
+                <input
+                  className="wb-session-tab-rename"
+                  autoFocus
+                  value={renameValue}
+                  aria-label={t("assistant.tabRenameAria", { title: tab.title })}
+                  onChange={(event) => setRenameValue(event.target.value)}
+                  onFocus={(event) => event.currentTarget.select()}
+                  onKeyDown={(event) => handleRenameKeyDown(event, tab.id)}
+                  onBlur={() => finishRenameTab(tab.id, true)}
+                />
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    tabIndex={isActive ? 0 : -1}
+                    title={tab.title}
+                    onClick={() => onSelectTab?.(tab.id)}
+                    className="wb-session-tab-trigger truncate"
+                  >
+                    <span className="wb-session-tab-label truncate">{tab.title}</span>
+                    {tab.project ? (
+                      <span className="wb-session-project" title={tab.project}>
+                        <SolarIcon name="folder" size={10} />
+                        <span className="truncate">{tab.project.split(/[\\/]/).filter(Boolean).pop() ?? tab.project}</span>
+                      </span>
+                    ) : null}
+                  </button>
+                  {canClose ? (
+                    <button
+                      type="button"
+                      aria-label={hasRealMultiTabs
+                        ? t("assistant.closeSession", { title: tab.title })
+                        : t("assistant.closeAssistant")}
+                      title={hasRealMultiTabs
+                        ? t("assistant.closeSessionTitle", { title: tab.title })
+                        : t("assistant.closeAssistant")}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        if (hasRealMultiTabs && onCloseTab) {
+                          onCloseTab(tab.id);
+                        } else {
+                          onClose?.();
+                        }
+                      }}
+                      className="wb-session-tab-close"
+                    >
+                      ×
+                    </button>
+                  ) : null}
+                  {hasTabMenu ? (
+                    <button
+                      type="button"
+                      className="wb-session-tab-more"
+                      aria-label={t("assistant.tabActions")}
+                      title={t("assistant.tabActions")}
+                      aria-haspopup="menu"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        const rect = event.currentTarget.getBoundingClientRect();
+                        setTabMenu({ id: tab.id, x: rect.left, y: rect.bottom + 4 });
+                      }}
+                    >
+                      <WorkbenchIcon name="more" size={14} />
+                    </button>
+                  ) : null}
+                </>
+              )}
             </div>
           );
         })}
@@ -548,6 +712,14 @@ export function AssistantHeader({
       </div>
       {capabilitiesMenu}
       {readingDialog}
+      <ContextMenu
+        open={Boolean(tabMenu && tabMenuTarget)}
+        x={tabMenu?.x ?? 0}
+        y={tabMenu?.y ?? 0}
+        items={tabMenuItems}
+        ariaLabel={t("assistant.tabActions")}
+        onClose={() => setTabMenu(null)}
+      />
     </div>
   );
 }

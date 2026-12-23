@@ -15,6 +15,14 @@ import {
 import type { VoiceStyle } from "../markdown";
 import type { ChatAttachment } from "./attachments";
 import { ChatComposer, type ChatComposerProps } from "./ChatComposer";
+import {
+  distanceFromBottom,
+  memoryFromScrollMetrics,
+  readChatScrollMemory,
+  rememberChatScroll,
+  resolveRestoredScrollTop,
+} from "./chatScrollMemory";
+import { composerDraftFor } from "./composerDraft";
 import { resolveJumpMessage, type ChatJumpTarget } from "./jumpToMessage";
 import { MessageBubble } from "./MessageBubble";
 import { PixelMascot } from "./PixelMascot";
@@ -29,6 +37,12 @@ export interface ChatGateBanner {
 
 export type { ChatJumpTarget } from "./jumpToMessage";
 
+export interface DailyBriefItem {
+  readonly id: string;
+  readonly label: string;
+  readonly detail?: string;
+}
+
 export interface ChatStreamViewProps {
   /** 可选顶部会话标签栏槽位（便于宿主直接嵌入 AssistantHeader） */
   headerSlot?: React.ReactNode;
@@ -37,6 +51,8 @@ export interface ChatStreamViewProps {
   onExecution?: ChatComposerProps["onExecution"];
   onExecutePlan?: (messageId: string, content: string) => void;
   store: ChatStore;
+  showTimeline?: boolean;
+  showSendTime?: boolean;
   cardRegistry?: ContributionRegistry<CardRendererContribution>;
   voiceStyle: VoiceStyle;
   contextUsedTokens?: number;
@@ -45,8 +61,11 @@ export interface ChatStreamViewProps {
   compactSummary?: string | null;
   /** 检测到当前会话存在未完成的断流草稿时展示低调恢复提示条 */
   pendingDraft?: PendingStreamDraft | null;
-  onRestoreDraft?: (sessionId: string) => void;
-  onDiscardDraft?: (sessionId: string) => void;
+  onRestoreDraft?: (sessionId: string) => void | Promise<void>;
+  onDiscardDraft?: (sessionId: string) => void | Promise<void>;
+  /** 通用设置「每天一张提醒卡」；仅空会话渲染真实草稿与定时槽摘要。 */
+  dailyBrief?: boolean;
+  dailyBriefItems?: readonly DailyBriefItem[];
   /** 全文检索命中跳转锚点（由外层在切换至目标会话后透传） */
   jumpTarget?: ChatJumpTarget | null;
   onJumpTargetHandled?: () => void;
@@ -79,11 +98,21 @@ function summarizeDraftPreview(draft: PendingStreamDraft): string {
   return source.length > 60 ? `${source.slice(0, 59)}…` : source;
 }
 
+function draftActionErrorText(error: unknown): string {
+  if (error instanceof Error && error.message.trim()) {
+    return error.message.trim();
+  }
+  const message = String(error ?? "").trim();
+  return message || "操作失败，草稿提示已保留，请重试。";
+}
+
 function ChatStreamViewInner({
   headerSlot,
   modelSlot, execution, onExecution,
   onExecutePlan,
   store,
+  showTimeline,
+  showSendTime,
   cardRegistry,
   voiceStyle,
   contextUsedTokens,
@@ -93,6 +122,8 @@ function ChatStreamViewInner({
   pendingDraft,
   onRestoreDraft,
   onDiscardDraft,
+  dailyBrief = false,
+  dailyBriefItems,
   jumpTarget,
   onJumpTargetHandled,
   externalAttachmentPaths,
@@ -115,34 +146,134 @@ function ChatStreamViewInner({
   const { t } = useI18n();
   const snapshot = useChatStore(store);
   const scrollRef = useRef<HTMLDivElement | null>(null);
-  const [autoFollow, setAutoFollow] = useState(true);
+  const pinnedRef = useRef(readChatScrollMemory(store).pinned);
+  const fromBottomRef = useRef(readChatScrollMemory(store).fromBottom);
+  const lastScrollTopRef = useRef<number | null>(null);
   const [jumpResult, setJumpResult] = useState<{ id?: string; snippet?: string } | null>(null);
   const [mascotCollapsed, setMascotCollapsed] = useState(false);
+  const [draftAction, setDraftAction] = useState<"restore" | "discard" | null>(null);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [draftActionError, setDraftActionError] = useState<string | null>(null);
+  const [completedDraftKey, setCompletedDraftKey] = useState<string | null>(null);
+  const draftActionBusyRef = useRef(false);
+  const pendingDraftKeyRef = useRef<string | null>(null);
   const isEmpty = snapshot.messages.length === 0;
   const activePlanOffer = resolveActivePlanOffer(snapshot.messages);
   const isStreaming =
     snapshot.status === "streaming" ||
     snapshot.status === "tool_running" ||
     snapshot.status === "compacting";
+  const pendingDraftKey = pendingDraft
+    ? `${pendingDraft.sessionId}:${pendingDraft.gen}`
+    : null;
+  pendingDraftKeyRef.current = pendingDraftKey;
+
+  useEffect(() => {
+    draftActionBusyRef.current = false;
+    setDraftAction(null);
+    setConfirmDiscard(false);
+    setDraftActionError(null);
+    setCompletedDraftKey(null);
+  }, [pendingDraftKey]);
+
+  const runDraftAction = async (action: "restore" | "discard") => {
+    if (
+      !pendingDraft ||
+      !pendingDraftKey ||
+      draftAction ||
+      draftActionBusyRef.current ||
+      completedDraftKey === pendingDraftKey
+    ) {
+      return;
+    }
+    const callback = action === "restore" ? onRestoreDraft : onDiscardDraft;
+    if (!callback) return;
+    const targetKey = pendingDraftKey;
+    draftActionBusyRef.current = true;
+    setDraftAction(action);
+    setConfirmDiscard(false);
+    setDraftActionError(null);
+    try {
+      await callback(pendingDraft.sessionId);
+      if (pendingDraftKeyRef.current === targetKey) {
+        setCompletedDraftKey(targetKey);
+      }
+    } catch (error) {
+      if (pendingDraftKeyRef.current === targetKey) {
+        setDraftActionError(draftActionErrorText(error));
+      }
+    } finally {
+      if (pendingDraftKeyRef.current === targetKey) {
+        draftActionBusyRef.current = false;
+        setDraftAction(null);
+      }
+    }
+  };
+
+  const rememberCurrentPosition = (pinned: boolean, fromBottom: number) => {
+    pinnedRef.current = pinned;
+    fromBottomRef.current = fromBottom;
+    rememberChatScroll(store, { pinned, fromBottom });
+  };
 
   const handleScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
-    const distanceToBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    setAutoFollow(distanceToBottom <= 48);
+    // 面板尺寸或流式内容增长只改 scrollHeight，不改 scrollTop；这种变化不算
+    // 用户上翻意图。只把明确的滚动位置变化当作跟随/取消跟随的信号。
+    const previousTop = lastScrollTopRef.current;
+    if (previousTop !== null && Math.abs(el.scrollTop - previousTop) < 0.5) return;
+    lastScrollTopRef.current = el.scrollTop;
+    const next = memoryFromScrollMetrics({
+      scrollHeight: el.scrollHeight,
+      scrollTop: el.scrollTop,
+      clientHeight: el.clientHeight,
+    });
+    rememberCurrentPosition(next.pinned, next.fromBottom);
   };
 
-  useEffect(() => {
-    if (!autoFollow || isEmpty) return;
+  // 首次挂载（或切换 IDE/Desktop 后重建）恢复上次阅读位置。
+  useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
+    const saved = readChatScrollMemory(store);
+    pinnedRef.current = saved.pinned;
+    fromBottomRef.current = saved.fromBottom;
+    el.scrollTop = resolveRestoredScrollTop(
+      { scrollHeight: el.scrollHeight, clientHeight: el.clientHeight },
+      saved,
+    );
+    lastScrollTopRef.current = el.scrollTop;
+    return () => {
+      rememberChatScroll(store, {
+        pinned: pinnedRef.current,
+        fromBottom: pinnedRef.current ? 0 : fromBottomRef.current,
+      });
+    };
+  }, [store]);
+
+  // 新内容到达时只在用户处于底部跟随时滚动，不用异步 state 判断。
+  useLayoutEffect(() => {
+    if (isEmpty) return;
+    const el = scrollRef.current;
+    if (!el) return;
+    if (!pinnedRef.current) {
+      fromBottomRef.current = distanceFromBottom({
+        scrollHeight: el.scrollHeight,
+        scrollTop: el.scrollTop,
+        clientHeight: el.clientHeight,
+      });
+      return;
+    }
     el.scrollTop = el.scrollHeight;
-  }, [autoFollow, isEmpty, snapshot.revision, snapshot.messages.length]);
+    lastScrollTopRef.current = el.scrollTop;
+    fromBottomRef.current = 0;
+  }, [isEmpty, snapshot.revision, snapshot.messages.length]);
 
   useEffect(() => {
     if (!jumpTarget || jumpTarget.sessionId !== snapshot.sessionId) return;
     const match = resolveJumpMessage(snapshot.messages, jumpTarget);
-    if (match) setAutoFollow(false);
+    if (match) rememberCurrentPosition(false, fromBottomRef.current);
     setJumpResult({ id: match?.id, snippet: jumpTarget.snippet });
     onJumpTargetHandled?.();
   }, [jumpTarget, onJumpTargetHandled, snapshot.messages, snapshot.sessionId]);
@@ -158,6 +289,12 @@ function ChatStreamViewInner({
       if (focus) {
         const rect = focus.getBoundingClientRect();
         pane.scrollTop += rect.top - pane.getBoundingClientRect().top - (pane.clientHeight - rect.height) / 2;
+        lastScrollTopRef.current = pane.scrollTop;
+        rememberCurrentPosition(false, distanceFromBottom({
+          scrollHeight: pane.scrollHeight,
+          scrollTop: pane.scrollTop,
+          clientHeight: pane.clientHeight,
+        }));
       }
     }
     const timer = setTimeout(() => setJumpResult(null), jumpResult.id ? 2400 : 5000);
@@ -167,11 +304,12 @@ function ChatStreamViewInner({
   const demoHandler = showDemoButton ? onRunDemo : undefined;
 
   const handleSend = (text: string, attachments?: readonly ChatAttachment[]) => {
-    setAutoFollow(true);
+    rememberCurrentPosition(true, 0);
     onSend(text, attachments);
   };
 
   const draftPreview = pendingDraft ? summarizeDraftPreview(pendingDraft) : "";
+  const turns = showTimeline ? snapshot.messages.filter(message => message.role === "user") : [];
 
   return (
     <section
@@ -233,34 +371,101 @@ function ChatStreamViewInner({
               </span>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
-              {onRestoreDraft ? (
+              {confirmDiscard ? (
+                <>
+                  {onRestoreDraft ? (
+                    <button
+                      type="button"
+                      disabled={draftAction !== null}
+                      onClick={() => void runDraftAction("restore")}
+                      className="cursor-pointer rounded-[6px] border border-[var(--ol-line)] bg-[var(--ol-card)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--ol-ink)] disabled:cursor-wait disabled:opacity-55"
+                    >
+                      {draftAction === "restore" ? "正在恢复…" : "恢复"}
+                    </button>
+                  ) : null}
+                  <span className="text-[11.5px] text-[var(--ol-muted)]">确认丢弃？</span>
+                  <button
+                    type="button"
+                    disabled={draftAction !== null}
+                    onClick={() => void runDraftAction("discard")}
+                    className="cursor-pointer rounded-[6px] border border-[var(--ol-danger-border)] bg-[var(--ol-danger-bg)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--ol-danger)] disabled:cursor-wait disabled:opacity-55"
+                  >
+                    {draftAction === "discard" ? "正在丢弃…" : "确认丢弃"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={draftAction !== null}
+                    onClick={() => setConfirmDiscard(false)}
+                    className="cursor-pointer rounded-[6px] px-2 py-0.5 text-[11.5px] text-[var(--ol-muted)] hover:bg-[var(--ol-soft)] hover:text-[var(--ol-ink)] disabled:cursor-wait disabled:opacity-55"
+                  >
+                    取消
+                  </button>
+                </>
+              ) : onRestoreDraft ? (
                 <button
                   type="button"
-                  onClick={() => onRestoreDraft(pendingDraft.sessionId)}
-                  className="cursor-pointer rounded-[6px] border border-[var(--ol-line)] bg-[var(--ol-card)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--ol-ink)] transition-colors hover:bg-[var(--ol-soft)]"
+                  disabled={
+                    draftAction !== null || completedDraftKey === pendingDraftKey
+                  }
+                  onClick={() => void runDraftAction("restore")}
+                  className="cursor-pointer rounded-[6px] border border-[var(--ol-line)] bg-[var(--ol-card)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--ol-ink)] transition-colors hover:bg-[var(--ol-soft)] disabled:cursor-wait disabled:opacity-55"
                 >
-                  恢复
+                  {draftAction === "restore"
+                    ? "正在恢复…"
+                    : completedDraftKey === pendingDraftKey
+                      ? "已恢复"
+                      : "恢复"}
                 </button>
               ) : null}
-              {onDiscardDraft ? (
+              {!confirmDiscard && onDiscardDraft ? (
                 <button
                   type="button"
-                  onClick={() => onDiscardDraft(pendingDraft.sessionId)}
-                  className="cursor-pointer rounded-[6px] px-2 py-0.5 text-[11.5px] text-[var(--ol-muted)] transition-colors hover:bg-[var(--ol-soft)] hover:text-[var(--ol-ink)]"
+                  disabled={
+                    draftAction !== null || completedDraftKey === pendingDraftKey
+                  }
+                  onClick={() => setConfirmDiscard(true)}
+                  className="cursor-pointer rounded-[6px] px-2 py-0.5 text-[11.5px] text-[var(--ol-muted)] transition-colors hover:bg-[var(--ol-soft)] hover:text-[var(--ol-ink)] disabled:cursor-wait disabled:opacity-55"
                 >
-                  丢弃
+                  {completedDraftKey === pendingDraftKey ? "已处理" : "丢弃"}
                 </button>
               ) : null}
             </div>
           </div>
+          {draftActionError ? (
+            <div
+              role="alert"
+              className="mx-auto mt-1 max-w-[760px] rounded-[6px] border border-[var(--ol-danger-border)] bg-[var(--ol-danger-bg)] px-2.5 py-1 text-[11.5px] text-[var(--ol-danger)]"
+            >
+              {draftActionError}
+            </div>
+          ) : null}
         </div>
       ) : null}
 
       {isEmpty ? (
-        <div className="wb-opening flex items-center justify-center gap-2.5">
+        <div
+          className={cn(
+            "wb-opening flex items-center justify-center gap-2.5",
+            dailyBrief && dailyBriefItems && dailyBriefItems.length > 0 && "wb-opening--with-brief",
+          )}
+        >
           <h1 className="chat-opening__title">{t("chat.opening")}</h1>
+          {dailyBrief && dailyBriefItems && dailyBriefItems.length > 0 ? (
+            <aside
+              className="wb-daily-brief"
+              aria-label={t("chat.dailyBrief.aria")}
+            >
+              {dailyBriefItems.map((item) => (
+                <div key={item.id} className="wb-daily-brief__item">
+                  <strong>{item.label}</strong>
+                  {item.detail ? <span>{item.detail}</span> : null}
+                </div>
+              ))}
+            </aside>
+          ) : null}
         </div>
       ) : (
+        <div className="relative flex min-h-0 min-w-0 flex-1">
           <div
             ref={scrollRef}
             onScroll={handleScroll}
@@ -271,6 +476,7 @@ function ChatStreamViewInner({
                 <MessageBubble
                   key={msg.id}
                   message={msg}
+                  showSendTime={showSendTime}
                   cardRegistry={cardRegistry}
                   onEditAndResend={onEditAndResend}
                   onRegenerate={onRegenerate}
@@ -290,7 +496,21 @@ function ChatStreamViewInner({
               )}
             </div>
           </div>
-
+          {turns.length > 0 && (
+            <nav className="wb-turn-index" aria-label={t("general.timeline.label")}>
+              {turns.map((message, index) => {
+                const label = message.content.trim().slice(0, 120) || message.attachments?.[0]?.name || "…";
+                return (
+                  <button type="button" key={message.id} aria-label={`${index + 1}. ${label}`}
+                    aria-current={jumpResult?.id === message.id || undefined}
+                    onClick={() => { rememberCurrentPosition(false, fromBottomRef.current); setJumpResult({ id: message.id }); }}>
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          )}
+        </div>
       )}
       {!isEmpty && showMascot ? (
         <div
@@ -321,6 +541,7 @@ function ChatStreamViewInner({
         </div>
       ) : null}
           <ChatComposer
+            draftStore={composerDraftFor(store)}
             modelSlot={modelSlot} execution={execution} onExecution={onExecution}
             layout={isEmpty ? "floating" : "docked"}
             status={snapshot.status}

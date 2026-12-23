@@ -1,8 +1,9 @@
 import type { KeyboardEvent } from "react";
+import { isImeComposing } from "../../../shared/keyboard";
 
 /** 菜单和会话标签均按当前可用的 DOM 顺序移动，不推断模式数量或固定索引。 */
 export function moveMenuFocus(event: KeyboardEvent<HTMLElement>, horizontal = false) {
-  if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
+  if (event.altKey || event.ctrlKey || event.metaKey || isImeComposing(event)) return;
   if (event.target instanceof HTMLSelectElement) return;
   const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
     horizontal ? '[role="tab"]:enabled' : 'button:enabled, select:enabled',

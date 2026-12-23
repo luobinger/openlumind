@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { register } from "tsx/esm/api";
+import { handleEvent } from "../../tools/code-map/engine.mjs";
 
 register();
 
@@ -27,6 +28,7 @@ const { GatewayClient, GatewayHttpError, createRuntimeGatewayClient } = await im
 const { evaluateSecurityGates } = await import("../src-next/core/security/index.ts");
 const {
   createEvidenceLedger,
+  inspectReceipt,
   isCommand,
   isDocOnlyWrite,
   isReadOnlyQueryCall,
@@ -65,6 +67,7 @@ function writeSseDone(res) {
 async function startLoopbackSseServer(options) {
   const { requiredToken = null, handler } = options;
   const requests = [];
+  const contextEvents = [];
   const sockets = new Set();
 
   const server = http.createServer(async (req, res) => {
@@ -89,14 +92,25 @@ async function startLoopbackSseServer(options) {
       body,
       rawBody,
     };
-    requests.push(record);
-
     if (requiredToken && req.headers["x-openlumind-token"] !== requiredToken) {
+      requests.push(record);
       res.writeHead(401, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ error: { code: "UNAUTHORIZED", message: "Invalid runtime token" } }));
       return;
     }
 
+    if (req.url === "/api/ide/context-event") {
+      contextEvents.push(body);
+      res.writeHead(200, { "Content-Type": "application/json" });
+      try {
+        const result = options.contextEvent ? await options.contextEvent(body) : { ok: true, context: "" };
+        res.end(JSON.stringify({ ...result, root: body.root }));
+      } catch (error) {
+        res.end(JSON.stringify({ ok: false, diagnostics: [{ code: "code_map_error", message: error.message }] }));
+      }
+      return;
+    }
+    requests.push(record);
     await handler(req, res, record, requests);
   });
 
@@ -113,6 +127,7 @@ async function startLoopbackSseServer(options) {
     baseUrl,
     port: address.port,
     requests,
+    contextEvents,
     close: async () => {
       for (const socket of sockets) {
         socket.destroy();
@@ -773,12 +788,6 @@ describe("P3-1 zero-egress loopback SSE E2E full pipeline", () => {
     let round = 0;
     const server = await startLoopbackSseServer({
       handler: async (req, res, record) => {
-        if (req.url === "/api/ide/context-event") {
-          // 真实工作区下的工具调用会经过桌面上下文入口（Wave3 PreToolUse/PostToolUse）。
-          res.writeHead(200, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ ok: true, context: "", root: record.body.root ?? "" }));
-          return;
-        }
         res.writeHead(200, { "Content-Type": "text/event-stream" });
         if (round === 0) {
           round += 1;
@@ -945,6 +954,197 @@ describe("P3-1 zero-egress loopback SSE E2E full pipeline", () => {
     assert.equal(cmdReceipt?.passedTests, 1);
   });
 
+  test("N02 求和：Ask → Plan → 拒绝 → 重试 → 修改后补测 → 再改必须重测", async () => {
+    const ws = createTempWorkspace();
+    cleanups.push(ws.cleanup);
+    const command = "node --test sum.test.mjs";
+    const source = "export function sum(a,b) { return a - b; }\n";
+    const testCode = [
+      'import test from "node:test";',
+      'import assert from "node:assert/strict";',
+      'import { sum } from "./sum.mjs";',
+      'test("sum", () => assert.equal(sum(2,3), 5));',
+      "",
+    ].join("\n");
+    const read = (file) => fs.readFileSync(path.join(ws.dir, file), "utf8");
+    const snapshot = () => Object.fromEntries(fs.readdirSync(ws.dir).map(file => [file, sha256Hex(read(file))]));
+    fs.writeFileSync(path.join(ws.dir, "sum.mjs"), source);
+    fs.writeFileSync(path.join(ws.dir, "sum.test.mjs"), testCode);
+    fs.writeFileSync(path.join(ws.dir, "control.txt"), "unchanged\n");
+    const initial = snapshot();
+    const baseline = await createRealTempDiskIpcPorts(ws.dir).ipcPorts.tasks.taskRunCapture({ cwd: ws.dir, command });
+    assert.equal(baseline.code, 1);
+    assert.match(baseline.combined, /tests 1\b/);
+    assert.match(baseline.combined, /fail 1\b/);
+    assert.match(baseline.combined, /-1 !== 5/);
+
+    const edit = { path: "sum.mjs", old_string: "a - b", new_string: "a + b" };
+    const check = { cwd: ".", command };
+    const plan = "只改 sum.mjs，把减法改为加法。运行 node --test sum.test.mjs。";
+    const steps = [
+      "减号导致结果为 -1。",
+      ["sum_read", "read_file", { path: "sum.mjs" }],
+      plan,
+      ["sum_reject", "edit_file", edit],
+      "已拒绝，未修改。",
+      ["sum_edit", "edit_file", edit],
+      "已完成。",
+      ["sum_test", "bash", check],
+      "已通过测试。",
+      ["sum_again", "edit_file", { path: "sum.mjs", old_string: "a + b", new_string: "(a + b)" }],
+      "上次已经通过。",
+      ["sum_retest", "bash", check],
+      "已复验。",
+    ];
+    const turns = [];
+    const server = await startLoopbackSseServer({
+      // 实包曾只发 PreToolUse，始终回 ok 的上下文桩看不见 unknown code-map turn。
+      contextEvent: body => handleEvent({ ...body, dataRoot: fs.realpathSync(ws.outsideDir), git: false }),
+      handler: async (_req, res, record) => {
+        const step = steps[turns.length];
+        turns.push(record);
+        res.writeHead(200, { "Content-Type": "text/event-stream" });
+        if (Array.isArray(step)) {
+          const [id, name, args] = step;
+          const tool = { index: 0, id, function: { name, arguments: JSON.stringify(args) } };
+          writeSseEvent(res, { choices: [{ finish_reason: "tool_calls", delta: { tool_calls: [tool] } }] });
+        } else {
+          writeSseEvent(res, { choices: [{ delta: { content: step ?? "意外续跑" } }] });
+        }
+        writeSseDone(res);
+        res.end();
+      },
+    });
+    cleanups.push(() => server.close());
+
+    const sessionId = "n02-sum";
+    const disk = createRealTempDiskIpcPorts(ws.dir);
+    const gatewayClient = new GatewayClient({ baseUrl: server.baseUrl });
+    const decisions = [];
+    const queue = createApprovalQueue();
+    cleanups.push(() => queue.dispose());
+    cleanups.push(queue.subscribe(() => {
+      const head = queue.getQueue()[0];
+      if (!head || decisions.some(item => item.id === head.id)) return;
+      decisions.push(head);
+      const approve = decisions.length !== 1;
+      queueMicrotask(() => queue.resolveApproval(head.id, approve));
+    }));
+    const { desktopToolDispatch } = createDesktopAgent({
+      gatewayClient, ipcPorts: disk.ipcPorts, resolveModel: () => "local/test-model",
+      getWorkspaceRoot: () => ws.dir, requestApproval: queue.requestApproval,
+    });
+    const chat = new ChatOrchestrator({
+      sessionId, workspaceRoot: ws.dir, initialStore: createSyncStore(sessionId),
+      gatewayClient, modelProvider: () => "local/test-model", toolDispatch: desktopToolDispatch,
+      readSecuritySettings: () => ({ defaultApprovalMode: "ask", blockDangerousCommands: true }),
+      requestApproval: queue.requestApproval,
+    });
+    cleanups.push(() => chat.dispose());
+    chat.setExecutionMode("ask");
+    const ask = await chat.sendMessage(source + "这里为什么算错了？");
+    assert.equal(ask.outcome, "success");
+    assert.equal(turns[0].headers["x-ide-tools"], "");
+    assert.equal(turns[0].body.tools?.length ?? 0, 0);
+    assert.deepEqual(disk.callLog, []);
+    assert.deepEqual(snapshot(), initial);
+
+    chat.setExecutionMode("plan");
+    const proposal = await chat.sendMessage("检查项目，只给方案。只许改 sum.mjs，必须运行 " + command);
+    assert.equal(proposal.outcome, "success");
+    assert.equal(proposal.receipts[0]?.ok, true, proposal.receipts[0]?.content);
+    const offer = chat.store.getSnapshot().messages.at(-1);
+    assert.equal(offer.planOffer, true);
+    assert.deepEqual(disk.callLog.map(call => call.cmd), ["read_text_file"]);
+    assert.deepEqual(snapshot(), initial);
+    assert.equal(decisions.length, 0);
+    assert.equal(await chat.executePlan(offer.id, "other-session"), null);
+    const refused = await chat.executePlan(offer.id, sessionId, plan);
+    assert.equal(refused?.receipts[0]?.status, "denied");
+    assert.equal(refused.receipts[0].attempted, false);
+    assert.deepEqual(decisions.map(item => item.toolName), ["edit_file"]);
+    assert.deepEqual(disk.callLog.map(call => call.cmd), ["read_text_file"]);
+    assert.deepEqual(snapshot(), initial);
+
+    // 只核对最终绿灯会漏掉先报完成、旧检查抵销新写入这两种假通过。
+    for (const [prompt, callId, expected, reminder, reason] of [
+      ["重新执行方案，" + plan, "sum_test", "a + b", 7, /CHECK_MISSING/],
+      ["再给加法加括号，重新运行 " + command, "sum_retest", "(a + b)", 11, /CHECK_STALE/],
+    ]) {
+      const result = await chat.sendMessage(prompt);
+      assert.equal(result.gate?.verification, "verified");
+      assert.equal(result.gate.allow, true);
+      assert.match(turns[reminder].body.messages.at(-1).content, reason);
+      const receipt = result.receipts.find(item => item.operationId === callId);
+      assert.equal(receipt?.exitCode, 0);
+      assert.equal(receipt.passedTests, 1);
+      const output = turns[reminder + 1].body.messages.find(item => item.tool_call_id === callId);
+      assert.match(output.content, /tests 1\b/);
+      assert.match(output.content, /fail 0\b/);
+      assert.deepEqual(snapshot(), { ...initial, "sum.mjs": sha256Hex(source.replace("a - b", expected)) });
+    }
+    assert.equal(turns.length, steps.length);
+    const events = server.contextEvents;
+    assert.equal(events.filter(item => item.event === "SessionStart").length, 1);
+    const prompts = events.filter(item => item.event === "UserPromptSubmit");
+    assert.equal(prompts.length, 5);
+    assert.equal(new Set(prompts.map(item => item.turnId)).size, 5);
+    for (const prompt of prompts) {
+      const sequence = events.filter(item => item.turnId === prompt.turnId).map(item => item.event);
+      assert.equal(sequence.at(-1), "Stop");
+    }
+    assert.deepEqual(decisions.map(item => item.toolName), ["edit_file", "edit_file", "bash", "edit_file", "bash"]);
+    assert.deepEqual(disk.callLog.map(call => call.cmd), [
+      "read_text_file", "edit_text_file", "task_run_capture", "edit_text_file", "task_run_capture",
+    ]);
+    for (const call of disk.callLog.filter(item => item.cmd === "task_run_capture")) {
+      assert.equal(path.resolve(call.cwd), ws.dir);
+      assert.equal(call.command, command);
+    }
+    for (const [index, record] of turns.entries()) {
+      assert.equal(record.headers["x-ide-mode"], index === 0 ? "chat" : index < 3 ? "plan" : "agent");
+      assert.equal(record.headers["x-ide-session-id"], sessionId);
+      assert.equal(record.headers["x-ide-context-events"], "host-v1");
+      assert.equal(decodeURI(record.headers["x-ide-project-root"]), ws.dir);
+      const tools = record.headers["x-ide-tools"].split(",");
+      if (index > 0) assert.ok(tools.includes("read_file"));
+      for (const name of ["edit_file", "bash"]) assert.equal(tools.includes(name), index >= 3);
+    }
+  });
+
+  test("N02 指定检查已登记时，空跑、全跳过、掩盖失败与异目录同名测试均不得放行", async () => {
+    const ws = createTempWorkspace();
+    cleanups.push(ws.cleanup);
+    const command = "node --test sum.test.mjs";
+    const { tasks } = createRealTempDiskIpcPorts(ws.dir).ipcPorts;
+    const ledger = createEvidenceLedger(ws.dir);
+    ledger.record(ledger.start(), null, true);
+    ledger.addRequiredCheck(".", command);
+    const success = 'import test from "node:test";\ntest("sum", () => {});\n';
+    fs.writeFileSync(path.join(ws.dir, "sum.test.mjs"), success);
+    fs.writeFileSync(path.join(ws.outsideDir, "sum.test.mjs"), success);
+    const run = (cwd) => tasks.taskRunCapture({ command, cwd });
+    const passing = await run(ws.dir);
+    const other = await run(ws.outsideDir);
+    assert.equal(other.code, 0);
+    assert.match(other.combined, /pass 1\b/);
+
+    // 外层退出码为 0 时，仍须核对报告和实际目录。空文件在部分 Node 版本会算作通过一项。
+    for (const [cwd, receipt, expected] of [
+      [ws.outsideDir, other, "CHECK_MISSING"],
+      [ws.dir, { code: 0, combined: "# tests 0\n# pass 0\n# fail 0" }, "EMPTY_SUITE"],
+      [ws.dir, { code: 0, combined: "# tests 1\n# pass 0\n# fail 0\n# skipped 1" }, "EMPTY_SUITE"],
+      [ws.dir, { code: 0, combined: "# tests 1\n# pass 0\n# fail 1" }, "TEST_FAILED"],
+      [ws.dir, passing, "pass"],
+    ]) {
+      const check = inspectReceipt({ type: "bash", command, cwd }, receipt, ws.dir);
+      ledger.record(ledger.start(), check, false);
+      const gate = ledger.evaluateCompletionGate();
+      assert.equal(gate.status, expected);
+      assert.equal(gate.allow, expected === "pass");
+    }
+  });
+
   test("4. subagent real loopback SSE call, depth/concurrency caps, approval queue, and abort/cancel isolation", async () => {
     const ws = createTempWorkspace();
     cleanups.push(ws.cleanup);
@@ -956,12 +1156,6 @@ describe("P3-1 zero-egress loopback SSE E2E full pipeline", () => {
     const subagentRequests = [];
     const server = await startLoopbackSseServer({
       handler: async (req, res, record) => {
-        if (req.url === "/api/ide/context-event") {
-          // 主会话工具调用会经过桌面上下文入口；子代理请求仍走各自模式分支。
-          res.writeHead(200, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ ok: true, context: "", root: record.body.root ?? "" }));
-          return;
-        }
         res.writeHead(200, { "Content-Type": "text/event-stream" });
         const mode = req.headers["x-ide-mode"];
         if (mode === "subagent") {

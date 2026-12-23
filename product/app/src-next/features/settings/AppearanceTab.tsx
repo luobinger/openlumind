@@ -13,6 +13,7 @@ import {
   SettingsGroupedPage,
   SettingsRow,
   SettingsSelect,
+  StepControl,
 } from "./SettingsSections";
 import { localizeAppearanceOption } from "./settingsLocale";
 import {
@@ -223,43 +224,6 @@ function ThemeThumbnailCard({
   );
 }
 
-function StepControl({
-  label,
-  value,
-  min,
-  max,
-  onChange,
-}: {
-  readonly label: string;
-  readonly value: number;
-  readonly min: number;
-  readonly max: number;
-  readonly onChange: (next: number) => void;
-}) {
-  const { t } = useI18n();
-  return (
-    <div className="wb-step">
-      <button
-        type="button"
-        aria-label={t("appearance.step.decrease", { label })}
-        disabled={value <= min}
-        onClick={() => onChange(Math.max(min, value - 1))}
-      >
-        −
-      </button>
-      <output aria-label={t("appearance.step.valueAria", { label })}>{value}</output>
-      <button
-        type="button"
-        aria-label={t("appearance.step.increase", { label })}
-        disabled={value >= max}
-        onClick={() => onChange(Math.min(max, value + 1))}
-      >
-        +
-      </button>
-    </div>
-  );
-}
-
 function ReadingField<T extends string | number>({ label, value, options, suffix = "", optionLabel, onChange }: {
   label: string;
   value: T;
@@ -405,8 +369,8 @@ export function AppearanceTab({
                 <StepControl
                   label={t("appearance.bodyFontSize.label")}
                   value={reading.size}
-                  min={SETTINGS_READING_SIZES[0]}
-                  max={Math.max(...SETTINGS_READING_SIZES)}
+                  choices={SETTINGS_READING_SIZES}
+                  unit="px"
                   onChange={(next) =>
                     updateReading({
                       size: snapToAllowed(next, SETTINGS_READING_SIZES) as ReadingSize,

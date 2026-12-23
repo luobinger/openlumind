@@ -20,7 +20,11 @@ import {
 import { isTauriRuntime } from "../../core/ipc";
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
 import { loadMonacoRuntimeGuarded } from "../../shared/i18n/nlsPack";
+import { isImeComposing } from "../../shared/keyboard";
 import { Button } from "../../shared/ui";
+import { EditorClosePrompt } from "./EditorClosePrompt";
+import { EditorFallback } from "./EditorFallback";
+import { applyEditorCloseChoice, type EditorCloseChoice } from "./editorClose";
 import { createEditorStore, type EditorStore, type EditorTabState } from "./editorStore";
 import {
   createLspClient,
@@ -30,10 +34,22 @@ import {
   type LspClient,
 } from "./lspClient";
 import { attachDocumentLspLifecycle } from "./monacoLspBridge";
+import { defaultEditor, monacoOptions, type EditorPreferences } from "../../core/storage/editorPreferences";
+import {
+  buildRenameEdits,
+  collectChineseIdentifiers,
+  findKeywordTypoEdits,
+  sanitizeIdentifierMapping,
+  sanitizeInlineCompletion,
+  shouldApplyChineseRename,
+  type EditorTextEdit,
+} from "./editorAutomation";
+import type { EditorAiPort } from "./editorAi";
 
 export type MonacoModule = typeof Monaco;
 
 export interface EditorPanelProps {
+  readonly preferences?: EditorPreferences;
   readonly onDiagnostics?: (counts: DiagnosticCounts) => void;
   readonly store?: EditorStore;
   readonly lspClient?: LspClient;
@@ -44,6 +60,8 @@ export interface EditorPanelProps {
   readonly ensureMonacoEnvironment?: () => void;
   readonly theme?: "light" | "dark";
   readonly className?: string;
+  /** 模型能力端口：未注入或没有激活模型时，灰字补全与中文标识符翻译静默不执行。 */
+  readonly aiPort?: EditorAiPort;
 }
 
 type HostPhase = "loading" | "monaco" | "fallback";
@@ -84,6 +102,7 @@ function computeOffsetForLineColumn(text: string, line: number, column: number):
 }
 
 function EditorPanelInner({
+  preferences = defaultEditor,
   store: externalStore,
   lspClient: externalLspClient,
   workspace,
@@ -94,6 +113,7 @@ function EditorPanelInner({
   theme = "light",
   className,
   onDiagnostics,
+  aiPort,
 }: EditorPanelProps) {
   const ownStore = useMemo(
     () => (externalStore ? null : createEditorStore()),
@@ -162,18 +182,53 @@ function EditorPanelInner({
   const lspDocVersionRef = useRef<Map<string, number>>(new Map());
   const lspBridgeEnabled = enableLspBridge ?? isTauriRuntime();
   const themeRef = useRef<"light" | "dark">(theme);
+  const preferencesRef = useRef(preferences);
+  preferencesRef.current = preferences;
   themeRef.current = theme;
+  const aiPortRef = useRef(aiPort);
+  aiPortRef.current = aiPort;
+  const applyingAutoEditRef = useRef(false);
+  const autoSaveTimersRef = useRef<Map<string, { content: string; timer: number }>>(new Map());
 
   const [phase, setPhase] = useState<HostPhase>("loading");
   const [fallbackReason, setFallbackReason] = useState<string | null>(null);
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
+  const [aiNotice, setAiNotice] = useState<string | null>(null);
   const [lspChecking, setLspChecking] = useState(false);
   const [lspInstalling, setLspInstalling] = useState(false);
   const [lspError, setLspError] = useState<string | null>(null);
   const [lspInstallNote, setLspInstallNote] = useState<string | null>(null);
   const [lspSessionActive, setLspSessionActive] = useState(false);
+  const [pendingCloseId, setPendingCloseId] = useState<string | null>(null);
+  const [closeError, setCloseError] = useState<string | null>(null);
+  const [closingBusy, setClosingBusy] = useState(false);
 
   activeTabIdRef.current = activeTab?.id ?? null;
+  const pendingCloseTab =
+    pendingCloseId === null
+      ? null
+      : snapshot.tabs.find((tab) => tab.id === pendingCloseId) ?? null;
+
+  const clearPendingClose = useCallback(() => {
+    setPendingCloseId(null);
+    setCloseError(null);
+  }, []);
+
+  useEffect(() => {
+    if (pendingCloseId !== null && !pendingCloseTab) clearPendingClose();
+  }, [clearPendingClose, pendingCloseId, pendingCloseTab]);
+
+  useEffect(() => {
+    if (!pendingCloseTab) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !isImeComposing(event)) {
+        event.preventDefault();
+        clearPendingClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [clearPendingClose, pendingCloseTab]);
 
   const activeServerLang = useMemo(() => {
     const lang = activeTab?.language ?? "";
@@ -225,6 +280,30 @@ function EditorPanelInner({
       setSaveFeedback(err instanceof Error ? err.message : "重载失败");
     }
   }, [store]);
+
+  const requestCloseTab = useCallback((tab: EditorTabState) => {
+    if (!tab.dirty) { clearPendingClose(); store.closeTab(tab.id); return; }
+    setCloseError(null); setPendingCloseId(tab.id);
+  }, [clearPendingClose, store]);
+
+  const applyCloseChoice = useCallback(async (choice: EditorCloseChoice) => {
+    if (!pendingCloseTab || closingBusy) return;
+    if (choice === "cancel") { clearPendingClose(); return; }
+    if (choice === "discard") { void applyEditorCloseChoice(store, pendingCloseTab.id, "discard"); clearPendingClose(); return; }
+    setClosingBusy(true);
+    try {
+      const outcome = await applyEditorCloseChoice(store, pendingCloseTab.id, "save");
+      if (outcome.conflict) {
+        const msg = "检测到外部修改冲突，已阻止覆盖";
+        setSaveFeedback(msg); setCloseError(msg);
+      } else if (outcome.error) {
+        const msg = `保存失败：${outcome.error}`;
+        setSaveFeedback(msg); setCloseError(msg);
+      } else if (outcome.closed) {
+        setSaveFeedback("已保存并关闭"); clearPendingClose();
+      }
+    } finally { setClosingBusy(false); }
+  }, [clearPendingClose, closingBusy, pendingCloseTab, store]);
 
   const handleInstallLsp = useCallback(async () => {
     if (!activeServerLang || lspInstalling) {
@@ -307,16 +386,14 @@ function EditorPanelInner({
           language: "plaintext",
           theme: monacoTheme,
           automaticLayout: true,
-          minimap: { enabled: false },
-          fontSize: 13,
+          ...monacoOptions(preferencesRef.current),
           lineNumbers: "on",
           scrollBeyondLastLine: false,
-          tabSize: 2,
         });
         monaco.editor.setTheme?.(monacoTheme);
         editorRef.current = instance;
 
-        const contentDisposable = instance.onDidChangeModelContent(() => {
+        const contentDisposable = instance.onDidChangeModelContent((event) => {
           if (suppressModelSyncRef.current) {
             return;
           }
@@ -325,6 +402,20 @@ function EditorPanelInner({
             return;
           }
           store.updateContent(tabId, instance.getValue());
+          if (applyingAutoEditRef.current) {
+            return;
+          }
+          const changedLines = new Set<number>();
+          for (const change of event.changes) {
+            for (
+              let line = change.range.startLineNumber;
+              line <= change.range.endLineNumber;
+              line += 1
+            ) {
+              changedLines.add(line);
+            }
+          }
+          scheduleAutoEdits(instance, monaco, changedLines);
         });
 
         const cursorDisposable = instance.onDidChangeCursorPosition((ev) => {
@@ -337,6 +428,189 @@ function EditorPanelInner({
 
         instance.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
           void handleSaveActive();
+        });
+
+        const applyEdits = (edits: readonly EditorTextEdit[]) => {
+          const model = instance.getModel();
+          if (!model || edits.length === 0) return 0;
+          const operations = edits.map((edit) => ({
+            range: new monaco.Range(
+              edit.lineNumber,
+              edit.startColumn,
+              edit.lineNumber,
+              edit.endColumn,
+            ),
+            text: edit.text,
+            forceMoveMarkers: true,
+          }));
+          applyingAutoEditRef.current = true;
+          try {
+            model.pushEditOperations([], operations, () => null);
+          } finally {
+            applyingAutoEditRef.current = false;
+          }
+          return operations.length;
+        };
+
+        let fixTimer: number | null = null;
+        let renameTimer: number | null = null;
+        let renameController: AbortController | null = null;
+        let lastRenameText = "";
+
+        const runChineseRename = async () => {
+          const model = instance.getModel();
+          const port = aiPortRef.current;
+          if (!model || !port?.translateIdentifiers) return;
+          if (!preferencesRef.current.autoRenameChinese) return;
+          const text = model.getValue();
+          if (text === lastRenameText) return;
+          const languageId = model.getLanguageId();
+          const identifiers = collectChineseIdentifiers(text, languageId);
+          if (identifiers.length === 0) return;
+          const expectedUri = model.uri.toString();
+          lastRenameText = text;
+          renameController?.abort();
+          const controller = new AbortController();
+          renameController = controller;
+          const timeout = window.setTimeout(() => controller.abort(), 20_000);
+          try {
+            const raw = await port.translateIdentifiers({
+              languageId,
+              fileName: model.uri.path.split("/").pop() || "untitled",
+              identifiers,
+              text,
+              signal: controller.signal,
+            });
+            const latest = instance.getModel();
+            if (!shouldApplyChineseRename({
+              aborted: controller.signal.aborted,
+              expectedUri,
+              expectedText: text,
+              currentUri: latest?.uri.toString(),
+              currentText: latest?.getValue(),
+            }) || !latest) return;
+            const mapping = sanitizeIdentifierMapping(
+              raw,
+              latest.getValue(),
+              latest.getLanguageId(),
+            );
+            const edits = buildRenameEdits(latest.getValue(), latest.getLanguageId(), mapping);
+            if (edits.length === 0) return;
+            applyEdits(edits);
+            setAiNotice(`已翻译 ${Object.keys(mapping).length} 个中文标识符`);
+          } catch {
+            if (!controller.signal.aborted) {
+              setAiNotice("中文标识符翻译没有返回可用结果");
+            }
+          } finally {
+            window.clearTimeout(timeout);
+          }
+        };
+
+        const scheduleAutoEdits = (
+          target: Monaco.editor.IStandaloneCodeEditor,
+          monacoNs: MonacoModule,
+          changedLines: ReadonlySet<number>,
+        ) => {
+          const model = target.getModel();
+          if (!model) return;
+          const prefs = preferencesRef.current;
+          if (prefs.autoFixTypos) {
+            if (fixTimer !== null) window.clearTimeout(fixTimer);
+            fixTimer = window.setTimeout(() => {
+              fixTimer = null;
+              const latest = target.getModel();
+              if (!latest || !preferencesRef.current.autoFixTypos) return;
+              const lines = latest.getValue().split("\n");
+              const edits = findKeywordTypoEdits(lines, changedLines, latest.getLanguageId());
+              if (edits.length === 0) return;
+              const monacoRange = monacoNs;
+              const operations = edits.map((edit) => ({
+                range: new monacoRange.Range(
+                  edit.lineNumber,
+                  edit.startColumn,
+                  edit.lineNumber,
+                  edit.endColumn,
+                ),
+                text: edit.text,
+                forceMoveMarkers: true,
+              }));
+              applyingAutoEditRef.current = true;
+              try {
+                latest.pushEditOperations([], operations, () => null);
+              } finally {
+                applyingAutoEditRef.current = false;
+              }
+              setAiNotice(`已修正 ${edits.length} 处关键字拼写`);
+            }, 320);
+          }
+          if (prefs.autoRenameChinese && aiPortRef.current?.translateIdentifiers) {
+            if (renameTimer !== null) window.clearTimeout(renameTimer);
+            renameTimer = window.setTimeout(() => {
+              renameTimer = null;
+              void runChineseRename();
+            }, 1100);
+          }
+        };
+
+        const inlineCompletionDisposable = monaco.languages.registerInlineCompletionsProvider("*", {
+          provideInlineCompletions: async (model, position, _context, token) => {
+            const prefs = preferencesRef.current;
+            const port = aiPortRef.current;
+            if (!prefs.inlineCompletion || !port?.completeInline) {
+              return { items: [] };
+            }
+            const textBefore = model.getValueInRange({
+              startLineNumber: Math.max(1, position.lineNumber - 80),
+              startColumn: 1,
+              endLineNumber: position.lineNumber,
+              endColumn: position.column,
+            });
+            if (textBefore.trim().length < 3) return { items: [] };
+            const endLine = Math.min(model.getLineCount(), position.lineNumber + 20);
+            const textAfter = model.getValueInRange({
+              startLineNumber: position.lineNumber,
+              startColumn: position.column,
+              endLineNumber: endLine,
+              endColumn: model.getLineMaxColumn(endLine),
+            });
+            const controller = new AbortController();
+            const cancelListener = token.onCancellationRequested(() => controller.abort());
+            const timeout = window.setTimeout(() => controller.abort(), 20_000);
+            try {
+              await new Promise((resolve) => window.setTimeout(resolve, 250));
+              if (token.isCancellationRequested || controller.signal.aborted) {
+                return { items: [] };
+              }
+              const raw = await port.completeInline!({
+                languageId: model.getLanguageId(),
+                fileName: model.uri.path.split("/").pop() || "untitled",
+                textBefore,
+                textAfter,
+                signal: controller.signal,
+              });
+              if (controller.signal.aborted || !raw) return { items: [] };
+              const text = sanitizeInlineCompletion(raw, textBefore, textAfter);
+              if (!text.trim()) return { items: [] };
+              return {
+                items: [{
+                  insertText: text,
+                  range: {
+                    startLineNumber: position.lineNumber,
+                    startColumn: position.column,
+                    endLineNumber: position.lineNumber,
+                    endColumn: position.column,
+                  },
+                }],
+              };
+            } catch {
+              return { items: [] };
+            } finally {
+              window.clearTimeout(timeout);
+              cancelListener.dispose();
+            }
+          },
+          disposeInlineCompletions: () => {},
         });
 
         setPhase("monaco");
@@ -352,6 +626,10 @@ function EditorPanelInner({
 
         return () => {
           resizeObserver?.disconnect();
+          if (fixTimer !== null) window.clearTimeout(fixTimer);
+          if (renameTimer !== null) window.clearTimeout(renameTimer);
+          renameController?.abort();
+          inlineCompletionDisposable.dispose();
           contentDisposable.dispose();
           cursorDisposable.dispose();
           instance.dispose();
@@ -391,6 +669,57 @@ function EditorPanelInner({
     monaco.editor.setTheme(theme === "dark" ? "vs-dark" : "vs");
   }, [theme, phase]);
 
+  useEffect(() => {
+    if (phase !== "monaco") return;
+    const instance = editorRef.current;
+    instance?.updateOptions(monacoOptions(preferences));
+    instance?.getModel()?.updateOptions({ tabSize: preferences.tabSize });
+  }, [phase, preferences]);
+
+  // 自动保存每个脏标签各自计时：只盯活动标签会让切走后的标签一直不落盘。
+  useEffect(() => {
+    const timers = autoSaveTimersRef.current;
+    const liveIds = new Set(snapshot.tabs.map((tab) => tab.id));
+    for (const [tabId, entry] of Array.from(timers.entries())) {
+      if (!liveIds.has(tabId)) {
+        window.clearTimeout(entry.timer);
+        timers.delete(tabId);
+      }
+    }
+    if (!preferences.autoSave || !isTauriRuntime()) {
+      for (const entry of timers.values()) window.clearTimeout(entry.timer);
+      timers.clear();
+      return;
+    }
+    for (const tab of snapshot.tabs) {
+      if (!tab.dirty || tab.conflict) {
+        const existing = timers.get(tab.id);
+        if (existing) {
+          window.clearTimeout(existing.timer);
+          timers.delete(tab.id);
+        }
+        continue;
+      }
+      const existing = timers.get(tab.id);
+      if (existing && existing.content === tab.content) continue;
+      if (existing) window.clearTimeout(existing.timer);
+      const timer = window.setTimeout(() => {
+        timers.delete(tab.id);
+        void store.saveTab(tab.id).then((result) => {
+          if (result.status === "saved") setSaveFeedback("已自动保存");
+        }).catch(() => {
+          setSaveFeedback("自动保存失败");
+        });
+      }, 900);
+      timers.set(tab.id, { content: tab.content, timer });
+    }
+  }, [preferences.autoSave, snapshot.tabs, store]);
+
+  useEffect(() => () => {
+    for (const entry of autoSaveTimersRef.current.values()) window.clearTimeout(entry.timer);
+    autoSaveTimersRef.current.clear();
+  }, []);
+
   // Sync active tab content & language into mounted Monaco instance
   useEffect(() => {
     const instance = editorRef.current;
@@ -411,6 +740,8 @@ function EditorPanelInner({
       suppressModelSyncRef.current = true;
       try {
         model.setValue(targetValue);
+        model.detectIndentation?.(true, preferencesRef.current.tabSize);
+        model.updateOptions({ tabSize: preferencesRef.current.tabSize });
       } finally {
         suppressModelSyncRef.current = false;
       }
@@ -586,7 +917,7 @@ function EditorPanelInner({
                   type="button"
                   className="wb-tab-close"
                   aria-label={tab.dirty ? `关闭 ${tab.title}（未保存修改）` : `关闭 ${tab.title}`}
-                  onClick={() => store.closeTab(tab.id)}
+                  onClick={() => requestCloseTab(tab)}
                 >
                   {tab.dirty && <span className="wb-tab-dirty" aria-hidden="true" title="未保存修改" />}
                   <X size={13} />
@@ -596,11 +927,33 @@ function EditorPanelInner({
           })}
         </div>
         {saveFeedback && <span role="status" className="truncate" title={saveFeedback}>{saveFeedback}</span>}
+        {aiNotice && (
+          <span
+            role="status"
+            className="truncate"
+            title={aiNotice}
+            data-ol-editor-ai-notice="true"
+            style={{ color: "var(--ol-muted)", fontSize: "11px" }}
+          >
+            {aiNotice}
+          </span>
+        )}
         <Button type="button" size="sm" variant="ghost" disabled={!activeTab?.dirty}
           onClick={() => void handleSaveActive()}>
           保存
         </Button>
       </div>
+
+      {pendingCloseTab && (
+        <EditorClosePrompt
+          title={pendingCloseTab.title}
+          busy={closingBusy}
+          error={closeError}
+          onSave={() => void applyCloseChoice("save")}
+          onDiscard={() => void applyCloseChoice("discard")}
+          onCancel={() => void applyCloseChoice("cancel")}
+        />
+      )}
 
       {/* 光标、语言和诊断计数由工作台底栏统一显示。 */}
       <div
@@ -799,53 +1152,17 @@ function EditorPanelInner({
         />
 
         {phase === "fallback" && (
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              height: "100%",
-              width: "100%",
+          <EditorFallback
+            activeTab={activeTab}
+            preferences={preferences}
+            fallbackReason={fallbackReason}
+            textareaRef={fallbackTextareaRef}
+            onChange={(content) => {
+              if (activeTab) {
+                store.updateContent(activeTab.id, content);
+              }
             }}
-          >
-            {fallbackReason && (
-              <div
-                style={{
-                  padding: "4px 10px",
-                  fontSize: "11px",
-                  color: "var(--ol-muted)",
-                  background: "var(--ol-soft)",
-                  borderBottom: "1px solid var(--ol-line)",
-                }}
-              >
-                降级等宽编辑器：{fallbackReason}
-              </div>
-            )}
-            <textarea
-              ref={fallbackTextareaRef}
-              data-ol-editor-fallback="textarea"
-              aria-label="代码编辑器"
-              value={activeTab?.content ?? ""}
-              disabled={!activeTab}
-              onChange={(ev) => {
-                if (activeTab) {
-                  store.updateContent(activeTab.id, ev.target.value);
-                }
-              }}
-              style={{
-                flex: 1,
-                width: "100%",
-                resize: "none",
-                border: "none",
-                outline: "none",
-                padding: "12px 14px",
-                fontFamily: "var(--ol-mono)",
-                fontSize: "13px",
-                lineHeight: 1.6,
-                background: "var(--ol-card)",
-                color: "var(--ol-ink)",
-              }}
-            />
-          </div>
+          />
         )}
       </div>
     </div>

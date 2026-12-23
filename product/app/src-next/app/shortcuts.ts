@@ -4,6 +4,7 @@
  * 输入/弹窗保护与监听器生命周期，并维持既有导出供调用方与测试继续使用。
  */
 
+import { isImeComposing } from "../shared/keyboard";
 import {
   SHORTCUT_DEFINITIONS,
   detectShortcutPlatform,
@@ -319,7 +320,7 @@ export function matchShortcutEvent(
   bindings?: readonly ShortcutSpec[],
   options?: MatchShortcutOptions,
 ): ShortcutSpec | null {
-  if (!event || event.defaultPrevented || event.isComposing || event.keyCode === 229) {
+  if (!event || event.defaultPrevented || isImeComposing(event)) {
     return null;
   }
   if (!normalizeEventKey(event.key)) {

@@ -12,7 +12,10 @@ import {
   GatewayClient,
   normalizeContextWindow,
 } from "../core/gateway";
-import { evaluateSecurityGates, type GateDecision } from "../core/security";
+import {
+  type GateDecision,
+  type SecurityGateRequest,
+} from "../core/security";
 import { createLoopApproval, type AgentApprovalOptions } from "../features/agent/approvalPolicy";
 import {
   checkToolCapability,
@@ -22,7 +25,6 @@ import {
   runToolLoop,
   type AgentToolCall,
   type CompletionGateResult,
-  type DynamicMcpToolSpec,
   type EvidenceLedger,
   type MachineToolDeps,
   type ReceiptLike,
@@ -42,13 +44,11 @@ import {
 } from "../features/chat/engine";
 import {
   buildChatContentParts,
+  extractPlainTextFromContent,
   type ChatAttachment,
   type ChatMessageContent,
 } from "../features/chat/ui/attachments";
-import {
-  buildVoiceStylePrompt,
-  type VoiceStyle,
-} from "../features/chat/markdown/voiceStylePrompt";
+import type { VoiceStyle } from "../features/chat/markdown/voiceStylePrompt";
 import {
   AutoResumeGuard,
   canonicalizeModelToolCall,
@@ -65,15 +65,14 @@ import {
   type Disposable,
 } from "../shared/disposable";
 import {
-  DEMO_CHUNKS,
   estimateStoreTokens,
   extractAutoTitle,
   extractCompactSummaryText,
-  normalizePendingStreamDrafts,
   parseToolArgs,
   syncReceiptsToStore,
   type SessionsPersistPort,
 } from "./chatOrchestratorHelpers";
+import { PendingDraftCoordinator } from "./chatOrchestratorDrafts";
 import {
   authorizePlanToolCall,
   createPlanControls,
@@ -85,6 +84,19 @@ import {
 } from "./chatOrchestratorPlan";
 import { createModelTurnRequest, snapshotToolContext } from "./chatOrchestratorRequest";
 import {
+  buildTurnPreferencePrompt,
+  currentTimeZone,
+  resolveCountryCode,
+} from "./chatPreferencePrompt";
+import { applyAgentPolicyGates } from "./agentPolicyGates";
+import {
+  buildRiskReviewMessages,
+  extractRiskReviewText,
+  parseRiskReviewReply,
+  shouldReviewRisk,
+} from "./riskReview";
+import type { GeneralSettingsState } from "../features/settings/settingsPrefs";
+import {
   bindHostSessionForTaskTools,
   bindHostSessionForUpdatePlan,
   createWave3RunForTurn,
@@ -93,6 +105,7 @@ import {
 } from "./chatOrchestratorSession";
 import {
   createStreamTurnAccumulator,
+  runOfflinePreviewTurn,
   shouldUseOfflinePreviewFallback,
   type ParsedSseTurnResult,
 } from "./chatOrchestratorStream";
@@ -104,75 +117,52 @@ export {
   type SessionsPersistPort,
 } from "./chatOrchestratorHelpers";
 
-export interface ChatTurnResult {
-  outcome: "success" | "incomplete" | "cancelled" | "error";
-  gate: CompletionGateResult | null;
-  receipts: readonly ToolReceipt[];
+import type {
+  ChatOrchestratorMetaState,
+  ChatOrchestratorOptions,
+  ChatTurnResult,
+} from "./chatOrchestratorTypes";
+
+export type { ChatOrchestratorMetaState, ChatOrchestratorOptions, ChatTurnResult } from "./chatOrchestratorTypes";
+
+function resolveToolActivityPath(rawPath: string, root: string): string {
+  const value = rawPath.trim().replace(/\\/g, "/");
+  if (
+    value.startsWith("/") ||
+    /^[a-zA-Z]:\//.test(value)
+  ) {
+    return value;
+  }
+  const base = root.trim().replace(/\\/g, "/").replace(/\/+$/, "");
+  return base ? `${base}/${value.replace(/^\.\//, "")}` : value;
 }
 
-export interface ChatOrchestratorMetaState {
-  readonly sessionId: string;
-  readonly voiceStyle: VoiceStyle;
-  readonly contextUsedTokens: number;
-  readonly contextWindowTokens: number;
-  readonly lastCompactSummary: string | null;
-  readonly lastCompletionGate: CompletionGateResult | null;
-  readonly pendingDrafts: readonly PendingStreamDraft[];
-  readonly activePendingDraft: PendingStreamDraft | null;
-  readonly executionMode: ChatExecutionMode;
-  readonly canExecutePlan: boolean;
-}
-
-export interface ChatOrchestratorOptions extends AgentApprovalOptions {
-  readonly sessionId?: string;
-  readonly workspaceRoot?: string;
-  readonly workspaceRoots?: readonly string[];
-  readonly gatewayClient?: GatewayClient;
-  readonly gatewayBaseUrl?: string;
-  readonly model?: string;
-  readonly modelProvider?: () => string | null | undefined;
-  readonly voiceStyle?: VoiceStyle;
-  readonly contextWindow?: number;
-  readonly eventBus?: TypedEventBus<AppEventMap>;
-  readonly initialStore?: ChatStore;
-  readonly wave3Deps?: DefaultWave3HostDepsOptions;
-  readonly toolDispatch?: (
-    call: AgentToolCall,
-    signal: AbortSignal,
-    beforeTaskWrite?: () => string | undefined,
-  ) => Promise<ReceiptLike | null | undefined>;
-  /** 当前设置（advisor/wallAutoAdvisor）与动态 MCP 清单：只下发设置/模式允许的工具。 */
-  readonly toolSettingsProvider?: () => { readonly advisor?: boolean; readonly wallAutoAdvisor?: boolean };
-  readonly mcpToolsProvider?: () => readonly DynamicMcpToolSpec[];
-  /** 真实交互宿主（问题卡队列）已接入时才在 Agent 模式下发 ask_user。 */
-  readonly interactiveQuestionHost?: boolean;
-  readonly machineProbe?: MachineToolDeps["invokeMachineProbe"];
-  readonly requestApproval?: (
-    call: AgentToolCall,
-    decision: GateDecision,
-    signal: AbortSignal,
-  ) => Promise<boolean>;
-  readonly transcriptLoader?: (sessionId: string) => Promise<TranscriptEvent[]>;
-  readonly snapshotLoader?: (sessionId: string) => Promise<ChatMessageRecord[] | null>;
-  readonly sessionsPersist?: SessionsPersistPort;
-  readonly onTitleSuggested?: (sessionId: string, title: string) => void;
-  readonly onTurnComplete?: (info: { sessionId: string; outcome: ChatTurnResult["outcome"]; durationMs: number }) => void;
-  readonly onDispose?: () => void;
-  readonly titleSummarizer?: (text: string, signal: AbortSignal) => Promise<string | null | undefined>;
-  readonly offlineDemoOnGatewayUnavailable?: boolean;
+function toolActivityPaths(call: AgentToolCall, root: string): readonly string[] {
+  const candidates = [
+    call.path,
+    call.dest,
+    call.to,
+    ...(Array.isArray(call.paths) ? call.paths : []),
+  ];
+  const paths = new Set<string>();
+  for (const candidate of candidates) {
+    if (typeof candidate !== "string" || !candidate.trim()) continue;
+    paths.add(resolveToolActivityPath(candidate, root));
+  }
+  return [...paths];
 }
 
 export class ChatOrchestrator implements Disposable {
   private readonly disposables = new DisposableStore();
   private readonly metaListeners = new Set<() => void>();
   private readonly sessionStores = new Map<string, ChatStore>();
-  private readonly startedSessions = new Set<string>();
 
   private workspaceRoot: string;
   private workspaceRoots: readonly string[];
   private readonly gatewayClient: GatewayClient;
   private readonly model: string;
   private readonly modelProvider?: () => string | null | undefined;
+  private readonly readGeneralSettings?: () => GeneralSettingsState;
   private readonly approvalOptions: AgentApprovalOptions;
   private readonly eventBus?: TypedEventBus<AppEventMap>;
   private readonly toolDispatch?: ChatOrchestratorOptions["toolDispatch"];
@@ -193,7 +183,7 @@ export class ChatOrchestrator implements Disposable {
   private readonly truncating = new Set<string>();
   private selectionGeneration = 0;
   private readonly titledSessions = new Set<string>();
-  private readonly pendingDraftsMap = new Map<string, PendingStreamDraft>();
+  private readonly draftCoordinator: PendingDraftCoordinator;
 
   ledger: EvidenceLedger;
   readonly wave3Host: Wave3ContextHost;
@@ -217,6 +207,7 @@ export class ChatOrchestrator implements Disposable {
       new GatewayClient({ baseUrl: options.gatewayBaseUrl });
     this.model = options.model ?? (options.modelProvider ? "" : "gpt-4o-mini");
     this.modelProvider = options.modelProvider;
+    this.readGeneralSettings = options.readGeneralSettings;
     this.approvalOptions = { mode: options.mode, readSecuritySettings: options.readSecuritySettings };
     this.voiceStyle = options.voiceStyle ?? "default";
     this.contextWindowTokens = normalizeContextWindow(options.contextWindow) ?? 128_000;
@@ -230,6 +221,11 @@ export class ChatOrchestrator implements Disposable {
     this.transcriptLoader = options.transcriptLoader;
     this.snapshotLoader = options.snapshotLoader;
     this.sessionsPersist = options.sessionsPersist;
+    this.draftCoordinator = new PendingDraftCoordinator({
+      getSessionsPersist: () => this.sessionsPersist,
+      loadSessionStore: (sessionId) => this.loadSessionStore(sessionId),
+      emitMeta: () => this.emitMeta(),
+    });
     this.transcript = new SessionTranscript(options.sessionsPersist);
     this.onTitleSuggested = options.onTitleSuggested;
     this.onTurnComplete = options.onTurnComplete;
@@ -283,8 +279,8 @@ export class ChatOrchestrator implements Disposable {
       contextWindowTokens: this.contextWindowTokens,
       lastCompactSummary: this.lastCompactSummary,
       lastCompletionGate: this.lastCompletionGate,
-      pendingDrafts: Array.from(this.pendingDraftsMap.values()),
-      activePendingDraft: this.pendingDraftsMap.get(this.activeSessionId) ?? null,
+      pendingDrafts: this.draftCoordinator.list(),
+      activePendingDraft: this.draftCoordinator.get(this.activeSessionId),
       executionMode: this.getExecutionMode(),
       canExecutePlan: Boolean(this.toolDispatch),
     };
@@ -390,15 +386,41 @@ export class ChatOrchestrator implements Disposable {
     }
   }
 
-  private async ensureSessionPrepared(
-    session: Wave3SessionLike,
-    prompt: string,
-  ): Promise<void> {
-    this.startedSessions.add(session.id);
-    await this.wave3Host.prepare(session, prompt);
+  /**
+   * 风险预审的真实模型调用：走独立 aux 通道（不带 Agent 提示词与工具）。
+   * 读不到设置/模型、或回复无法解析时返回 null，由工具循环维持原判定。
+   */
+  private async reviewToolRisk(
+    call: AgentToolCall,
+    request: SecurityGateRequest,
+    decision: GateDecision,
+    signal: AbortSignal,
+  ): Promise<{ readonly risky: boolean; readonly reason: string } | null> {
+    const settings = this.readGeneralSettings?.();
+    if (!settings?.riskReview) return null;
+    if (decision.action !== "allow") return null;
+    if (!shouldReviewRisk(call, request)) return null;
+    const model = this.resolveModelId();
+    if (!model) return null;
+    const response = await this.gatewayClient.compactSummary({
+      body: {
+        model,
+        messages: buildRiskReviewMessages(call, request),
+        max_tokens: 160,
+        temperature: 0,
+      },
+      headers: {
+        sessionId: this.activeSessionId,
+        contextWindow: this.contextWindowTokens,
+      },
+      auxKind: "autoreview",
+      signal,
+    });
+    return parseRiskReviewReply(extractRiskReviewText(response));
   }
 
   private async streamModelTurn(params: {
+    contextMessages: readonly { role: string; content: string }[];
     toolSearch: TurnToolSearch;
     run: Wave3RunLike;
     executionMode: ChatExecutionMode;
@@ -414,12 +436,19 @@ export class ChatOrchestrator implements Disposable {
     }
 
     const store = this.store;
-    const stylePrompt = buildVoiceStylePrompt(this.voiceStyle);
+    const general = this.readGeneralSettings?.();
+    const effectiveVoice: VoiceStyle =
+      general && general.voiceStyle !== "professional" ? general.voiceStyle : this.voiceStyle;
+    const userText = params.initialUserContent
+      ? extractPlainTextFromContent(params.initialUserContent)
+      : "";
+    const stylePrompt = buildTurnPreferencePrompt(general, effectiveVoice, userText);
     const toolContext = snapshotToolContext(this.toolSettingsProvider, this.mcpToolsProvider);
     const activatedMcpTools = params.toolSearch.advance(params.executionMode, toolContext.dynamicMcpTools, params.history);
     const history = params.toolSearch.forReplay(params.history);
     params.run.messages = formatToolLoopMessages(history, undefined, params.initialUserContent);
     const messages = formatToolLoopMessages(history, stylePrompt, params.initialUserContent);
+    messages.splice(messages[0]?.role === "system" ? 1 : 0, 0, ...params.contextMessages);
     const request = createModelTurnRequest({
       executionMode: params.executionMode,
       hasToolDispatch: Boolean(this.toolDispatch),
@@ -429,8 +458,11 @@ export class ChatOrchestrator implements Disposable {
       messages,
       sessionId: this.activeSessionId,
       contextWindow: this.contextWindowTokens,
-      voiceStyle: this.voiceStyle,
+      voiceStyle: effectiveVoice,
       workspaceRoot: this.workspaceRoot,
+      locale: general?.language,
+      country: general ? resolveCountryCode(general.country) ?? undefined : undefined,
+      timezone: currentTimeZone(),
       toolContext,
     });
     params.toolSearch.bind(request.toolPlan, toolContext.dynamicMcpTools);
@@ -439,7 +471,7 @@ export class ChatOrchestrator implements Disposable {
     const planGuard = createPlanStreamGuard(params.executionMode);
     const isActive = () => !(params.signal.aborted || this.turnGeneration !== params.generation);
     for await (const evt of this.gatewayClient.streamChatCompletions({
-      headers: request.headers,
+      headers: params.run.session.project ? { ...request.headers, contextEvents: "host-v1" } : request.headers,
       body: request.body,
       signal: params.signal,
     })) {
@@ -594,6 +626,7 @@ export class ChatOrchestrator implements Disposable {
 
     const capabilityGate = (call: AgentToolCall) => checkToolCapability(call, {
       gatewayMode: resolveGatewayMode(refreshMode(), Boolean(this.toolDispatch)),
+      agentTeamEnabled: this.readGeneralSettings?.()?.agentTeam,
       interactiveQuestionHost: this.interactiveQuestionHost,
       ...(call.type === "search_tools" || call.type.startsWith("mcp__")
         ? toolSearch.capability(this.mcpToolsProvider?.() ?? []) : {}),
@@ -627,25 +660,36 @@ export class ChatOrchestrator implements Disposable {
         });
         if (generation !== this.turnGeneration) return { outcome: "cancelled", gate: null, receipts: [] };
       }
-      await this.ensureSessionPrepared(session, loopPrompt);
+      await this.wave3Host.prepare(session, loopPrompt);
       this.wave3Host.bind(wave3Run);
-      const result = await runToolLoop(loopPrompt, {
+      const contextMessages: { role: string; content: string }[] = [];
+      const execute = () => runToolLoop(loopPrompt, {
         root: this.workspaceRoot,
         workspaceRoots: this.workspaceRoots,
         ledger: this.ledger,
         mode: approval.mode,
         signal: abortController.signal,
         securityGate: approval.securityGate,
+        policyGate: (call, request, decision) =>
+          applyAgentPolicyGates(call, request, decision, this.readGeneralSettings?.()),
+        riskReview: (call, request, decision, signal) =>
+          this.reviewToolRisk(call, request, decision, signal),
         requestApproval: this.requestApproval,
         finalPlan: controls.finalPlan,
         authorizeTool: (call) => modeDenial(call) ?? this.wave3Host.authorizeTool(call, { session, run: wave3Run }),
         capabilityGate,
+        trustedMcpReadOnly: (call) => {
+          const specs = this.mcpToolsProvider?.() ?? [];
+          const hit = specs.find((spec) => spec.publicName === call.type);
+          return hit?.readOnlyHint === true;
+        },
         model: async ({ history, signal }) => {
           if (signal.aborted || this.turnGeneration !== generation) {
             return { text: "", calls: [] };
           }
           const requestedMode = refreshMode();
           const response = await this.streamModelTurn({
+            contextMessages,
             toolSearch,
             run: wave3Run,
             executionMode: requestedMode,
@@ -734,24 +778,34 @@ export class ChatOrchestrator implements Disposable {
                   } satisfies ReceiptLike;
                 }
                 if (this.toolDispatch) {
-                  // 跟踪任务等待其他窗口释放写锁时，原先通过的审批与执行条件可能已失效。
-                  const dispatched = await this.toolDispatch(dispatchCall, signal, () => {
-                    if (this.turnGeneration !== generation || this.activeSessionId !== sessionId) {
-                      return "AGENT_TASK_SCOPE_CHANGED";
+                  const activity = {
+                    tool: call.type,
+                    paths: toolActivityPaths(call, this.workspaceRoot),
+                    terminal: call.type === "termtask",
+                  };
+                  this.eventBus?.emit("agent:tool", { ...activity, phase: "start" });
+                  try {
+                    // 跟踪任务等待其他窗口释放写锁时，原先通过的审批与执行条件可能已失效。
+                    const dispatched = await this.toolDispatch(dispatchCall, signal, () => {
+                      if (this.turnGeneration !== generation || this.activeSessionId !== sessionId) {
+                        return "AGENT_TASK_SCOPE_CHANGED";
+                      }
+                      const mode = this.getExecutionMode(sessionId);
+                      if (mode !== "agent") return mode === "plan" ? "PLAN_MODE_READ_ONLY" : "ASK_MODE_READ_ONLY";
+                      const refusal = approval.beforeDispatch(signal);
+                      if (refusal) return refusal.failure?.code ?? "APPROVAL_POLICY_CHANGED";
+                      return this.ledger.blockedReason() ?? undefined;
+                    });
+                    if (question?.signal.aborted) {
+                      return { ok: false, cancelled: true, attempted: false };
                     }
-                    const mode = this.getExecutionMode(sessionId);
-                    if (mode !== "agent") return mode === "plan" ? "PLAN_MODE_READ_ONLY" : "ASK_MODE_READ_ONLY";
-                    const refusal = approval.beforeDispatch(signal);
-                    if (refusal) return refusal.failure?.code ?? "APPROVAL_POLICY_CHANGED";
-                    return this.ledger.blockedReason() ?? undefined;
-                  });
-                  if (question?.signal.aborted) {
-                    return { ok: false, cancelled: true, attempted: false };
+                    if (dispatched?.failure?.code === "MCP_TOOL_UNAVAILABLE" && call.type.startsWith("mcp__")) {
+                      toolSearch.revoke(call.type);
+                    }
+                    return dispatched ?? { ok: false, content: "桌面工具未返回执行回执。" };
+                  } finally {
+                    this.eventBus?.emit("agent:tool", { ...activity, phase: "end" });
                   }
-                  if (dispatched?.failure?.code === "MCP_TOOL_UNAVAILABLE" && call.type.startsWith("mcp__")) {
-                    toolSearch.revoke(call.type);
-                  }
-                  return dispatched ?? { ok: false, content: "桌面工具未返回执行回执。" };
                 }
                 return {
                   ok: false,
@@ -769,6 +823,10 @@ export class ChatOrchestrator implements Disposable {
         },
       });
 
+      // 仅 prepare/bind 不会向 Code Map 登记 turnId，首次 PreToolUse 就会被拒绝。
+      const result = await this.wave3Host.run({
+        session, root: session.project, typed: loopPrompt, config: wave3Run.config, messages: contextMessages,
+      }, execute);
       if (entryFailure) throw entryFailure;
       if (this.turnGeneration !== generation || abortController.signal.aborted) {
         if (this.turnGeneration === generation) currentStore.abortTurn("aborted_by_user");
@@ -801,7 +859,7 @@ export class ChatOrchestrator implements Disposable {
       if (generation !== this.turnGeneration) return { outcome: "cancelled", gate: null, receipts: [] };
       if (planOffer && this.getExecutionMode(sessionId) === "plan") currentStore.markPlanOffer(turn.assistantMessageId);
       void this.sessionsPersist?.clearDraft?.(sessionId).catch(() => {});
-      this.pendingDraftsMap.delete(sessionId);
+      this.draftCoordinator.delete(sessionId);
       if (isFirstUserTurn) {
         this.emitSuggestedTitleIfNeeded(sessionId, trimmed, params.attachments, abortController.signal);
       }
@@ -938,66 +996,16 @@ export class ChatOrchestrator implements Disposable {
     });
   }
 
-  async checkPendingDrafts(): Promise<readonly PendingStreamDraft[]> {
-    if (!this.sessionsPersist?.readAllDrafts) {
-      return [];
-    }
-    try {
-      const raw = await this.sessionsPersist.readAllDrafts();
-      const drafts = normalizePendingStreamDrafts(raw);
-      this.pendingDraftsMap.clear();
-      for (const draft of drafts) {
-        this.pendingDraftsMap.set(draft.sessionId, draft);
-      }
-      this.emitMeta();
-      return drafts;
-    } catch {
-      return [];
-    }
+  checkPendingDrafts(): Promise<readonly PendingStreamDraft[]> {
+    return this.draftCoordinator.checkPendingDrafts();
   }
 
-  async restoreDraft(sessionId = this.activeSessionId): Promise<ChatMessageRecord | null> {
-    if (!this.pendingDraftsMap.has(sessionId) && this.sessionsPersist?.readAllDrafts) {
-      await this.checkPendingDrafts();
-    }
-    const draft = this.pendingDraftsMap.get(sessionId);
-    if (!draft) {
-      return null;
-    }
-    // 不能让草稿先占一个空 store，导致切换会话时跳过真实历史。
-    const targetStore = await this.loadSessionStore(sessionId);
-    if (!targetStore || this.pendingDraftsMap.get(sessionId) !== draft) return null;
-    const restored = targetStore.appendRecoveredMessage({
-      id: `draft-recovered-${sessionId}-${draft.gen}-${Date.now()}`,
-      role: "assistant",
-      content: draft.text,
-      thinking: draft.reasoning,
-      createdAt: Date.now(),
-      settled: true,
-      error: "已从断流草稿恢复（未完成）",
-    });
-    this.pendingDraftsMap.delete(sessionId);
-    if (this.sessionsPersist?.clearDraft) {
-      try {
-        await this.sessionsPersist.clearDraft(sessionId);
-      } catch {
-        // 清理失败不阻断本地已恢复文本
-      }
-    }
-    this.emitMeta();
-    return restored;
+  restoreDraft(sessionId = this.activeSessionId): Promise<ChatMessageRecord | null> {
+    return this.draftCoordinator.restoreDraft(sessionId);
   }
 
-  async discardDraft(sessionId = this.activeSessionId): Promise<void> {
-    this.pendingDraftsMap.delete(sessionId);
-    if (this.sessionsPersist?.clearDraft) {
-      try {
-        await this.sessionsPersist.clearDraft(sessionId);
-      } catch {
-        // 忽略清理错误
-      }
-    }
-    this.emitMeta();
+  discardDraft(sessionId = this.activeSessionId): Promise<void> {
+    return this.draftCoordinator.discardDraft(sessionId);
   }
 
   private async runOfflinePreviewFallback(
@@ -1008,76 +1016,20 @@ export class ChatOrchestrator implements Disposable {
     gate: CompletionGateResult;
     receipts: readonly ToolReceipt[];
   }> {
-    const currentStore = this.store;
-    const generation = ++this.turnGeneration;
-    const assistantMessageId =
-      target?.assistantMessageId ??
-      currentStore.startTurn({ userContent: target?.userContent ?? promptText }).assistantMessageId;
-    this.emitMeta();
     const abortController = new AbortController();
     this.activeAbortController = abortController;
-
-    const demoLedger = createEvidenceLedger(this.workspaceRoot);
-
-    const loopResult = await runToolLoop(promptText, {
-      root: this.workspaceRoot,
+    return runOfflinePreviewTurn({
+      store: this.store,
+      workspaceRoot: this.workspaceRoot,
       workspaceRoots: this.workspaceRoots,
-      ledger: demoLedger,
-      mode: "default",
       signal: abortController.signal,
-      securityGate: evaluateSecurityGates,
-      model: async ({ round }) => {
-        if (round === 0) {
-          return {
-            text: "",
-            calls: [
-              { id: "demo_danger_1", name: "cmd", args: { command: "rm -rf /" } },
-              { id: "demo_machine_1", name: "machine", args: { action: "overview" } },
-            ],
-          };
-        }
-        return { text: DEMO_CHUNKS.join(""), calls: [] };
+      emitMeta: () => this.emitMeta(),
+      beginGeneration: () => ++this.turnGeneration,
+      isCurrentGeneration: (generation) => this.turnGeneration === generation,
+      setCompletionGate: (gate) => {
+        this.lastCompletionGate = gate;
       },
-      dispatch: async (call) => {
-        if (call.type === "machine") {
-          const machineRes = await routeMachineToolCall(call, {
-            invokeMachineProbe: async () => ({
-              ok: true,
-              supported: true,
-              text: "系统概览：macOS · 8787 离线预览演示模式 · 只读探针已放行",
-            }),
-          });
-          return { ok: machineRes.ok, exitCode: 0, content: machineRes.content };
-        }
-        return { ok: true, exitCode: 0, content: "ok" };
-      },
-    });
-
-    const receipts = loopResult.receipts;
-    syncReceiptsToStore(currentStore, assistantMessageId, receipts, r => r.firstError ?? "高危命令拦截");
-    this.emitMeta();
-
-    currentStore.appendThinkingDelta(
-      assistantMessageId,
-      "离线预览模式：正在演练安全门禁拦截 rm -rf /、放行 machine(overview) 探针，并流式推送 8 类信息卡片…",
-    );
-    this.emitMeta();
-
-    for (const chunk of DEMO_CHUNKS) {
-      if (abortController.signal.aborted || this.turnGeneration !== generation) {
-        currentStore.abortTurn("aborted_by_user");
-        this.emitMeta();
-        return { outcome: "success", gate: loopResult.gate, receipts };
-      }
-      currentStore.appendTextDelta(assistantMessageId, chunk);
-      this.emitMeta();
-      await new Promise((resolve) => setTimeout(resolve, 45));
-    }
-
-    currentStore.completeTurn(assistantMessageId);
-    this.lastCompletionGate = loopResult.gate;
-    this.emitMeta();
-    return { outcome: "success", gate: loopResult.gate, receipts };
+    }, promptText, target);
   }
 
   async runDemoSequence(): Promise<void> {

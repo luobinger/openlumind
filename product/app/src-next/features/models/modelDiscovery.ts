@@ -13,7 +13,9 @@ import {
   assertNoSecretInUrl,
   type DiscoverLocalModelsResponse,
   type GatewayClient,
+  type GatewayHeaderOptions,
   type LocalDiscoveredModel,
+  type ModelsListResponse,
   type RelayFetchResponse,
   type RelayFetchSpec,
 } from "../../core/gateway";
@@ -27,6 +29,11 @@ import type {
 
 const MIN_CONTEXT_TOKENS = 1_024;
 const MAX_CONTEXT_TOKENS = 20_000_000;
+/**
+ * 网关 `_probe_key()` 认可的密钥回显占位符：网关据此按 upstreamBase 从注册表
+ * 解析真实密钥。前端绝不回传明文。
+ */
+export const STORED_CREDENTIAL_PROBE_KEY = "****" as const;
 
 export interface ModelDiscoveryPort {
   readonly discoverLocalViaGateway?: (signal?: AbortSignal) => Promise<DiscoverLocalModelsResponse>;
@@ -35,13 +42,20 @@ export interface ModelDiscoveryPort {
     spec: RelayFetchSpec,
     signal?: AbortSignal,
   ) => Promise<RelayFetchResponse>;
+  readonly listModelsViaGateway?: (
+    headers: GatewayHeaderOptions,
+    signal?: AbortSignal,
+  ) => Promise<ModelsListResponse>;
 }
 
 /**
  * 从 GatewayClient 与可选 SecurityDomain 构建标准发现端口。
  */
 export function createModelDiscoveryPort(deps: {
-  readonly gateway?: Pick<GatewayClient, "discoverLocalModels" | "relayFetchModels">;
+  readonly gateway?: Pick<
+    GatewayClient,
+    "discoverLocalModels" | "relayFetchModels" | "listOpenAiModels"
+  >;
   readonly security?: ReturnType<typeof createSecurityDomain>;
 }): ModelDiscoveryPort {
   return {
@@ -63,6 +77,9 @@ export function createModelDiscoveryPort(deps: {
       : undefined,
     relayFetchModels: deps.gateway
       ? (spec, signal) => deps.gateway!.relayFetchModels(spec, signal)
+      : undefined,
+    listModelsViaGateway: deps.gateway
+      ? (headers, signal) => deps.gateway!.listOpenAiModels(headers, signal)
       : undefined,
   };
 }
@@ -208,6 +225,24 @@ function extractErrorDetailFromBody(body: string | undefined): string {
   return "";
 }
 
+function buildDiscoveredEntries(
+  extracted: { models: string[]; contexts: Record<string, number> },
+  base: string,
+  provider: string,
+  protocol: ModelProtocol,
+): DiscoveredModelEntry[] {
+  return extracted.models.map((id) => ({
+    id,
+    displayName: id,
+    provider,
+    baseUrl: base,
+    protocol,
+    ...(extracted.contexts[id] ? { reportedContext: extracted.contexts[id] } : {}),
+    isLocal: false,
+    source: "custom",
+  }));
+}
+
 function normalizeLocalDiscoveredItem(item: LocalDiscoveredModel): DiscoveredModelEntry | null {
   const id = String(item.id ?? "").trim();
   if (!id) return null;
@@ -253,7 +288,8 @@ export async function discoverLocalModels(
 }
 
 /**
- * 远端 BYO 模型列表拉取（通过网关 `/api/byo/relay-fetch`）。
+ * 远端 BYO 模型列表拉取：新输入的明文密钥走 `/api/byo/relay-fetch`；
+ * 已保存密钥走网关 `GET /v1/models` + 占位符请求头（见下方 withStoredCredential）。
  * 安全红线：
  * - 拉取前必调用 assertNoSecretInUrl()，拒绝任何在 URL 中携带 API Key/Token 的请求；
  * - 401/403 原样透传可读中文鉴权错误提示，不吞错。
@@ -264,6 +300,10 @@ export async function fetchRemoteModels(
 ): Promise<ModelDiscoveryResult> {
   // 先校验入参 URL（必须在任何网络调用之前执行）
   const base = normalizeValidatedBaseUrl(options.baseUrl);
+
+  if (options.useStoredCredential) {
+    return await fetchRemoteModelsWithStoredCredential(options, port, base);
+  }
 
   if (!port.relayFetchModels) {
     return {
@@ -343,16 +383,7 @@ export async function fetchRemoteModels(
         };
       }
 
-      const models: DiscoveredModelEntry[] = extracted.models.map((id) => ({
-        id,
-        displayName: id,
-        provider,
-        baseUrl: base,
-        protocol,
-        ...(extracted.contexts[id] ? { reportedContext: extracted.contexts[id] } : {}),
-        isLocal: false,
-        source: "custom",
-      }));
+      const models = buildDiscoveredEntries(extracted, base, provider, protocol);
 
       return {
         models,
@@ -379,6 +410,84 @@ export async function fetchRemoteModels(
         models: [],
         contexts: {},
         error: `本地网关请求失败（HTTP ${err.status}）`,
+      };
+    }
+    const message = err instanceof Error ? err.message : String(err);
+    return {
+      models: [],
+      contexts: {},
+      error: message || "无法读取模型列表，请检查服务地址或手填模型名",
+    };
+  }
+}
+
+/**
+ * 已保存密钥的远端模型发现：走网关 `GET /v1/models`，请求头携带
+ * `x-ide-byo-base` + 占位符密钥，由网关按 upstreamBase 从凭据库解析真实密钥。
+ * 裸中继 `/api/byo/relay-fetch` 只能拿到请求里的密钥，无法使用已存凭据。
+ */
+async function fetchRemoteModelsWithStoredCredential(
+  options: RemoteModelFetchOptions,
+  port: ModelDiscoveryPort,
+  base: string,
+): Promise<ModelDiscoveryResult> {
+  if (!port.listModelsViaGateway) {
+    return {
+      models: [],
+      contexts: {},
+      error: "未配置网关模型清单端口（listModelsViaGateway），无法使用已存密钥拉取远端模型",
+    };
+  }
+
+  const provider = (options.provider || "custom").trim() || "custom";
+  const protocol: ModelProtocol = options.protocol || "openai";
+  const cleanProxy = sanitizeProxyString(options.proxy);
+
+  try {
+    const payload = await port.listModelsViaGateway(
+      {
+        byoBase: base,
+        byoKey: STORED_CREDENTIAL_PROBE_KEY,
+        byoProto: protocol,
+        ...(cleanProxy ? { byoProxy: cleanProxy } : {}),
+      },
+      options.signal,
+    );
+
+    const extracted = extractModelsAndContexts(payload);
+    if (!extracted || extracted.models.length === 0) {
+      return {
+        models: [],
+        contexts: extracted?.contexts ?? {},
+        error: "模型服务没有返回模型，可以手填模型名",
+      };
+    }
+
+    return {
+      models: buildDiscoveredEntries(extracted, base, provider, protocol),
+      contexts: extracted.contexts,
+    };
+  } catch (err) {
+    if (err instanceof GatewaySecurityError) {
+      throw err;
+    }
+    if (err instanceof GatewayHttpError) {
+      const detail = extractErrorDetailFromBody(err.body);
+      if (err.status === 401 || err.status === 403) {
+        return {
+          models: [],
+          contexts: {},
+          authStatus: err.status,
+          error: formatAuthError(err.status, detail),
+        };
+      }
+      return {
+        models: [],
+        contexts: {},
+        error:
+          err.status > 0
+            ? `本地网关请求失败（HTTP ${err.status}）${detail ? `：${detail}` : ""}`
+            : "本地网关未能取得模型列表",
       };
     }
     const message = err instanceof Error ? err.message : String(err);

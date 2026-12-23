@@ -111,11 +111,12 @@ describe("P2-5 settings search indexes only real rendered rows", () => {
       const { rows, sections } = renderSettingsTab(id);
       const renderedRows = rows.filter(Boolean);
       const renderedRowSet = new Set(renderedRows);
-      const indexLabels = entries.map((entry) => entry.label);
+      const visibleEntries = entries.filter((entry) => !entry.hidden);
+      const indexLabels = visibleEntries.map((entry) => entry.label);
       const indexLabelSet = new Set(indexLabels);
       const sectionTitles = new Set(sections.map((section) => section.title).filter(Boolean));
 
-      for (const entry of entries) {
+      for (const entry of visibleEntries) {
         assert.ok(
           renderedRowSet.has(entry.label),
           `${id}: 索引条目 "${entry.label}" 没有对应真实渲染行（渲染行：${renderedRows.join(", ")}）`,
@@ -146,7 +147,7 @@ describe("P2-5 settings search indexes only real rendered rows", () => {
     for (const [id, entries] of Object.entries(SETTINGS_SEARCH_INDEX)) {
       const { rows, sections } = renderSettingsTab(id);
       const sectionLikes = sections.map(({ title, collapsible }) => ({ title, collapsible }));
-      for (const entry of entries) {
+      for (const entry of entries.filter((item) => !item.hidden)) {
         const hits = searchSettings(DEFAULT_SETTINGS_TAB_SPECS, entry.label, "zh-CN");
         const hit = hits.find(
           (item) =>

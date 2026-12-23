@@ -122,7 +122,9 @@ describe("D-group approval settings persistence & controls", () => {
 
     const agentSource = readFileSync(join(SETTINGS_DIR, "AgentTab.tsx"), "utf8");
     assert.ok(agentSource.includes('t("agent.approval.hint")'));
-    assert.ok(zhCN["agent.approval.hint"].includes("隐私与安全"));
+    assert.ok(agentSource.includes('t("agent.approval.detail")'));
+    assert.ok(zhCN["agent.approval.hint"].includes("运行命令"));
+    assert.ok(zhCN["agent.approval.detail"].includes("隐私与安全"));
     assert.equal(agentSource.includes("尚未注入 ChatOrchestrator"), false);
   });
 });

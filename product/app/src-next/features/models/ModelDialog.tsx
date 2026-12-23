@@ -40,6 +40,14 @@ import {
   syncModelsFromGateway,
 } from "./modelApiSync";
 import {
+  EMPTY_MODEL_FORM,
+  applyDiscoveredModelToForm,
+  formatModelSavedMessage,
+  modelInputFromForm,
+  modelToFormState,
+  type ModelFormState,
+} from "./modelForm";
+import {
   DEFAULT_CONTEXT_WINDOW,
   ModelStore,
   createModelStore,
@@ -72,34 +80,6 @@ export interface ModelsSettingsViewProps {
   /** 设置搜索守卫在 SSR 下覆盖隐藏子页签的初始态；运行时默认 registry。 */
   readonly defaultTab?: "registry" | "editor" | "discover";
 }
-
-interface ModelFormState {
-  editingId: string | null;
-  id: string;
-  displayName: string;
-  provider: string;
-  baseUrl: string;
-  protocol: ModelProtocol;
-  apiKey: string;
-  hasStoredSecret: boolean;
-  clearSecret: boolean;
-  reportedContext: string;
-  proxy: string;
-}
-
-const EMPTY_FORM: ModelFormState = {
-  editingId: null,
-  id: "",
-  displayName: "",
-  provider: "custom",
-  baseUrl: "",
-  protocol: "openai",
-  apiKey: "",
-  hasStoredSecret: false,
-  clearSecret: false,
-  reportedContext: "128000",
-  proxy: "",
-};
 
 function formatContextBadge(tokens: number | undefined): string {
   const value = normalizeModelContextWindow(tokens) ?? DEFAULT_CONTEXT_WINDOW;
@@ -192,7 +172,7 @@ function ModelsWorkspaceContent({
       }
     },
   });
-  const [form, setForm] = useState<ModelFormState>(EMPTY_FORM);
+  const [form, setForm] = useState<ModelFormState>(EMPTY_MODEL_FORM);
   const [statusMessage, setStatusMessage] = useState<{
     tone: "ok" | "err" | "info";
     text: string;
@@ -200,29 +180,39 @@ function ModelsWorkspaceContent({
   const [discovering, setDiscovering] = useState(false);
   const [testing, setTesting] = useState(false);
   const [discoveredList, setDiscoveredList] = useState<readonly DiscoveredModelEntry[]>([]);
+  const [formSaving, setFormSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [selectingId, setSelectingId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [showSecret, setShowSecret] = useState(false);
 
   const handleEditModel = (model: ModelDefinition) => {
-    setForm({
-      editingId: model.id,
-      id: model.id,
-      displayName: model.displayName,
-      provider: model.provider,
-      baseUrl: model.upstreamBase || model.baseUrl,
-      protocol: model.protocol,
-      apiKey: model.hasSecret ? STORED_IN_VAULT_PLACEHOLDER : "",
-      hasStoredSecret: model.hasSecret,
-      clearSecret: false,
-      reportedContext: String(model.reportedContext ?? model.context ?? DEFAULT_CONTEXT_WINDOW),
-      proxy: model.proxy ?? "",
-    });
+    setForm(modelToFormState(model));
+    setShowSecret(false);
+    setConfirmDeleteId(null);
     setStatusMessage(null);
     setActiveTab("editor");
   };
 
   const handleCreateNew = () => {
-    setForm(EMPTY_FORM);
+    setForm(EMPTY_MODEL_FORM);
+    setShowSecret(false);
     setStatusMessage(null);
     setActiveTab("editor");
+  };
+
+  const cancelEditing = () => {
+    setForm(EMPTY_MODEL_FORM);
+    setShowSecret(false);
+    setStatusMessage(null);
+    if (onClose) {
+      onClose();
+      return;
+    }
+    setActiveTab("registry");
+    requestAnimationFrame(() => {
+      pageRootRef.current?.querySelector<HTMLButtonElement>('[data-ol-settings-anchor="models:tab:registry"]')?.focus();
+    });
   };
 
   const handleRefreshList = async () => {
@@ -255,7 +245,9 @@ function ModelsWorkspaceContent({
   };
 
   const handleSelectModel = async (modelId: string) => {
+    if (selectingId) return;
     setStatusMessage(null);
+    setSelectingId(modelId);
     try {
       if (gatewayClient) {
         await selectActiveModelInGateway({ client: gatewayClient, store, modelId });
@@ -267,60 +259,71 @@ function ModelsWorkspaceContent({
         tone: "err",
         text: err instanceof Error ? err.message : String(err),
       });
+    } finally {
+      setSelectingId(null);
     }
   };
 
   const handleSave = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (formSaving) return;
     setStatusMessage(null);
-    const parsedCtx = normalizeModelContextWindow(form.reportedContext);
-    const modelInput = {
-      id: form.editingId ?? (form.id.trim() || form.displayName.trim()),
-      displayName: form.displayName.trim() || form.id.trim(),
-      provider: form.provider.trim() || "custom",
-      baseUrl: form.baseUrl.trim(),
-      protocol: form.protocol,
-      apiKey: form.clearSecret ? "" : form.apiKey,
-      clearSecret: form.clearSecret,
-      reportedContext: parsedCtx,
-      proxy: form.proxy.trim() || undefined,
-    };
+    const modelInput = modelInputFromForm(form);
+    setFormSaving(true);
     try {
       const saved = gatewayClient
         ? await saveCustomModelToGateway({ client: gatewayClient, store, input: modelInput })
         : await store.saveCustomModel(modelInput);
       setStatusMessage({
         tone: "ok",
-        text: `已保存「${saved.displayName}」（密钥已安全写入本机 0600 凭据库）`,
+        text: formatModelSavedMessage(saved, form.clearSecret),
       });
-      setForm(EMPTY_FORM);
+      setForm(EMPTY_MODEL_FORM);
+      setShowSecret(false);
       setActiveTab("registry");
     } catch (err) {
       setStatusMessage({
         tone: "err",
         text: err instanceof Error ? err.message : String(err),
       });
+    } finally {
+      setFormSaving(false);
     }
   };
 
-  const handleDelete = async (modelId: string) => {
+  const requestDelete = (modelId: string) => {
     setStatusMessage(null);
+    setConfirmDeleteId(modelId);
+  };
+
+  const cancelDelete = () => {
+    setConfirmDeleteId(null);
+  };
+
+  const handleDelete = async (modelId: string) => {
+    if (deletingId) return;
+    setStatusMessage(null);
+    setDeletingId(modelId);
     try {
       if (gatewayClient) {
         await deleteCustomModelFromGateway({ client: gatewayClient, store, modelId });
       } else {
         await store.deleteCustomModel(modelId);
       }
+      setConfirmDeleteId(null);
       setStatusMessage({ tone: "info", text: `已移除模型 ${modelId}` });
     } catch (err) {
       setStatusMessage({
         tone: "err",
         text: err instanceof Error ? err.message : String(err),
       });
+    } finally {
+      setDeletingId(null);
     }
   };
 
   const handleDiscoverLocal = async () => {
+    if (discovering) return;
     if (!gatewayClient && !discoveryPort) {
       setStatusMessage({ tone: "err", text: "未注入模型发现端口或网关客户端，无法扫描本机服务" });
       return;
@@ -361,6 +364,7 @@ function ModelsWorkspaceContent({
   };
 
   const handleDiscoverRemote = async () => {
+    if (discovering) return;
     if (!discoveryPort) {
       setStatusMessage({ tone: "err", text: "未注入模型发现端口，无法拉取远端模型" });
       return;
@@ -372,10 +376,15 @@ function ModelsWorkspaceContent({
     setDiscovering(true);
     setStatusMessage(null);
     try {
+      const useStoredCredential =
+        form.hasStoredSecret &&
+        !form.clearSecret &&
+        form.apiKey === STORED_IN_VAULT_PLACEHOLDER;
       const result = await fetchRemoteModels(
         {
           baseUrl: form.baseUrl.trim(),
-          apiKey: form.apiKey === STORED_IN_VAULT_PLACEHOLDER ? undefined : form.apiKey,
+          apiKey: useStoredCredential ? undefined : form.apiKey,
+          useStoredCredential,
           proxy: form.proxy.trim() || undefined,
           provider: form.provider.trim() || "custom",
           protocol: form.protocol,
@@ -402,6 +411,7 @@ function ModelsWorkspaceContent({
   };
 
   const handleTestConnectivity = async () => {
+    if (testing) return;
     setTesting(true);
     setStatusMessage(null);
     try {
@@ -411,6 +421,10 @@ function ModelsWorkspaceContent({
           provider: form.provider.trim() || "custom",
           displayName: form.displayName.trim() || "Probe",
           baseUrl: form.baseUrl.trim(),
+          upstreamBase: form.baseUrl.trim(),
+          ...(form.upstreamModel.trim() ? { upstreamModel: form.upstreamModel.trim() } : {}),
+          ...(form.proxy.trim() ? { proxy: form.proxy.trim() } : {}),
+          ...(form.group.trim() ? { group: form.group.trim() } : {}),
           protocol: form.protocol,
           hasSecret: Boolean(form.apiKey.trim()),
           reportedContext: normalizeModelContextWindow(form.reportedContext),
@@ -429,50 +443,58 @@ function ModelsWorkspaceContent({
   };
 
   const applyDiscoveredModel = (entry: DiscoveredModelEntry) => {
-    setForm((prev) => ({
-      ...prev,
-      editingId: null,
-      id: entry.id,
-      displayName: entry.displayName,
-      provider: entry.provider,
-      baseUrl: entry.baseUrl,
-      protocol: entry.protocol,
-      reportedContext: String(entry.reportedContext ?? prev.reportedContext ?? DEFAULT_CONTEXT_WINDOW),
-    }));
+    setForm((prev) => applyDiscoveredModelToForm(prev, entry));
+    setShowSecret(false);
     setActiveTab("editor");
   };
 
+  const statusTone = statusMessage?.tone ?? "err";
+  const statusIsError = statusTone === "err";
+
   return (
     <div className="flex flex-col gap-4" ref={pageRootRef}>
-      <div
-        role="note"
-        className="flex items-center gap-2 rounded-[var(--ol-radius)] border border-[var(--border-subtle)] bg-[var(--surface-paper)] px-3 py-2 text-xs text-[var(--text-secondary)]"
-      >
-        <SolarIcon name="shield" size={16} />
-        <span>
-          ADR-003 安全策略：密钥仅存入本机 0600 凭据库，不落盘明文到前端缓存或配置文件。
-        </span>
-      </div>
+      {!onClose && activeTab === "registry" && (
+        <div className="ol-model-overview">
+          <section>
+            <h3>模型列表</h3>
+            <p>{snapshot.models.length ? `已注册 ${snapshot.models.length} 个模型，其中 ${snapshot.models.filter(model => model.isLocal).length} 个来自本机。` : "尚未添加模型。可以手动配置服务，也可以从本机发现模型。"}</p>
+          </section>
+          <section>
+            <h3>本机模型</h3>
+            <p>启动 Ollama 或 LM Studio 后，检测正在运行的服务并选择要导入的模型。</p>
+            <Button type="button" variant="secondary" size="sm" disabled={discovering}
+              onClick={() => { setActiveTab("discover"); void handleDiscoverLocal(); }}>
+              检测本机模型
+            </Button>
+          </section>
+        </div>
+      )}
+      {activeTab === "editor" && (
+        <div role="note" className="flex items-center gap-2 text-xs text-[var(--ol-muted)]">
+          <SolarIcon name="shield" size={16} />
+          <span>密钥保存在本机凭据库中。保留原有占位符即可继续使用已存密钥。</span>
+        </div>
+      )}
 
       {(statusMessage || snapshot.error) && (
         <div
-          role="status"
+          role={statusIsError ? "alert" : "status"}
           className="rounded-[var(--ol-radius)] border px-3 py-2 text-xs"
           style={{
             borderColor:
-              (statusMessage?.tone ?? "err") === "err"
+              statusIsError
                 ? "var(--ol-danger)"
                 : statusMessage?.tone === "ok"
                   ? "var(--ol-success)"
                   : "var(--border-subtle)",
             background:
-              (statusMessage?.tone ?? "err") === "err"
+              statusIsError
                 ? "var(--ol-danger-bg)"
                 : statusMessage?.tone === "ok"
                   ? "var(--ol-success-bg)"
                   : "var(--surface-paper)",
             color:
-              (statusMessage?.tone ?? "err") === "err"
+              statusIsError
                 ? "var(--ol-danger)"
                 : statusMessage?.tone === "ok"
                   ? "var(--ol-success)"
@@ -558,30 +580,62 @@ function ModelsWorkspaceContent({
                           type="button"
                           size="sm"
                           variant="ghost"
+                          disabled={
+                            selectingId !== null || deletingId !== null || formSaving
+                          }
                           onClick={() => void handleSelectModel(model.id)}
                         >
-                          设为当前
+                          {selectingId === model.id ? "切换中…" : "设为当前"}
                         </Button>
                       )}
                       {!model.managed && (
-                        <>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => handleEditModel(model)}
-                          >
-                            编辑
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => void handleDelete(model.id)}
-                          >
-                            删除
-                          </Button>
-                        </>
+                        confirmDeleteId === model.id ? (
+                          <>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="danger"
+                              disabled={deletingId !== null}
+                              onClick={() => void handleDelete(model.id)}
+                            >
+                              {deletingId === model.id ? "删除中…" : "确认删除"}
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              disabled={deletingId !== null}
+                              onClick={cancelDelete}
+                            >
+                              取消
+                            </Button>
+                          </>
+                        ) : (
+                          <>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              disabled={
+                                deletingId !== null || selectingId !== null || formSaving
+                              }
+                              onClick={() => handleEditModel(model)}
+                            >
+                              编辑
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              disabled={
+                                deletingId !== null || selectingId !== null || formSaving
+                              }
+                              onClick={() => requestDelete(model.id)}
+                            >
+                              删除
+                            </Button>
+                          </>
+                        )
                       )}
                     </div>
                   </div>
@@ -609,6 +663,19 @@ function ModelsWorkspaceContent({
               </label>
 
               <label className="flex flex-col gap-1 text-xs">
+                <span className="font-medium text-[var(--text-secondary)]">模型分组</span>
+                <input
+                  type="text"
+                  aria-label="模型分组"
+                  data-ol-settings-anchor="models:field:group"
+                  value={form.group}
+                  onChange={(e) => setForm((prev) => ({ ...prev, group: e.target.value }))}
+                  placeholder="例如：我的中转站（留空使用默认分组）"
+                  className="rounded-[var(--ol-radius)] border border-[var(--border-subtle)] bg-[var(--surface-paper)] px-2.5 py-1.5 text-sm text-[var(--text-primary)]"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1 text-xs">
                 <span className="font-medium text-[var(--text-secondary)]">模型 ID</span>
                 <input
                   type="text"
@@ -618,6 +685,21 @@ function ModelsWorkspaceContent({
                   disabled={Boolean(form.editingId)}
                   onChange={(e) => setForm((prev) => ({ ...prev, id: e.target.value }))}
                   placeholder="留空则按显示名称生成"
+                  className="rounded-[var(--ol-radius)] border border-[var(--border-subtle)] bg-[var(--surface-paper)] px-2.5 py-1.5 text-sm text-[var(--text-primary)]"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1 text-xs">
+                <span className="font-medium text-[var(--text-secondary)]">上游模型 ID</span>
+                <input
+                  type="text"
+                  aria-label="上游模型 ID"
+                  data-ol-settings-anchor="models:field:upstreamModel"
+                  value={form.upstreamModel}
+                  onChange={(e) =>
+                    setForm((prev) => ({ ...prev, upstreamModel: e.target.value }))
+                  }
+                  placeholder="发往上游的真实模型名；留空使用显示名称"
                   className="rounded-[var(--ol-radius)] border border-[var(--border-subtle)] bg-[var(--surface-paper)] px-2.5 py-1.5 text-sm text-[var(--text-primary)]"
                 />
               </label>
@@ -672,6 +754,19 @@ function ModelsWorkspaceContent({
               />
             </label>
 
+            <label className="flex flex-col gap-1 text-xs">
+              <span className="font-medium text-[var(--text-secondary)]">网络代理（可选）</span>
+              <input
+                type="text"
+                aria-label="网络代理"
+                data-ol-settings-anchor="models:field:proxy"
+                value={form.proxy}
+                onChange={(e) => setForm((prev) => ({ ...prev, proxy: e.target.value }))}
+                placeholder="例如：http://127.0.0.1:7890；留空表示不使用代理"
+                className="rounded-[var(--ol-radius)] border border-[var(--border-subtle)] bg-[var(--surface-paper)] px-2.5 py-1.5 text-sm text-[var(--text-primary)]"
+              />
+            </label>
+
             <div className="flex flex-col gap-1 text-xs">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-medium text-[var(--text-secondary)]">
@@ -703,22 +798,38 @@ function ModelsWorkspaceContent({
                   )}
                 </div>
               </div>
-              <input
-                type="password"
-                aria-label="API 密钥"
-                data-ol-settings-anchor="models:field:apiKey"
-                value={form.apiKey}
-                disabled={form.clearSecret}
-                onChange={(e) =>
-                  setForm((prev) => ({
-                    ...prev,
-                    clearSecret: false,
-                    apiKey: e.target.value,
-                  }))
-                }
-                placeholder="输入新密钥，或保留占位符维持原密钥（绝不回显明文）"
-                className="rounded-[var(--ol-radius)] border border-[var(--border-subtle)] bg-[var(--surface-paper)] px-2.5 py-1.5 text-sm text-[var(--text-primary)]"
-              />
+              <div className="flex items-center gap-1.5">
+                <input
+                  type={showSecret ? "text" : "password"}
+                  aria-label="API 密钥"
+                  data-ol-settings-anchor="models:field:apiKey"
+                  value={form.apiKey}
+                  disabled={form.clearSecret}
+                  autoComplete="off"
+                  spellCheck={false}
+                  onChange={(e) =>
+                    setForm((prev) => ({
+                      ...prev,
+                      clearSecret: false,
+                      apiKey: e.target.value,
+                    }))
+                  }
+                  placeholder="输入新密钥，或保留占位符维持原密钥（绝不回显明文）"
+                  className="min-w-0 flex-1 rounded-[var(--ol-radius)] border border-[var(--border-subtle)] bg-[var(--surface-paper)] px-2.5 py-1.5 text-sm text-[var(--text-primary)]"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  data-ol-settings-anchor="models:field:apiKeyReveal"
+                  aria-pressed={showSecret}
+                  aria-label={showSecret ? "隐藏 API 密钥" : "显示 API 密钥"}
+                  disabled={form.clearSecret || !form.apiKey}
+                  onClick={() => setShowSecret((prev) => !prev)}
+                >
+                  {showSecret ? "隐藏" : "显示"}
+                </Button>
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -728,7 +839,7 @@ function ModelsWorkspaceContent({
                   size="sm"
                   variant="ghost"
                   data-ol-settings-anchor="models:test"
-                  disabled={testing}
+                  disabled={testing || discovering || formSaving}
                   onClick={() => void handleTestConnectivity()}
                 >
                   {testing ? "测试中…" : "测试连通性"}
@@ -738,31 +849,25 @@ function ModelsWorkspaceContent({
                   size="sm"
                   variant="ghost"
                   data-ol-settings-anchor="models:fetchRemote"
-                  disabled={discovering}
+                  disabled={discovering || testing || formSaving}
                   onClick={() => void handleDiscoverRemote()}
                 >
                   {discovering ? "拉取中…" : "拉取远端模型"}
                 </Button>
               </div>
               <div className="flex items-center gap-2">
-                {onClose && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    onClick={onClose}
-                  >
-                    取消
-                  </Button>
-                )}
+                <Button type="button" size="sm" variant="ghost" onClick={cancelEditing}
+                  disabled={snapshot.saving || formSaving || discovering || testing}>
+                  取消
+                </Button>
                 <Button
                   type="submit"
                   size="sm"
                   variant="primary"
                   data-ol-settings-anchor="models:save"
-                  disabled={snapshot.saving}
+                  disabled={snapshot.saving || formSaving || discovering || testing}
                 >
-                  {snapshot.saving ? "保存中…" : "保存配置"}
+                  {snapshot.saving || formSaving ? "保存中…" : "保存配置"}
                 </Button>
               </div>
             </div>
@@ -776,7 +881,7 @@ function ModelsWorkspaceContent({
               size="sm"
               variant="primary"
               data-ol-settings-anchor="models:discover:local"
-              disabled={discovering}
+              disabled={discovering || testing || formSaving}
               onClick={() => void handleDiscoverLocal()}
             >
               {discovering ? "扫描中…" : "扫描本机模型 (Ollama / LM Studio)"}
@@ -786,7 +891,7 @@ function ModelsWorkspaceContent({
               size="sm"
               variant="ghost"
               data-ol-settings-anchor="models:discover:remote"
-              disabled={discovering || !form.baseUrl.trim()}
+              disabled={discovering || testing || formSaving || !form.baseUrl.trim()}
               onClick={() => void handleDiscoverRemote()}
             >
               拉取当前表单远端模型
@@ -842,7 +947,7 @@ export function ModelsSettingsView(props: ModelsSettingsViewProps) {
             模型管理
           </h2>
           <p className="mt-1 text-[13px] text-[var(--ol-muted)]">
-            管理托管模型、自定义上游端点、上下文窗口与本机模型发现；原版按分组隐藏模型与安全认证筛选尚未接入。
+            在这里选择对话使用的模型，管理服务地址、凭据和上下文窗口。
           </p>
         </header>
         <ModelsWorkspace {...props} />

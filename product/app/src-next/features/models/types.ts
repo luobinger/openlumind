@@ -111,6 +111,11 @@ export interface DiscoveredModelEntry {
 export interface RemoteModelFetchOptions {
   readonly baseUrl: string;
   readonly apiKey?: string;
+  /**
+   * 用网关凭据库里已存的密钥探测模型清单：只在请求头里发送占位符，
+   * 由本地网关按 upstreamBase 解析真实密钥，前端永远拿不到明文。
+   */
+  readonly useStoredCredential?: boolean;
   readonly proxy?: string;
   readonly provider?: string;
   readonly protocol?: ModelProtocol;

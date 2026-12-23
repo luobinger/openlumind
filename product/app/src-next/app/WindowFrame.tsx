@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboa
 import { SolarIcon } from "../shared/icons/solarIcons";
 import { WorkbenchIcon } from "../shared/icons/WorkbenchIcon";
 import { useI18n } from "../shared/i18n";
+import { isImeComposing } from "../shared/keyboard";
 import {
   WORKSPACE_MENUS,
   localizeMenuGroupLabel,
@@ -220,7 +221,7 @@ export function WindowFrame({
     event: ReactKeyboardEvent<HTMLButtonElement>,
     groupId: MenuId,
   ) => {
-    if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
+    if (event.altKey || event.ctrlKey || event.metaKey || isImeComposing(event)) return;
     const triggers = Array.from(
       bar.current?.querySelectorAll<HTMLButtonElement>(
         ".wb-frame nav > div > button[data-menu-trigger]",
@@ -261,7 +262,7 @@ export function WindowFrame({
     event: ReactKeyboardEvent<HTMLDivElement>,
     groupId: MenuId,
   ) => {
-    if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
+    if (event.altKey || event.ctrlKey || event.metaKey || isImeComposing(event)) return;
     if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
       event.preventDefault();
       event.stopPropagation();
@@ -288,7 +289,7 @@ export function WindowFrame({
   };
 
   const handleSubmenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
+    if (event.altKey || event.ctrlKey || event.metaKey || isImeComposing(event)) return;
     if (event.key === "ArrowLeft" || event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
@@ -308,7 +309,7 @@ export function WindowFrame({
   };
 
   const handleModeKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
+    if (event.altKey || event.ctrlKey || event.metaKey || isImeComposing(event)) return;
     const radios = Array.from(
       event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]'),
     );

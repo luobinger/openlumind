@@ -23,6 +23,8 @@ import type {
   ContributionRegistry,
 } from "../../../core/registry";
 import { SolarIcon } from "../../../shared/icons";
+import { copyTextToClipboard } from "../../../shared/clipboard";
+import { isImeComposing } from "../../../shared/keyboard";
 import { Badge, cn } from "../../../shared/ui";
 import type { ChatMessageRecord } from "../engine";
 import { MarkdownView } from "../markdown";
@@ -34,7 +36,7 @@ export interface MessageBubbleProps {
   message: ChatMessageRecord;
   cardRegistry?: ContributionRegistry<CardRendererContribution>;
   onEditAndResend?: (messageId: string, newText: string) => void;
-  onRegenerate?: (assistantMessageId: string) => void;
+  onRegenerate?: (assistantMessageId: string) => void | Promise<void>;
   /** 可选赞踩反馈状态（受控覆盖） */
   feedback?: "up" | "down" | null;
   /** 可选赞踩反馈回调 */
@@ -43,6 +45,7 @@ export interface MessageBubbleProps {
   /** 检索跳转命中的临时高亮状态 */
   highlighted?: boolean;
   hitSnippet?: string;
+  showSendTime?: boolean;
   className?: string;
 }
 
@@ -56,12 +59,15 @@ export function MessageBubble({
   actionsDisabled = false,
   highlighted = false,
   hitSnippet,
+  showSendTime,
   className,
 }: MessageBubbleProps) {
   const [thinkingOpen, setThinkingOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [editing, setEditing] = useState(false);
   const [editDraft, setEditDraft] = useState(message.content);
+  const [retrying, setRetrying] = useState(false);
+  const [retryError, setRetryError] = useState<string | null>(null);
   const [previewImage, setPreviewImage] = useState<{ url: string; name: string } | null>(null);
   const [localFeedback, setLocalFeedback] = useState<"up" | "down" | null>(
     message.feedback ?? null,
@@ -73,6 +79,7 @@ export function MessageBubble({
   } | null>(null);
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
   const moreButtonRef = useRef<HTMLButtonElement | null>(null);
+  const editComposingRef = useRef(false);
 
   const activeFeedback = feedback !== undefined ? feedback : localFeedback;
 
@@ -88,7 +95,7 @@ export function MessageBubble({
       }
     };
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && !isImeComposing(event)) {
         event.preventDefault();
         setMoreMenuOpen(false);
         moreButtonRef.current?.focus({ preventScroll: true });
@@ -178,6 +185,23 @@ export function MessageBubble({
     onFeedback?.(message.id, value);
   };
 
+  const handleRetry = async () => {
+    if (!onRegenerate || retrying || actionsDisabled) return;
+    setRetrying(true);
+    setRetryError(null);
+    try {
+      await onRegenerate(message.id);
+    } catch (error) {
+      const detail =
+        error instanceof Error && error.message.trim()
+          ? error.message.trim()
+          : String(error ?? "").trim();
+      setRetryError(detail || "重试失败，请稍后再试。");
+    } finally {
+      setRetrying(false);
+    }
+  };
+
   const metaSummary =
     message.settled && message.role === "assistant"
       ? buildAssistantMetaSummary({
@@ -189,11 +213,11 @@ export function MessageBubble({
 
   const handleCopy = async () => {
     try {
-      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(message.content);
+      const ok = await copyTextToClipboard(message.content);
+      if (ok) {
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 1500);
       }
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
     } catch {
       // 忽略无剪贴板权限时的静默失败
     }
@@ -207,7 +231,7 @@ export function MessageBubble({
   };
 
   const handleEditKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.nativeEvent.isComposing) return;
+    if (editComposingRef.current || isImeComposing(event)) return;
     if (event.key === "Escape") {
       setEditing(false);
       setEditDraft(message.content);
@@ -228,6 +252,8 @@ export function MessageBubble({
 
   if (message.role === "user") {
     const attachments = message.attachments ?? [];
+    const sent = showSendTime && typeof message.sentAt === "number" && message.sentAt > 0 && message.sentAt <= 8.64e15
+      ? new Date(message.sentAt) : null;
     const imageAttachments = attachments.filter((att) => att.kind === "image" && att.dataUrl);
     const fileAttachments = attachments.filter((att) => att.kind !== "image" || !att.dataUrl);
 
@@ -297,6 +323,8 @@ export function MessageBubble({
                 value={editDraft}
                 onChange={(e) => setEditDraft(e.target.value)}
                 onKeyDown={handleEditKeyDown}
+                onCompositionStart={() => { editComposingRef.current = true; }}
+                onCompositionEnd={() => { editComposingRef.current = false; }}
                 rows={3}
                 autoFocus
                 className="w-full resize-y rounded-[8px] border border-[var(--ol-line)] bg-[var(--ol-card)] px-2.5 py-1.5 text-[13.5px] leading-relaxed text-[var(--ol-ink)] outline-none focus:border-[var(--accent)]"
@@ -327,6 +355,11 @@ export function MessageBubble({
           ) : null}
         </div>
 
+        {sent && !editing && (
+          <time dateTime={sent.toISOString()} title={sent.toLocaleString()} className="pr-1 text-[11px] text-[var(--ol-muted)]">
+            {sent.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false })}
+          </time>
+        )}
         {!editing ? (
           <div className="flex items-center gap-1 pr-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
             {onEditAndResend ? (
@@ -456,6 +489,7 @@ export function MessageBubble({
           content={message.content}
           isStreaming={!message.settled}
           cardRegistry={cardRegistry}
+          foldScopeKey={message.id}
         />
       ) : !message.settled ? (
         <div className="flex items-center gap-2 py-1 text-[13px] text-[var(--ol-muted)]">
@@ -465,8 +499,33 @@ export function MessageBubble({
       ) : null}
 
       {message.error ? (
-        <div className="rounded-[var(--ol-radius)] border border-[var(--ol-danger-border)] bg-[var(--ol-danger-bg)] px-3 py-2 text-[12.5px] text-[var(--ol-danger)]">
-          {message.error}
+        <div
+          role="alert"
+          className="flex items-start justify-between gap-3 rounded-[var(--ol-radius)] border border-[var(--ol-danger-border)] bg-[var(--ol-danger-bg)] px-3 py-2 text-[12.5px] text-[var(--ol-danger)]"
+        >
+          <span className="min-w-0 flex-1 whitespace-pre-wrap break-words">
+            {message.error}
+          </span>
+          {onRegenerate ? (
+            <button
+              type="button"
+              data-testid={`message-retry-${message.id}`}
+              aria-label="重试生成回复"
+              disabled={actionsDisabled || retrying}
+              onClick={() => void handleRetry()}
+              className="shrink-0 cursor-pointer rounded-[6px] border border-current px-2 py-0.5 text-[11.5px] font-medium transition-opacity hover:opacity-80 disabled:cursor-wait disabled:opacity-45"
+            >
+              {retrying ? "重试中…" : "重试"}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {retryError ? (
+        <div
+          role="alert"
+          className="rounded-[var(--ol-radius)] border border-[var(--ol-danger-border)] bg-[var(--ol-danger-bg)] px-3 py-2 text-[12px] text-[var(--ol-danger)]"
+        >
+          {retryError}
         </div>
       ) : null}
 
@@ -558,10 +617,10 @@ export function MessageBubble({
                       <button
                         type="button"
                         role="menuitem"
-                        disabled={actionsDisabled}
+                        disabled={actionsDisabled || retrying}
                         onClick={() => {
                           closeMoreMenu(true);
-                          onRegenerate(message.id);
+                          void handleRetry();
                         }}
                       >
                         <RotateCcw className="h-3.5 w-3.5" />

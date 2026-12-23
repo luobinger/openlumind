@@ -7,6 +7,7 @@
  */
 
 import type { FitAddon } from "@xterm/addon-fit";
+import { defaultEditor, type EditorPreferences } from "../../core/storage/editorPreferences";
 import type { WebLinksAddon } from "@xterm/addon-web-links";
 import type { WebglAddon } from "@xterm/addon-webgl";
 import type { ITheme, Terminal } from "@xterm/xterm";
@@ -34,6 +35,7 @@ export interface LoadedTerminalRuntime {
 export type TerminalRendererMode = "loading" | "webgl" | "dom";
 
 export interface TerminalPanelProps {
+  readonly preferences?: EditorPreferences;
   readonly store?: TerminalStore;
   readonly loadRuntime?: () => Promise<LoadedTerminalRuntime>;
   readonly className?: string;
@@ -129,6 +131,7 @@ function buildXtermThemeFromCss(el: HTMLElement): ITheme {
 }
 
 function TerminalPanelInner({
+  preferences = defaultEditor,
   store: externalStore,
   loadRuntime = loadTerminalRuntimeDefault,
   className = "",
@@ -162,6 +165,12 @@ function TerminalPanelInner({
   }, [snapshot]);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const currentPrefs = useRef(preferences);
+  currentPrefs.current = preferences;
+  const refreshDisplay = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    refreshDisplay.current?.();
+  }, [preferences.terminalFontSize, preferences.terminalLineHeight, preferences.scrollback]);
   const [rendererMode, setRendererMode] = useState<TerminalRendererMode>("loading");
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -195,17 +204,17 @@ function TerminalPanelInner({
         }
 
         const nextTerm = new runtime.xterm.Terminal({
-          fontSize: 13,
+          fontSize: currentPrefs.current.terminalFontSize,
           fontFamily: MONO_FONT_STACK,
           fontWeight: "normal",
           fontWeightBold: "bold",
-          lineHeight: 1.4,
+          lineHeight: currentPrefs.current.terminalLineHeight,
           letterSpacing: 0.2,
           theme: buildXtermThemeFromCss(container),
           cursorBlink: true,
           cursorStyle: "bar",
           cursorWidth: 2,
-          scrollback: 3500,
+          scrollback: currentPrefs.current.scrollback,
           allowProposedApi: true,
           drawBoldTextInBrightColors: false,
           minimumContrastRatio: 4.5,
@@ -256,6 +265,11 @@ function TerminalPanelInner({
           }
         };
 
+        refreshDisplay.current = () => {
+          const prefs = currentPrefs.current;
+          nextTerm.options = { fontSize: prefs.terminalFontSize, lineHeight: prefs.terminalLineHeight, scrollback: prefs.scrollback };
+          syncFit();
+        };
         syncFit();
 
         if (typeof ResizeObserver !== "undefined") {
@@ -287,6 +301,7 @@ function TerminalPanelInner({
 
     return () => {
       cancelled = true;
+      refreshDisplay.current = null;
       outputSub?.dispose();
       dataSub?.dispose();
       resizeSub?.dispose();
@@ -394,7 +409,6 @@ function TerminalPanelInner({
       onKeyDown={handlePanelKeyDown}
       className={`terminal-panel ${className}`}
     >
-      <div className="terminal-panel__resize" id="terminalResize" />
       <div className="terminal-panel__head">
         <div id="termTabBar" className="term-tabs" role="tablist" aria-label="终端会话标签">
           {snapshot.sessions.map((session) => {

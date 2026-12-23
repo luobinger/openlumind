@@ -155,6 +155,8 @@ export interface DatabaseStore extends Disposable {
   addRecentPath(path: string): void;
   removeRecentPath(path: string): void;
   clearHistory(): void;
+  clearError(): void;
+  reportError(error: unknown): void;
   executeQuery(options?: ExecuteDatabaseQueryOptions): Promise<DatabaseQueryResult | null>;
   confirmPendingQuery(): Promise<DatabaseQueryResult | null>;
   cancelPendingQuery(): void;
@@ -668,6 +670,16 @@ export function createDatabaseStore(options: CreateDatabaseStoreOptions = {}): D
     setLimit(nextLimit: number): void {
       if (disposed) return;
       limit = clampQueryLimit(nextLimit);
+      emit();
+    },
+    reportError(error: unknown): void {
+      if (disposed) return;
+      lastError = formatError(error);
+      emit();
+    },
+    clearError(): void {
+      if (disposed || lastError === null) return;
+      lastError = null;
       emit();
     },
     addRecentPath(path: string): void {

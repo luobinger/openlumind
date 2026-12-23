@@ -24,6 +24,7 @@ import type { StorageLike } from "../../core/storage";
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
 import { SolarIcon, type SolarIconName } from "../../shared/icons/solarIcons";
 import { useI18n } from "../../shared/i18n";
+import { isImeComposing } from "../../shared/keyboard";
 import { cn } from "../../shared/ui";
 import { SettingsInlineNotice, SettingsSearchTarget } from "./SettingsSections";
 import { getSettingsTabVisualSpec } from "./defaultSettingsTabs";
@@ -48,6 +49,7 @@ import type {
   AppearanceSettingsPort,
   GeneralSettingsPort,
   SecuritySettingsPort,
+  AgentSettingsPort,
   SettingsAppMetadata,
   SettingsTabComponentProps,
   UpdaterSettingsPort,
@@ -58,6 +60,7 @@ export interface SettingsPageProps {
   readonly appearancePort?: AppearanceSettingsPort;
   readonly generalPort?: GeneralSettingsPort;
   readonly securityPort?: SecuritySettingsPort;
+  readonly agentPort?: AgentSettingsPort;
   readonly updaterPort?: UpdaterSettingsPort;
   readonly mcpSlot?: ReactNode;
   readonly skillsSlot?: ReactNode;
@@ -84,6 +87,7 @@ export function SettingsPage({
   appearancePort,
   generalPort,
   securityPort,
+  agentPort,
   updaterPort,
   mcpSlot,
   skillsSlot,
@@ -145,6 +149,33 @@ export function SettingsPage({
   const [loadedComponents, setLoadedComponents] = useState<LoadedTabMap>({});
   const [loadError, setLoadError] = useState<string | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const dialogRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    const previous = document.activeElement;
+    const focusable = () => Array.from(dialog.querySelectorAll<HTMLElement>(
+      'button, input, select, textarea, a[href], [tabindex]',
+    )).filter(element => element.tabIndex >= 0 && !element.matches(":disabled") &&
+      !element.closest("[inert]") && element.getClientRects().length > 0);
+    const cycle = (event: KeyboardEvent) => {
+      if (event.key !== "Tab" || event.defaultPrevented || isImeComposing(event)) return;
+      const items = focusable();
+      const first = items[0];
+      const last = items.at(-1);
+      if (!first || !last || document.activeElement !== (event.shiftKey ? first : last)) return;
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    };
+    dialog.addEventListener("keydown", cycle);
+    (searchInputRef.current ?? focusable()[0])?.focus({ preventScroll: true });
+    return () => {
+      dialog.removeEventListener("keydown", cycle);
+      if (previous instanceof HTMLElement && previous.isConnected && previous !== document.body) {
+        previous.focus({ preventScroll: true });
+      }
+    };
+  }, []);
   const contentRef = useRef<HTMLElement | null>(null);
 
   const filterResult = useMemo(
@@ -205,7 +236,7 @@ export function SettingsPage({
       return;
     }
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) {
+      if (event.key !== "Escape" || event.defaultPrevented || isImeComposing(event)) {
         return;
       }
       const target = event.target;
@@ -270,6 +301,7 @@ export function SettingsPage({
 
   return (
     <section
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label={t("settings.title")}
@@ -331,7 +363,7 @@ export function SettingsPage({
                     setSearchQuery(event.currentTarget.value);
                   }}
                   onKeyDown={(event) => {
-                    if (event.nativeEvent.isComposing || !hits.length) return;
+                    if (isImeComposing(event) || !hits.length) return;
                     if (event.key === "Enter") {
                       event.preventDefault();
                       chooseHit(hits[selected]!);
@@ -510,6 +542,7 @@ export function SettingsPage({
                 }}
                 generalPort={generalPort}
                 securityPort={securityPort}
+                agentPort={agentPort}
                 updaterPort={updaterPort}
                 mcpSlot={mcpSlot}
                 skillsSlot={skillsSlot}

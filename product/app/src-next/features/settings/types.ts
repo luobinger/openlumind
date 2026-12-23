@@ -9,6 +9,7 @@ import type { SettingsTabContribution } from "../../core/registry";
 import type { StorageLike } from "../../core/storage";
 import type {
   GeneralSettingsState,
+  McpServerPolicy,
   SecuritySettingsState,
   UiLanguage,
 } from "./settingsPrefs";
@@ -99,10 +100,13 @@ export interface SettingsAppMetadata {
  * 由 app/ 装配层注入的通用设置端口（全部字段可选，支持单独依赖注入与测试）。
  */
 export interface GeneralSettingsPort {
+  readonly editor?: GeneralSettingsState["editor"];
+  readonly voiceStyle?: GeneralSettingsState["voiceStyle"];
   readonly preferences?: Pick<ReturnType<typeof import("./generalPreferences").createGeneralPreferences>,
     "subscribe" | "getSnapshot" | "update"> & { flush?(): Promise<void> };
   readonly readUiLanguage?: () => Promise<unknown>;
   readonly saveUiLanguage?: (language: UiLanguage) => Promise<unknown>;
+  readonly readCountry?: () => Promise<unknown>;
   readonly getProxyStatus?: () => Promise<ProxyStatus>;
   readonly setSystemProxy?: (args: { enable: boolean; port: number }) => Promise<void>;
   readonly onChange?: (next: GeneralSettingsState) => void;
@@ -117,6 +121,60 @@ export interface SecuritySettingsPort {
   readonly getPermissionStatus?: () => Promise<PermissionStatus>;
   readonly isSandboxAvailable?: () => Promise<boolean>;
   readonly onChange?: (next: SecuritySettingsState) => void;
+}
+
+export interface AgentMcpServerView {
+  readonly name: string;
+  readonly enabled: boolean;
+  readonly connected: boolean;
+  readonly toolCount: number;
+  readonly readOnlyCount: number;
+  readonly policy: McpServerPolicy;
+}
+
+export interface AgentWorktreeView {
+  readonly path: string;
+  readonly name: string;
+  readonly branch: string;
+  readonly kind: string;
+  readonly locked: boolean;
+  readonly uncommitted: number;
+  readonly ahead: number;
+  readonly bytes: number;
+}
+
+export interface AgentPendingDraftView {
+  readonly sessionId: string;
+  readonly sessionTitle?: string;
+  readonly preview: string;
+}
+
+export interface AgentBackgroundScheduleView {
+  readonly state: string;
+  readonly enabled: boolean;
+  readonly wakeAt: number | null;
+  readonly reason?: string | null;
+}
+
+/**
+ * 智能体页运行态端口：MCP 连接权限与留下来的工作树来自真实宿主，
+ * features/settings 不直接依赖 McpStore / GitStore。
+ */
+export interface AgentSettingsPort {
+  readonly mcpServers?: readonly AgentMcpServerView[];
+  readonly onSetMcpPolicy?: (server: string, policy: McpServerPolicy) => void;
+  readonly onOpenMcpTab?: () => void;
+  readonly worktrees?: readonly AgentWorktreeView[];
+  readonly worktreesStatus?: "idle" | "loading" | "ready" | "no-repo" | "error";
+  readonly worktreesError?: string | null;
+  readonly worktreeBusy?: string | null;
+  readonly onRefreshWorktrees?: () => void | Promise<unknown>;
+  readonly onRemoveWorktree?: (worktree: AgentWorktreeView) => void | Promise<unknown>;
+  /** 断流草稿；undefined 表示当前环境无法读取（如浏览器预览）。 */
+  readonly pendingDrafts?: readonly AgentPendingDraftView[];
+  readonly onResumePendingDraft?: (sessionId: string) => void | Promise<unknown>;
+  /** OL8 后台定时槽真实状态；undefined 表示不可用，null 表示读取失败。 */
+  readonly backgroundSchedule?: AgentBackgroundScheduleView | null;
 }
 
 export interface UpdaterSettingsViewState {
@@ -151,6 +209,7 @@ export interface SettingsTabComponentProps {
   readonly appearancePort?: AppearanceSettingsPort;
   readonly generalPort?: GeneralSettingsPort;
   readonly securityPort?: SecuritySettingsPort;
+  readonly agentPort?: AgentSettingsPort;
   readonly updaterPort?: UpdaterSettingsPort;
   readonly mcpSlot?: ReactNode;
   readonly skillsSlot?: ReactNode;

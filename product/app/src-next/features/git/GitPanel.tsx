@@ -23,6 +23,8 @@ export interface GitPanelProps {
   readonly store?: GitStore;
   readonly root?: string;
   readonly onCloned?: (targetPath: string) => void;
+  /** 在编辑器中打开仓库相对路径文件 */
+  readonly onOpenFile?: (relPath: string) => void;
 }
 
 function getDiffLineStyle(line: string): { color: string; background: string } {
@@ -209,7 +211,7 @@ function FileGroupSection(props: {
   );
 }
 
-function GitPanelContent({ store: externalStore, root, onCloned }: GitPanelProps) {
+function GitPanelContent({ store: externalStore, root, onCloned, onOpenFile }: GitPanelProps) {
   const internalStore = useMemo(
     () => (externalStore ? null : createGitStore(undefined, root ?? "")),
     [externalStore, root],
@@ -639,6 +641,17 @@ function GitPanelContent({ store: externalStore, root, onCloned }: GitPanelProps
                 Diff: {snap.selectedDiff.rel} ({snap.selectedDiff.staged ? "Staged" : "Working"})
               </div>
               <div style={{ display: "flex", gap: "4px", flexShrink: 0 }}>
+                {onOpenFile && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => onOpenFile(snap.selectedDiff!.rel)}
+                    style={{ fontSize: "10px", padding: "1px 5px", height: "auto" }}
+                  >
+                    在编辑器打开
+                  </Button>
+                )}
                 <Button
                   type="button"
                   size="sm"
@@ -656,6 +669,16 @@ function GitPanelContent({ store: externalStore, root, onCloned }: GitPanelProps
                   style={{ fontSize: "10px", padding: "1px 5px", height: "auto" }}
                 >
                   Blame
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  aria-label="关闭差异"
+                  onClick={() => store.clearDiff()}
+                  style={{ fontSize: "10px", padding: "1px 5px", height: "auto" }}
+                >
+                  关闭
                 </Button>
               </div>
             </div>

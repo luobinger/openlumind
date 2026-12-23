@@ -32,6 +32,7 @@ export function createDesktopAgent(options: {
   resolveMcpToolName?: (publicName: string) => { server: string; tool: string } | null;
   /** 真实交互宿主：只有传入问题卡队列时主 Agent 的 ask_user 才可提问。 */
   askUserQueue?: AskUserQueueController;
+  getCommitAttribution?: () => boolean;
 }) {
   const { gatewayClient, ipcPorts, resolveModel, getWorkspaceRoot, requestApproval } = options;
   const modelProvider = createGatewaySubagentModelProvider(gatewayClient, SUBAGENT_TOOLS);
@@ -81,6 +82,7 @@ export function createDesktopAgent(options: {
     requestAskUser: options.askUserQueue
       ? (request, signal) => options.askUserQueue!.requestQuestions(request, signal)
       : undefined,
+    getCommitAttribution: options.getCommitAttribution,
   });
   return { subagentRunner, desktopToolDispatch };
 }

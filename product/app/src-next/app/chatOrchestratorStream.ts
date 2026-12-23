@@ -12,9 +12,19 @@ import {
   GatewayStreamResumeError,
   type SseEvent,
 } from "../core/gateway";
-import type { ToolLoopCall } from "../features/agent";
+import { evaluateSecurityGates } from "../core/security";
+import {
+  createEvidenceLedger,
+  routeMachineToolCall,
+  runToolLoop,
+  type CompletionGateResult,
+  type ToolLoopCall,
+  type ToolReceipt,
+} from "../features/agent";
+import type { ChatStore } from "../features/chat/engine";
 import { isPlanControl } from "./chatOrchestratorPlan";
 import type { ChatExecutionMode } from "../features/chat/engine";
+import { DEMO_CHUNKS, syncReceiptsToStore } from "./chatOrchestratorHelpers";
 
 export interface ParsedSseTurnResult {
   text: string;
@@ -159,4 +169,97 @@ export function shouldUseOfflinePreviewFallback(params: {
   }
   return !(params.error instanceof GatewayStreamProtocolError ||
     params.error instanceof GatewayStreamResumeError);
+}
+
+export interface OfflinePreviewTurnHost {
+  readonly store: ChatStore;
+  readonly workspaceRoot: string;
+  readonly workspaceRoots?: readonly string[];
+  readonly signal: AbortSignal;
+  readonly emitMeta: () => void;
+  readonly beginGeneration: () => number;
+  readonly isCurrentGeneration: (generation: number) => boolean;
+  readonly setCompletionGate: (gate: CompletionGateResult) => void;
+}
+
+/**
+ * 旧离线预览演示：真实走安全门禁（拦截 rm -rf /、放行 machine(overview)）并流式推送演示卡片。
+ * 仅在 `offlineDemoOnGatewayUnavailable` 且无工具分发的离线预览模式使用，不代表真实模型能力。
+ */
+export async function runOfflinePreviewTurn(
+  host: OfflinePreviewTurnHost,
+  promptText: string,
+  target?: { assistantMessageId?: string; userContent?: string },
+): Promise<{
+  outcome: "success";
+  gate: CompletionGateResult;
+  receipts: readonly ToolReceipt[];
+}> {
+  const currentStore = host.store;
+  const generation = host.beginGeneration();
+  const assistantMessageId =
+    target?.assistantMessageId ??
+    currentStore.startTurn({ userContent: target?.userContent ?? promptText }).assistantMessageId;
+  host.emitMeta();
+
+  const demoLedger = createEvidenceLedger(host.workspaceRoot);
+  const loopResult = await runToolLoop(promptText, {
+    root: host.workspaceRoot,
+    workspaceRoots: host.workspaceRoots,
+    ledger: demoLedger,
+    mode: "default",
+    signal: host.signal,
+    securityGate: evaluateSecurityGates,
+    model: async ({ round }) => {
+      if (round === 0) {
+        return {
+          text: "",
+          calls: [
+            { id: "demo_danger_1", name: "cmd", args: { command: "rm -rf /" } },
+            { id: "demo_machine_1", name: "machine", args: { action: "overview" } },
+          ],
+        };
+      }
+      return { text: DEMO_CHUNKS.join(""), calls: [] };
+    },
+    dispatch: async (call) => {
+      if (call.type === "machine") {
+        const machineRes = await routeMachineToolCall(call, {
+          invokeMachineProbe: async () => ({
+            ok: true,
+            supported: true,
+            text: "系统概览：macOS · 8787 离线预览演示模式 · 只读探针已放行",
+          }),
+        });
+        return { ok: machineRes.ok, exitCode: 0, content: machineRes.content };
+      }
+      return { ok: true, exitCode: 0, content: "ok" };
+    },
+  });
+
+  const receipts = loopResult.receipts;
+  syncReceiptsToStore(currentStore, assistantMessageId, receipts, r => r.firstError ?? "高危命令拦截");
+  host.emitMeta();
+
+  currentStore.appendThinkingDelta(
+    assistantMessageId,
+    "离线预览模式：正在演练安全门禁拦截 rm -rf /、放行 machine(overview) 探针，并流式推送 8 类信息卡片…",
+  );
+  host.emitMeta();
+
+  for (const chunk of DEMO_CHUNKS) {
+    if (host.signal.aborted || !host.isCurrentGeneration(generation)) {
+      currentStore.abortTurn("aborted_by_user");
+      host.emitMeta();
+      return { outcome: "success", gate: loopResult.gate, receipts };
+    }
+    currentStore.appendTextDelta(assistantMessageId, chunk);
+    host.emitMeta();
+    await new Promise((resolve) => setTimeout(resolve, 45));
+  }
+
+  currentStore.completeTurn(assistantMessageId);
+  host.setCompletionGate(loopResult.gate);
+  host.emitMeta();
+  return { outcome: "success", gate: loopResult.gate, receipts };
 }

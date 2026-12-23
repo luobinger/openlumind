@@ -5,6 +5,7 @@
  * - 零假数据：不伪造表清单或结果行，未连接桌面端时诚实提示需连接桌面后端。
  */
 
+import { isImeComposing } from "../../shared/keyboard";
 import {
   useEffect,
   useMemo,
@@ -135,7 +136,7 @@ function DatabasePanelContent({
       }
     };
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key === "Escape" && !event.isComposing) {
+      if (event.key === "Escape" && !isImeComposing(event)) {
         event.preventDefault();
         setHistoryOpen(false);
         setRecentOpen(false);
@@ -165,9 +166,16 @@ function DatabasePanelContent({
     try {
       const picked = await onPickDbFile();
       if (typeof picked === "string" && picked.trim()) {
+        store.clearError();
         store.setDbPath(picked.trim());
         store.addRecentPath(picked.trim());
       }
+    } catch (error) {
+      const message =
+        error instanceof Error && error.message.trim()
+          ? error.message.trim()
+          : String(error ?? "").trim() || "未知错误";
+      store.reportError(`选择数据库文件失败：${message}`);
     } finally {
       setPicking(false);
     }

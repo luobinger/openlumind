@@ -21,6 +21,12 @@ export type AppEventMap = {
   "material:synced": { material: boolean; reduceTransparency: boolean };
   "gateway:authError": { status: number; message?: string; source?: string };
   "panel:toggle": { panelId: string; visible?: boolean };
+  "agent:tool": {
+    tool: string;
+    phase: "start" | "end";
+    paths: readonly string[];
+    terminal: boolean;
+  };
 };
 
 export class TypedEventBus<Events extends Record<string, unknown> = AppEventMap>

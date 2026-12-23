@@ -13,6 +13,8 @@ import type { AppEventMap, TypedEventBus } from "../../core/events";
 import type { StorageLike } from "../../core/storage";
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
 import { SolarIcon } from "../../shared/icons";
+import { copyTextToClipboard } from "../../shared/clipboard";
+import { isImeComposing } from "../../shared/keyboard";
 import { useI18n } from "../../shared/i18n";
 import { cn } from "../../shared/ui";
 import { ContextMenu, type ContextMenuEntry } from "../../shared/ui/ContextMenu";
@@ -95,37 +97,6 @@ type SessionContextMenuState = {
   readonly y: number;
   readonly item: SidebarSessionItem;
 };
-
-async function copyTextToClipboard(text: string): Promise<boolean> {
-  try {
-    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // 剪贴板 API 不可用时继续尝试 execCommand 兜底
-  }
-
-  if (typeof document === "undefined") {
-    return false;
-  }
-
-  try {
-    const textarea = document.createElement("textarea");
-    textarea.value = text;
-    textarea.setAttribute("readonly", "true");
-    textarea.style.position = "fixed";
-    textarea.style.opacity = "0";
-    textarea.style.pointerEvents = "none";
-    document.body.appendChild(textarea);
-    textarea.select();
-    const ok = document.execCommand("copy");
-    document.body.removeChild(textarea);
-    return ok;
-  } catch {
-    return false;
-  }
-}
 
 function SidebarContent({
   sessions,
@@ -327,7 +298,7 @@ function SidebarContent({
   };
 
   const handleGroupMenuKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
+    if (event.altKey || event.ctrlKey || event.metaKey || isImeComposing(event)) return;
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
@@ -661,7 +632,10 @@ function SidebarContent({
           {/* 原版 DOM 顺序是文案在上、插画在下；顺序反了会让窄侧栏的空态上下跳动。 */}
           <p className="desk-empty__text">{emptyText}</p>
           <span className="desk-empty__art" aria-hidden="true">
-            <SolarIcon name="chat" size={56} />
+            <svg viewBox="0 0 44 30" width="92" height="64" fill="currentColor" shapeRendering="crispEdges">
+              <path d="M2 26h40v1H2zM6 23h2v2H6zM34 24h5v1h-5zM9 15h2v4h3v-7h2v14h-2v-5H9zM18 17h2v5h-4v-2h2zM11 9h3v3h-3zM16 8h3v3h-3z"/>
+              <path d="M30 12h2v14h-2v-4h-5v-4h2v2h3zM34 15h2v4h-4v-2h2zM28 9h6v3h-6zM30 7h2v2h-2zM21 24h2v2h-2zM4 13h2v2H4zM23 6h2v2h-2zM38 10h2v2h-2z"/>
+            </svg>
           </span>
         </div>
       );

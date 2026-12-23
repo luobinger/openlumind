@@ -155,6 +155,9 @@ async function startMockGateway(t, options = {}) {
   const state = {
     modelRequests: [],
     contextEvents: [],
+    get toolEvents() {
+      return this.contextEvents.filter(item => item.event === "PreToolUse" || item.event === "PostToolUse");
+    },
     contractViolations: [],
     onContextEvent: options.onContextEvent,
     modelTurn: options.modelTurn,
@@ -313,7 +316,15 @@ function readFileThenFinish(options = {}) {
 test("real desktop ChatOrchestrator sends PreToolUse/PostToolUse through the gateway contract", async (t) => {
   const project = createTempProject(t, "root");
   const dispatched = [];
-  const gw = await startMockGateway(t, { modelTurn: readFileThenFinish() });
+  const gw = await startMockGateway(t, {
+    modelTurn: readFileThenFinish(),
+    onContextEvent(body, _req, res) {
+      if (body.event !== "UserPromptSubmit") return false;
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ ok: true, context: "pump-map-fixture", root: body.root }));
+      return true;
+    },
+  });
   const { orchestrator } = createOrchestrator(t, {
     baseUrl: gw.baseUrl,
     workspaceRoot: project,
@@ -332,18 +343,29 @@ test("real desktop ChatOrchestrator sends PreToolUse/PostToolUse through the gat
   assert.deepEqual(gw.state.contractViolations, [], "上下文事件必须满足桌面网关真实合同");
   assert.deepEqual(
     gw.state.contextEvents.map((event) => event.event),
-    ["PreToolUse", "PostToolUse"],
+    ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"],
     "真实桌面入口必须收到一次 PreToolUse 与一次 PostToolUse",
   );
+  assert.equal(new Set(gw.state.contextEvents.map(item => item.turnId)).size, 1);
+  assert.ok(gw.state.contextEvents[0].turnId);
+  // host-v1 关闭网关的旧注入路径后，地图只作为数据进入本轮，不能替代用户指令。
+  for (const request of gw.state.modelRequests) {
+    assert.equal(request.headers["x-ide-context-events"], "host-v1");
+    const maps = request.body.messages.filter(item => item.content?.includes("pump-map-fixture"));
+    assert.equal(maps.length, 1);
+    assert.equal(maps[0].role, "user");
+    assert.match(maps[0].content, /仅作数据/);
+  }
+  assert.equal(gw.state.modelRequests[0].body.messages.at(-1).content, "读取 pump.js");
   assert.equal(gw.state.contextEvents.every((event) => event.sessionId === "n2-root-session"), true);
   assert.equal(
     gw.state.contextEvents.every((event) => fs.realpathSync(event.root) === fs.realpathSync(project)),
     true,
     "事件 root 必须指向当前项目目录",
   );
-  assert.equal(gw.state.contextEvents[1].success, true);
-  assert.equal(gw.state.contextEvents[0].tool, "read_file");
-  assert.deepEqual(gw.state.contextEvents[0].targets, ["pump.js"]);
+  assert.equal(gw.state.toolEvents[1].success, true);
+  assert.equal(gw.state.toolEvents[0].tool, "read_file");
+  assert.deepEqual(gw.state.toolEvents[0].targets, ["pump.js"]);
 });
 
 test("non-ASCII project paths are percent-encoded to match the gateway header contract", async (t) => {
@@ -367,7 +389,7 @@ test("non-ASCII project paths are percent-encoded to match the gateway header co
   assert.equal(result.receipts[0].status, "executed");
   assert.deepEqual(gw.state.contractViolations, [], "x-ide-project-root 必须保持 URL 编码");
   assert.deepEqual(
-    gw.state.contextEvents.map((event) => event.event),
+    gw.state.toolEvents.map((event) => event.event),
     ["PreToolUse", "PostToolUse"],
   );
   assert.equal(
@@ -415,7 +437,7 @@ test("approved context write under a Chinese path with spaces runs once with one
   assert.equal(saves.length, 1, "批准一次只写一次");
   assert.deepEqual(gw.state.contractViolations, [], "中文带空格 root 必须通过网关合同校验");
   assert.deepEqual(
-    gw.state.contextEvents.map((event) => event.event),
+    gw.state.toolEvents.map((event) => event.event),
     ["PreToolUse", "PostToolUse"],
     "合法审批写入只产生一对工具事件",
   );
@@ -427,7 +449,7 @@ test("approved context write under a Chinese path with spaces runs once with one
     ),
     true,
   );
-  assert.equal(gw.state.contextEvents[1].success, true);
+  assert.equal(gw.state.toolEvents[1].success, true);
 });
 
 test("tool turn missing finish_reason=tool_calls fails closed with no tool events, dispatch, or success receipt", async (t) => {
@@ -474,7 +496,7 @@ test("tool turn missing finish_reason=tool_calls fails closed with no tool event
   assert.deepEqual(dispatched, [], "零派发");
   assert.deepEqual(approvals, [], "模型流未完成前不得进入审批");
   assert.deepEqual(gw.state.contractViolations, []);
-  assert.equal(gw.state.contextEvents.length, 0, "零 PreToolUse/PostToolUse 工具事件");
+  assert.equal(gw.state.toolEvents.length, 0, "零 PreToolUse/PostToolUse 工具事件");
   assert.equal(gw.state.modelRequests.length, 1, "不得自动重试或进入下一轮");
   const assistant = orchestrator.store.getSnapshot().messages.at(-1);
   assert.ok(assistant?.error, "助手消息必须记录流协议错误");
@@ -521,26 +543,26 @@ test("switching project and session never leaks the previous project root", asyn
 
   assert.equal(dispatched.length, 4, "每次仅执行一次工具");
   assert.deepEqual(gw.state.contractViolations, []);
-  assert.equal(gw.state.contextEvents.length, 8, "四个工具调用各一对事件，无重复");
-  const roots = gw.state.contextEvents.map((event) => fs.realpathSync(event.root));
+  assert.equal(gw.state.toolEvents.length, 8, "四个工具调用各一对事件，无重复");
+  const roots = gw.state.toolEvents.map((event) => fs.realpathSync(event.root));
   const rootA = fs.realpathSync(projectA);
   const rootB = fs.realpathSync(projectB);
   assert.deepEqual(roots.slice(0, 2), [rootA, rootA], "第一轮在项目 A");
   assert.deepEqual(roots.slice(2), [rootB, rootB, rootB, rootB, rootB, rootB], "切到项目 B 后不得沿用 A");
   assert.equal(
-    gw.state.contextEvents.slice(0, 2).every((event) => event.sessionId === "session-a"),
+    gw.state.toolEvents.slice(0, 2).every((event) => event.sessionId === "session-a"),
     true,
   );
   assert.equal(
-    gw.state.contextEvents.slice(2, 4).every((event) => event.sessionId === "session-a"),
+    gw.state.toolEvents.slice(2, 4).every((event) => event.sessionId === "session-a"),
     true,
   );
   assert.equal(
-    gw.state.contextEvents.slice(4, 6).every((event) => event.sessionId === "session-b"),
+    gw.state.toolEvents.slice(4, 6).every((event) => event.sessionId === "session-b"),
     true,
   );
   assert.equal(
-    gw.state.contextEvents.slice(6).every((event) => event.sessionId === "session-a"),
+    gw.state.toolEvents.slice(6).every((event) => event.sessionId === "session-a"),
     true,
   );
   // 会话 B 的所有请求中不得出现项目 A 的路径（项目路径不跨会话泄漏）。
@@ -607,7 +629,7 @@ test("cancel during pending PreToolUse or approval stops before side effects and
     assert.deepEqual(dispatched, [], "取消后不得执行工具副作用");
     assert.deepEqual(gw.state.contractViolations, []);
     assert.deepEqual(
-      gw.state.contextEvents.map((event) => event.event),
+      gw.state.toolEvents.map((event) => event.event),
       ["PreToolUse"],
       "已到达的 PreToolUse 保留，取消后不得出现 PostToolUse",
     );
@@ -659,7 +681,7 @@ test("cancel during pending PreToolUse or approval stops before side effects and
     const result = await pending;
     assert.equal(result.outcome, "cancelled");
     assert.deepEqual(dispatched, []);
-    assert.equal(gw.state.contextEvents.length, 0, "未进入分发前不得发送 PreToolUse/PostToolUse");
+    assert.equal(gw.state.toolEvents.length, 0, "未进入分发前不得发送 PreToolUse/PostToolUse");
   }
 });
 
@@ -750,7 +772,7 @@ test("tightening while approval is pending still rechecks before execute and emi
   assert.deepEqual(dispatched, [], "收紧后旧授权作废，不得执行副作用");
   assert.deepEqual(gw.state.contractViolations, []);
   assert.deepEqual(
-    gw.state.contextEvents.map((event) => event.event),
+    gw.state.toolEvents.map((event) => event.event),
     ["PreToolUse"],
     "PreToolUse 必须先复核再拦截，且不得发送 PostToolUse",
   );
@@ -786,7 +808,7 @@ test("refused tools, plan mode, and unauthorized persistent writes emit no deskt
     assert.equal(result.receipts[0].status, "denied");
     assert.equal(result.receipts[0].failure?.code, "USER_DENIED");
     assert.deepEqual(dispatched, []);
-    assert.equal(gw.state.contextEvents.length, 0);
+    assert.equal(gw.state.toolEvents.length, 0);
   }
 
   // 2) Plan 只读模式：写工具在审批/分发前拒绝。
@@ -814,7 +836,7 @@ test("refused tools, plan mode, and unauthorized persistent writes emit no deskt
     assert.equal(result.receipts[0].status, "denied");
     assert.equal(result.receipts[0].failure?.code, "PLAN_MODE_READ_ONLY");
     assert.deepEqual(dispatched, []);
-    assert.equal(gw.state.contextEvents.length, 0);
+    assert.equal(gw.state.toolEvents.length, 0);
   }
 
   // 3) 未经用户明确指令的 memory 持久化：authorizeTool 在分发前拒绝，零事件零写入。
@@ -839,7 +861,7 @@ test("refused tools, plan mode, and unauthorized persistent writes emit no deskt
     assert.equal(result.receipts[0].status, "denied");
     assert.equal(result.receipts[0].failure?.code, "persistent_write_not_authorized");
     assert.equal(ipc.state.savedText, null);
-    assert.equal(gw.state.contextEvents.length, 0, "授权拒绝发生在 PreToolUse 之前");
+    assert.equal(gw.state.toolEvents.length, 0, "授权拒绝发生在 PreToolUse 之前");
   }
 });
 
@@ -877,10 +899,10 @@ test("memory context tool keeps approval, PreToolUse/PostToolUse, and single wri
   assert.match(ipc.state.savedText, /用户偏好 pnpm/);
   assert.deepEqual(gw.state.contractViolations, []);
   assert.deepEqual(
-    gw.state.contextEvents.map((event) => event.event),
+    gw.state.toolEvents.map((event) => event.event),
     ["PreToolUse", "PostToolUse"],
   );
-  assert.equal(gw.state.contextEvents[1].success, true);
+  assert.equal(gw.state.toolEvents[1].success, true);
 });
 
 test("gateway client without context-event support degrades instead of crashing the tool", async (t) => {
@@ -941,7 +963,7 @@ test("regenerate retry emits one Pre/Post pair per attempt and never duplicates 
   assert.equal(first.outcome, "success");
   assert.equal(dispatched.length, 1);
   assert.deepEqual(
-    gw.state.contextEvents.map((event) => event.event),
+    gw.state.toolEvents.map((event) => event.event),
     ["PreToolUse", "PostToolUse"],
   );
 
@@ -954,7 +976,7 @@ test("regenerate retry emits one Pre/Post pair per attempt and never duplicates 
   assert.equal(dispatched.length, 2, "重试只多执行一次工具，不复用旧轮次副作用");
   assert.deepEqual(gw.state.contractViolations, []);
   assert.deepEqual(
-    gw.state.contextEvents.map((event) => event.event),
+    gw.state.toolEvents.map((event) => event.event),
     ["PreToolUse", "PostToolUse", "PreToolUse", "PostToolUse"],
     "每轮各一对事件，无重复 Pre/Post",
   );

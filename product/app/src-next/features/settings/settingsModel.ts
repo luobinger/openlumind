@@ -321,6 +321,8 @@ export interface SettingsSearchEntry {
   readonly label: string;
   readonly section?: string;
   readonly hint: string;
+  /** 底层偏好仍保留但不渲染的 Next 额外项，不参与可见搜索。 */
+  readonly hidden?: boolean;
   /** 英文显示词条（仅已翻译的设置页有；只提供英文页正文的诚实映射）。 */
   readonly labelKey?: MessageKey;
   readonly hintKey?: MessageKey;
@@ -334,13 +336,13 @@ export const SETTINGS_SEARCH_INDEX: Readonly<
   general: [
     { label: "软件语言", section: "语言", labelKey: "general.language.label", sectionKey: "general.section.language", hintKey: "search.general.language.hint", hint: "默认简体中文；选择后会作为界面、AI 回复和数据工具的全局语言偏好。简体中文 English 语言 language locale" },
     { label: "国家/地区", section: "语言", labelKey: "general.country.label", sectionKey: "general.section.language", hintKey: "search.general.country.hint", hint: "供 AI 与数据工具使用的区域偏好。国家 地区 区域 country region geo" },
-    { label: "后台系统通知", section: "对话", labelKey: "general.notifications.label", sectionKey: "general.section.conversation", hintKey: "search.general.notifications.hint", hint: "桌面窗口失焦时，回复耗时超过 10 秒或出现待审批操作会发送真实系统通知。通知 notification" },
-    { label: "关闭窗口时隐藏到后台", section: "对话", labelKey: "general.closeToBackground.label", sectionKey: "general.section.conversation", hintKey: "search.general.closeToBackground.hint", hint: "桌面生命周期固定保留后台会话，再由宿主隐藏主窗口；关闭窗口 隐藏到后台 后台驻留 窗口关闭" },
+    { label: "后台系统通知", section: "窗口", hidden: true, labelKey: "general.notifications.label", sectionKey: "general.section.window", hintKey: "search.general.notifications.hint", hint: "桌面窗口失焦时，回复耗时超过 10 秒或出现待审批操作会发送真实系统通知。通知 notification" },
+    { label: "关闭窗口时隐藏到后台", section: "窗口", hidden: true, labelKey: "general.closeToBackground.label", sectionKey: "general.section.window", hintKey: "search.general.closeToBackground.hint", hint: "桌面生命周期固定保留后台会话，再由宿主隐藏主窗口；关闭窗口 隐藏到后台 后台驻留 窗口关闭" },
     { label: "显示对话时间线", section: "对话", labelKey: "general.timeline.label", sectionKey: "general.section.conversation", hintKey: "search.general.timeline.hint", hint: "在智能体模式的对话右侧显示时间线。悬停预览消息，点击跳转。时间线 timeline" },
     { label: "显示发送时间", section: "对话", labelKey: "general.sendTime.label", sectionKey: "general.section.conversation", hintKey: "search.general.sendTime.hint", hint: "在你发送的每条消息下方显示发送时间；早期消息未记录时间，不显示。发送时间" },
-    { label: "自动恢复未完成任务", section: "对话", labelKey: "general.autoRecover.label", sectionKey: "general.section.conversation", hintKey: "search.general.autoRecover.hint", hint: "退出或更新后重新打开，自动继续过去 24 小时内中断的那轮任务。连续两次恢复中断后暂停，自动恢复 恢复任务" },
-    { label: "智能体团队", section: "团队", labelKey: "general.team.label", sectionKey: "general.section.team", hintKey: "search.general.team.hint", hint: "开启后，OpenLumind 可将任务拆分给多个子智能体并行处理，多模型并行。团队 多智能体 子智能体 team" },
-    { label: "导入本机偏好", labelKey: "general.import.label", hintKey: "general.import.hint", hint: "离线 JSON 副本 语言 主题 布局 缩放 分组 排序 快捷键" },
+    { label: "自动恢复未完成任务", section: "对话", labelKey: "general.autoRecover.label", sectionKey: "general.section.conversation", hintKey: "search.general.autoRecover.hint", hint: "退出或更新后重新打开，检查并恢复中断的回复草稿，只恢复文本、不自动重新执行工具或命令。连续两次恢复中断后暂停，等你发送消息再继续。自动恢复 恢复草稿 恢复任务" },
+    { label: "智能体团队", section: "团队", labelKey: "general.team.label", sectionKey: "general.section.team", hintKey: "search.general.team.hint", hint: "开启后，OpenLumind 可将任务拆分为多个子智能体并行处理，多模型并行。团队 多智能体 子智能体 team" },
+    { label: "导入本机偏好", hidden: true, labelKey: "general.import.label", hintKey: "general.import.hint", hint: "选择本地存储或快捷键的 JSON 副本（最多 512 KiB）。仅补充语言、外观、布局、分组、排序和快捷键，不改已有值或对话。" },
     { label: "恢复默认", labelKey: "general.reset.label", hintKey: "search.general.reset.hint", hint: "外观和编辑器的选项回到初始值，AI 模型相关的开关不受影响。恢复默认设置 恢复默认 重置 语言 缩放 通知 主题 阅读 编辑器 外观" },
   ],
   appearance: [
@@ -363,39 +365,41 @@ export const SETTINGS_SEARCH_INDEX: Readonly<
     { label: "窗口材质", labelKey: "appearance.windowMaterial.label", hintKey: "search.appearance.windowMaterial.hint", hint: "由当前平台和透明度设置决定。实底模式 原生透明材质 材质 窗口" },
   ],
   editor: [
-    { label: "字体", section: "字体", labelKey: "editor.font.label", sectionKey: "editor.section.font", hintKey: "search.editor.font.hint", hint: "编辑器当前使用运行时等宽字体栈；可选字体尚未暴露设置端口。默认 · 系统等宽栈 SF Mono 字体" },
-    { label: "编辑器字号", section: "字体", labelKey: "editor.fontSize.label", sectionKey: "editor.section.font", hintKey: "search.editor.fontSize.hint", hint: "EditorPanel 当前创建 Monaco 时的真实字号。13 px 编辑器字号 字号 px 字体大小" },
-    { label: "行高", section: "字体", labelKey: "editor.lineHeight.label", sectionKey: "editor.section.font", hintKey: "search.editor.lineHeight.hint", hint: "未显式设置行高，使用 Monaco 自动行高。0 = 自动 行高" },
-    { label: "自动换行", section: "显示", labelKey: "editor.wordWrap.label", sectionKey: "editor.section.display", hintKey: "search.editor.wordWrap.hint", hint: "Monaco 当前未开启自动换行。关闭 自动换行 wrap" },
-    { label: "Tab 宽度", section: "显示", labelKey: "editor.tabSize.label", sectionKey: "editor.section.display", hintKey: "search.editor.tabSize.hint", hint: "EditorPanel 当前固定创建参数。Tab 宽度 缩进 2" },
-    { label: "显示空白字符", section: "显示", labelKey: "editor.renderWhitespace.label", sectionKey: "editor.section.display", hintKey: "search.editor.renderWhitespace.hint", hint: "未覆盖 Monaco 默认值。不显示 显示空白字符 仅选区 空白字符" },
-    { label: "光标动画", section: "显示", labelKey: "editor.cursorBlinking.label", sectionKey: "editor.section.display", hintKey: "search.editor.cursorBlinking.hint", hint: "使用 Monaco 默认闪烁。闪烁 平滑 光标动画" },
-    { label: "代码缩略图", section: "显示", labelKey: "editor.minimap.label", sectionKey: "editor.section.display", hintKey: "search.editor.minimap.hint", hint: "EditorPanel 明确传入 minimap.enabled=false。关闭 代码缩略图 minimap 缩略图" },
-    { label: "粘性滚动", section: "显示", labelKey: "editor.stickyScroll.label", sectionKey: "editor.section.display", hintKey: "search.editor.stickyScroll.hint", hint: "当前使用 Monaco 默认值。开启 粘性滚动 sticky" },
-    { label: "括号配对着色", section: "显示", labelKey: "editor.bracketPairColorization.label", sectionKey: "editor.section.display", hintKey: "search.editor.bracketPairColorization.hint", hint: "当前使用 Monaco 默认值。开启 括号配对着色 括号配对 着色" },
-    { label: "自动保存", section: "自动处理", labelKey: "editor.autosave.label", sectionKey: "editor.section.automation", hintKey: "search.editor.autosave.hint", hint: "当前为手动保存（⌘S）与冲突保护；缺少自动保存间隔与失焦保存端口。手动保存 自动保存 保存" },
-    { label: "自动改写标识符拼写", section: "自动处理", labelKey: "editor.rewriteIdentifiers.label", sectionKey: "editor.section.automation", hintKey: "search.editor.rewriteIdentifiers.hint", hint: "缺少 edit_rewrite 策略开关与编辑器写回确认端口。把只和关键字差一个字母的词改掉。自动改写 标识符 拼写 关键字" },
-    { label: "AI 自动翻译中文标识符", section: "自动处理", labelKey: "editor.translateIdentifiers.label", sectionKey: "editor.section.automation", hintKey: "search.editor.translateIdentifiers.hint", hint: "缺少显式启用开关、预览与回滚端口。让模型把中文标识符翻成英文名，每次都会调用模型。自动保存 翻译 中文标识符 AI 模型" },
-    { label: "编辑器灰字补全", section: "自动处理", labelKey: "editor.inlineCompletion.label", sectionKey: "editor.section.automation", hintKey: "search.editor.inlineCompletion.hint", hint: "缺少 inline completion 服务与隐私档位联动。停止打字后，把光标附近的代码发给模型，补出灰色的建议。灰字补全 补全 建议 模型" },
-    { label: "终端字号", section: "终端", labelKey: "editor.terminalFontSize.label", sectionKey: "editor.section.terminal", hintKey: "search.editor.terminalFontSize.hint", hint: "TerminalPanel 创建 xterm 时的真实值。13 px 终端字号 字号" },
-    { label: "终端行高", section: "终端", labelKey: "editor.terminalLineHeight.label", sectionKey: "editor.section.terminal", hintKey: "search.editor.terminalLineHeight.hint", hint: "TerminalPanel 创建 xterm 时的真实值。1.4 终端行高 行高" },
-    { label: "回滚行数", section: "终端", labelKey: "editor.scrollback.label", sectionKey: "editor.section.terminal", hintKey: "search.editor.scrollback.hint", hint: "TerminalPanel 当前固定 scrollback，尚未接入设置端口。终端往上翻最多能看到多少行。3,500 行 回滚行数 回滚 行数 scrollback 终端" },
+    { label: "字体", section: "字体", labelKey: "editor.font.label", sectionKey: "editor.section.font", hintKey: "search.editor.font.hint", hint: "选择代码编辑器使用的等宽字体。默认 SF Mono 字体" },
+    { label: "编辑器字号", section: "字体", labelKey: "editor.fontSize.label", sectionKey: "editor.section.font", hintKey: "search.editor.fontSize.hint", hint: "控制代码编辑器的字号。px 编辑器字号 字体大小" },
+    { label: "行高", section: "字体", labelKey: "editor.lineHeight.label", sectionKey: "editor.section.font", hintKey: "search.editor.lineHeight.hint", hint: "控制代码编辑器的行高。0 = 自动 行高" },
+    { label: "自动换行", section: "显示", labelKey: "editor.wordWrap.label", sectionKey: "editor.section.display", hintKey: "search.editor.wordWrap.hint", hint: "控制长行是否以及如何换行。关闭 开启 按列 有界 自动换行 wrap" },
+    { label: "Tab 宽度", section: "显示", labelKey: "editor.tabSize.label", sectionKey: "editor.section.display", hintKey: "search.editor.tabSize.hint", hint: "控制一个缩进档位显示的列数。Tab 宽度 缩进" },
+    { label: "显示空白字符", section: "显示", labelKey: "editor.renderWhitespace.label", sectionKey: "editor.section.display", hintKey: "search.editor.renderWhitespace.hint", hint: "控制空格和制表符的显示范围。不显示 仅边界 仅选区 仅行尾 全部 空白字符" },
+    { label: "光标动画", section: "显示", labelKey: "editor.cursorBlinking.label", sectionKey: "editor.section.display", hintKey: "search.editor.cursorBlinking.hint", hint: "控制编辑光标闪烁时的动画。闪烁 平滑 渐隐 展开 常亮 光标" },
+    { label: "代码缩略图", section: "显示", labelKey: "editor.minimap.label", sectionKey: "editor.section.display", hintKey: "search.editor.minimap.hint", hint: "显示或隐藏代码缩略图。代码缩略图 minimap 缩略图" },
+    { label: "粘性滚动", section: "显示", labelKey: "editor.stickyScroll.label", sectionKey: "editor.section.display", hintKey: "search.editor.stickyScroll.hint", hint: "滚动时固定显示当前作用域标题。粘性滚动 sticky" },
+    { label: "括号配对着色", section: "显示", labelKey: "editor.bracketPairColorization.label", sectionKey: "editor.section.display", hintKey: "search.editor.bracketPairColorization.hint", hint: "用不同颜色区分成对括号。括号配对着色 括号配对 着色" },
+    { label: "自动保存", section: "自动处理", labelKey: "editor.autosave.label", sectionKey: "editor.section.automation", hintKey: "search.editor.autosave.hint", hint: "停止输入后自动保存；外部修改冲突仍会阻止覆盖。自动保存 手动保存 保存" },
+    { label: "自动改写标识符拼写", section: "自动处理", labelKey: "editor.rewriteIdentifiers.label", sectionKey: "editor.section.automation", hintKey: "search.editor.rewriteIdentifiers.hint", hint: "打字停顿后，把和关键字只差一个字母的词改掉。默认关闭，分不出拼错的关键字和有意的短变量名。自动改写 标识符 拼写 关键字" },
+    { label: "AI 自动翻译中文标识符", section: "自动处理", labelKey: "editor.translateIdentifiers.label", sectionKey: "editor.section.automation", hintKey: "search.editor.translateIdentifiers.hint", hint: "打字停顿后，让模型把代码里的中文标识符翻成英文名并改写，每次都会调用模型并计费。自动保存 翻译 中文标识符 AI 模型" },
+    { label: "编辑器灰字补全", section: "自动处理", labelKey: "editor.inlineCompletion.label", sectionKey: "editor.section.automation", hintKey: "search.editor.inlineCompletion.hint", hint: "停止打字后，把光标附近的代码发给模型，补出灰色的建议，按 Tab 接受。灰字补全 补全 建议 模型" },
+    { label: "终端字号", section: "终端", hidden: true, labelKey: "editor.terminalFontSize.label", sectionKey: "editor.section.terminal", hintKey: "search.editor.terminalFontSize.hint", hint: "控制集成终端的字号。px 终端字号 字号" },
+    { label: "终端行高", section: "终端", hidden: true, labelKey: "editor.terminalLineHeight.label", sectionKey: "editor.section.terminal", hintKey: "search.editor.terminalLineHeight.hint", hint: "控制集成终端的行间距。终端行高 行高" },
+    { label: "回滚行数", section: "终端", labelKey: "editor.scrollback.label", sectionKey: "editor.section.terminal", hintKey: "search.editor.scrollback.hint", hint: "控制终端最多保留的历史行数。终端往上翻最多能看到多少行。回滚行数 回滚 行数 scrollback 终端" },
   ],
   agent: [
     { label: "说话风格", section: "说话时", labelKey: "agent.speakingStyle.label", sectionKey: "agent.section.speaking", hintKey: "search.agent.speakingStyle.hint", hint: "AI 跟你说话的方式：照现在这样、更像真人，或者再带上梗和玩笑。标准 自然 活泼 说话风格 语气 风格" },
-    { label: "改动前审批", section: "干活时", labelKey: "agent.approval.label", sectionKey: "agent.section.working", hintKey: "search.agent.approval.hint", hint: "写文件、删除、运行命令前先问你。自动 / 询问 / 严格三档默认审批模式与高危命令拦截在隐私与安全页签保存。审批 改动前审批 门禁 审批队列 自动 询问 严格 approval command dangerous" },
-    { label: "直接改时先判风险", section: "干活时", labelKey: "agent.riskCheck.label", sectionKey: "agent.section.working", hintKey: "search.agent.riskCheck.hint", hint: "不需要审批时，跑命令、删除、推送、碰项目外面这类步骤，先让当前模型看一眼：有风险的拦下、把原因告诉智能体。未接入 风险 拦截 模型" },
-    { label: "实时跟随", section: "干活时", labelKey: "agent.follow.label", sectionKey: "agent.section.working", hintKey: "search.agent.follow.hint", hint: "开启后，智能体干活时会自动打开相关文件、终端或面板，让你看到每一步。未接入 跟随 自动跟随" },
-    { label: "新任务", section: "干活时", labelKey: "agent.newTask.label", sectionKey: "agent.section.working", hintKey: "search.agent.newTask.hint", hint: "你让 AI 做一件和这段对话无关的新活时怎么办。每次问我 总在当前会话做 总开新会话 新任务 新会话" },
+    { label: "改动前审批", section: "干活时", labelKey: "agent.approval.label", sectionKey: "agent.section.working", hintKey: "search.agent.approval.hint", hint: "开启后写文件、删除、运行命令前先问；关闭后进入自动模式，高危命令拦截仍生效。自动 / 询问 / 严格三档可在隐私与安全页签保存。审批 改动前审批 门禁 审批队列 自动 询问 严格 approval command dangerous" },
+    { label: "直接改时先判风险", section: "干活时", labelKey: "agent.riskCheck.label", sectionKey: "agent.section.working", hintKey: "search.agent.riskCheck.hint", hint: "不需要审批时，跑命令、删除、推送、碰项目外面这类步骤，先让当前模型看一眼：有风险的拦下、把原因告诉智能体；连着拦了几次后照常执行。风险 拦截 模型 预审" },
+    { label: "实时跟随", section: "干活时", labelKey: "agent.follow.label", sectionKey: "agent.section.working", hintKey: "search.agent.follow.hint", hint: "开启后，智能体修改文件时自动在编辑器和文件树中定位，启动可见终端任务时自动展开终端。跟随 自动跟随 live follow" },
+    { label: "新任务", section: "干活时", hidden: true, labelKey: "agent.newTask.label", sectionKey: "agent.section.working", hintKey: "search.agent.newTask.hint", hint: "你让 AI 做一件和这段对话无关的新活时怎么办。每次问我 总在当前会话做 总开新会话 新任务 新会话" },
     { label: "主动性", section: "干活时", labelKey: "agent.initiative.label", sectionKey: "agent.section.working", hintKey: "search.agent.initiative.hint", hint: "AI 在你说的之外多做多少。中（默认） 高 主动性" },
-    { label: "Git", section: "干活时", labelKey: "agent.git.label", sectionKey: "agent.section.working", hintKey: "search.agent.git.hint", hint: "智能体提交、推送、开 PR 之前问不问你。单个会话可以在 Git 窗格最底下另设。Git 提交 推送 PR 审批 不问" },
+    { label: "Git", section: "干活时", labelKey: "agent.git.label", sectionKey: "agent.section.working", hintKey: "search.agent.git.hint", hint: "智能体提交、推送、开 PR 之前问不问你。每一步都问 推送前问 不问 Git 提交 推送 PR 审批" },
     { label: "提交署名", section: "干活时", labelKey: "agent.coauthor.label", sectionKey: "agent.section.working", hintKey: "search.agent.coauthor.hint", hint: "AI 建的提交和 PR 里署上 OpenLumind。提交署名 Co-authored-by 署名 提交" },
+    { label: "它能用的连接", section: "它能用的连接", labelKey: "agent.connections.label", sectionKey: "agent.section.connections", hintKey: "search.agent.connections.hint", hint: "接上的每个服务（邮箱、日历……）：服务声明只读的工具一直能用；会发送或修改东西的，由你定它能做到哪一步。连接 服务权限 邮箱 日历 MCP" },
     { label: "动态工作流", section: "工作流", labelKey: "agent.dynamicWorkflow.label", sectionKey: "agent.section.workflow", hintKey: "search.agent.dynamicWorkflow.hint", hint: "让 AI 一次编排一批智能体去做。动态工作流 编排 智能体 工作流" },
     { label: "ultracode 关键词", section: "工作流", labelKey: "agent.ultracode.label", sectionKey: "agent.section.workflow", hintKey: "search.agent.ultracode.hint", hint: "消息里写 ultracode，这一轮就编排一批智能体去做。ultracode 关键词 工作流" },
     { label: "工作流规模", section: "工作流", labelKey: "agent.workflowScale.label", sectionKey: "agent.section.workflow", hintKey: "search.agent.workflowScale.hint", hint: "AI 写工作流时一次大约派几个智能体。中（10 个以内） 工作流规模 规模 子智能体" },
-    { label: "留下来的工作树", section: "留下来的工作树", labelKey: "agent.worktrees.label", sectionKey: "agent.section.worktrees", hintKey: "search.agent.worktrees.hint", hint: "会话、子智能体在这个文件夹里开的工作树，还在磁盘上的都在这里。未接入 工作树 worktree 清理" },
-    { label: "每天一张提醒卡", labelKey: "agent.dailyReminder.label", hintKey: "search.agent.dailyReminder.hint", hint: "开着时，对话区那句「接下来做什么？」下面列出最近停在半路的活、昨天以来跑过的定时任务。不推通知。提醒卡 提醒 定时任务 停在半路" },
-    { label: "它能用的连接", labelKey: "agent.connections.label", hintKey: "search.agent.connections.hint", hint: "接上的每个服务（邮箱、日历……）：服务声明只读的工具一直能用；会发送或修改东西的，由你定它能做到哪一步。连接 服务权限 邮箱 日历 MCP" },
+    { label: "留下来的工作树", section: "留下来的工作树", labelKey: "agent.worktrees.label", sectionKey: "agent.section.worktrees", hintKey: "search.agent.worktrees.hint", hint: "会话、子智能体在这个文件夹里开的工作树，还在磁盘上的都在这里。可以删除并清理。工作树 worktree 清理 删除" },
+    { label: "每天一张提醒卡", section: "替你盯着的", labelKey: "agent.dailyReminder.label", sectionKey: "agent.section.watching", hintKey: "search.agent.dailyReminder.hint", hint: "开着时，对话区那句「接下来做什么？」下面列出最近停在半路的活、昨天以来跑过的定时任务。不推通知。提醒卡 提醒 定时任务 停在半路" },
+    { label: "停在半路的活", section: "替你盯着的", labelKey: "agent.pendingDrafts.label", sectionKey: "agent.section.watching", hintKey: "agent.pendingDrafts.hint", hint: "最近断开、还没写完的回复草稿。恢复只还原文本，不自动执行工具。" },
+    { label: "定时任务", section: "替你盯着的", labelKey: "agent.schedules.label", sectionKey: "agent.section.watching", hintKey: "agent.schedules.hint", hint: "后台定时槽的真实运行状态。" },
   ],
   security: [
     { label: "保护公司资料", section: "公司资料保护", labelKey: "security.companyData.label", sectionKey: "security.section.companyData", hintKey: "search.security.companyData.hint", hint: "开启后打码更严，你列出的文件也不会发给云端模型。关着时照常打码密钥、口令和敏感词。公司资料保护 打码 密钥 敏感词 云端模型" },
@@ -571,7 +575,8 @@ export function searchSettings(
     const displayTitle = localizeSettingsTabTitle(tab, locale);
     // 有静态行表的页只按页名给整页入口（避免描述里的通用词把整页入口刷屏，对齐原版）；
     // 宿主装配的自定义页没有行表，改为标题 + 描述 + 关键词整体检索；英文查询额外检索关键词。
-    const hasItemIndex = (SETTINGS_SEARCH_INDEX[tab.id]?.length ?? 0) > 0;
+    const visibleEntries = (SETTINGS_SEARCH_INDEX[tab.id] ?? []).filter((entry) => !entry.hidden);
+    const hasItemIndex = visibleEntries.length > 0;
     const usePageMeta = !hasItemIndex || WHOLE_PAGE_KEYWORD_TABS.has(tab.id) || latinQuery;
     const pageText = [
       tab.title,
@@ -589,7 +594,8 @@ export function searchSettings(
   for (const tab of tabs) {
     const start = results.length;
     const displayTitle = localizeSettingsTabTitle(tab, locale);
-    for (const entry of SETTINGS_SEARCH_INDEX[tab.id] ?? []) {
+    const visibleEntries = (SETTINGS_SEARCH_INDEX[tab.id] ?? []).filter((entry) => !entry.hidden);
+    for (const entry of visibleEntries) {
       const localized = localizeSettingsSearchEntry(tab.id, displayTitle, entry, locale);
       if (!tokens.every((token) => localized.searchText.includes(token))) continue;
       const section = localized.section;

@@ -153,7 +153,7 @@ const MODELS_ENTRIES: readonly SettingsItemSearchEntry[] = Object.freeze([
   {
     anchor: "models:tab:editor",
     label: "新增自定义模型",
-    hint: "新增或编辑自定义模型的页签：填写显示名称、协议、上下文窗口、服务基址与密钥。custom model editor",
+    hint: "新增或编辑自定义模型的页签：填写显示名称、分组、上游模型、协议、上下文窗口、服务基址、代理与密钥。custom model editor",
     tab: "editor",
   },
   {
@@ -189,6 +189,20 @@ const MODELS_ENTRIES: readonly SettingsItemSearchEntry[] = Object.freeze([
     tab: "editor",
   },
   {
+    anchor: "models:field:group",
+    label: "模型分组",
+    section: "新增自定义模型",
+    hint: "自定义模型在模型列表里的分组名称；留空使用默认分组。model group",
+    tab: "editor",
+  },
+  {
+    anchor: "models:field:upstreamModel",
+    label: "上游模型 ID",
+    section: "新增自定义模型",
+    hint: "真正发往上游接口的模型名；留空时回退为显示名称。upstream model id",
+    tab: "editor",
+  },
+  {
     anchor: "models:field:protocol",
     label: "协议类型",
     section: "新增自定义模型",
@@ -210,10 +224,24 @@ const MODELS_ENTRIES: readonly SettingsItemSearchEntry[] = Object.freeze([
     tab: "editor",
   },
   {
+    anchor: "models:field:proxy",
+    label: "网络代理",
+    section: "新增自定义模型",
+    hint: "访问上游模型服务时使用的 HTTP 代理地址；留空表示不使用代理。network proxy",
+    tab: "editor",
+  },
+  {
     anchor: "models:field:apiKey",
     label: "API 密钥",
     section: "新增自定义模型",
     hint: "模型上游 API 密钥，仅存入本机 0600 凭据库，不落盘明文。api key secret vault",
+    tab: "editor",
+  },
+  {
+    anchor: "models:field:apiKeyReveal",
+    label: "显示 API 密钥",
+    section: "新增自定义模型",
+    hint: "切换 API 密钥输入框的明文与掩码显示；不会回显已存密钥。reveal hide api key",
     tab: "editor",
   },
   {

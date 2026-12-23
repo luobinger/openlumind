@@ -3,6 +3,8 @@
  * 依赖边界：纯 TS，不依赖 React、DOM 或 app/features，供全局分发器与设置页共用。
  */
 
+import { isImeComposing } from "../../shared/keyboard";
+
 export const DISABLED_BINDING = "__none__" as const;
 export const KEYBINDINGS_STORE_KEY = "openlumind.keybindings.v1";
 export const KEYBINDINGS_BROWSER_STORAGE_KEY = KEYBINDINGS_STORE_KEY;
@@ -303,7 +305,7 @@ export function keyboardEventToShortcutCombo(
   event: ShortcutEventLike,
   platform?: ShortcutPlatform,
 ): string | null {
-  if (!event || event.isComposing || event.keyCode === 229) {
+  if (!event || isImeComposing(event)) {
     return null;
   }
   const rawKey = String(event.key ?? "");
@@ -476,7 +478,7 @@ export function resolveShortcutActionId(
   bindings: Readonly<Record<string, string>>,
   platform?: ShortcutPlatform,
 ): string | null {
-  if (!event || event.defaultPrevented || event.isComposing || event.keyCode === 229) {
+  if (!event || event.defaultPrevented || isImeComposing(event)) {
     return null;
   }
   for (const combo of keyboardEventComboCandidates(event, platform)) {

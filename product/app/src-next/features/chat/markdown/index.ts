@@ -3,6 +3,14 @@
  */
 
 export { MarkdownView, type MarkdownViewProps } from "./MarkdownView";
+export { CodeBlockCard, type CodeBlockCardProps } from "./CodeBlockCard";
+export {
+  CODE_BLOCK_FOLD_LINES,
+  countCodeBlockLines,
+  isFoldableCodeBlock,
+  nextCodeBlockFoldIntent,
+  resolveCodeBlockCollapsed,
+} from "./codeBlockFold";
 export {
   parseInlines,
   parseMarkdown,

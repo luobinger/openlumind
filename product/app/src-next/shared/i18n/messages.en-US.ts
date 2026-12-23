@@ -6,6 +6,7 @@
  * are intentionally absent and are marked untranslated in SettingsPage / GeneralTab.
  */
 import type { MessageKey } from "./messages.zh-CN";
+import { enUSAppearance } from "./messages.en-US.appearance";
 
 export const enUS: Record<MessageKey, string> = {
   // ---- Settings shell / shared primitives ----
@@ -18,6 +19,8 @@ export const enUS: Record<MessageKey, string> = {
   "settings.clearSearch": "Clear search",
   "settings.searchResultsAria": "Search results",
   "settings.noResults": "No matching settings",
+  "sections.learnMore": "Learn more",
+  "sections.learnLess": "Collapse",
   "settings.pagesAria": "Settings pages",
   "settings.railExpandAria": "Expand settings navigation",
   "settings.railCollapseAria": "Collapse settings navigation",
@@ -107,10 +110,11 @@ export const enUS: Record<MessageKey, string> = {
     "Language, region, conversation timeline, agent team, and reset to defaults.",
   "general.section.language": "Language",
   "general.section.conversation": "Conversation",
+  "general.section.window": "Window",
   "general.section.team": "Team",
   "general.language.label": "Software language",
   "general.language.hint":
-    "Simplified Chinese by default. Your choice applies immediately and becomes the global preference for AI replies and tool descriptions. Only Simplified Chinese and English are offered: English currently covers General settings, Appearance, Editor, Agent, Privacy & Security, Shortcuts, Office, Labs, About, the settings shell, and the workbench core; other settings pages and some panels remain in Chinese.",
+    "English covers General, Appearance, Editor, Agent, Privacy & Security, Shortcuts, Office, Labs, About and the core workbench. Some other settings pages and some panels remain in Chinese.",
   "general.language.option.zh": "简体中文 (zh-CN)",
   "general.language.option.en": "English (en-US)",
   "general.language.saved":
@@ -119,7 +123,9 @@ export const enUS: Record<MessageKey, string> = {
   "general.language.hostSyncFailed": "Failed to sync the language setting to the host: {message}",
   "general.country.label": "Country/Region",
   "general.country.hint":
-    "Regional preference for AI and data tools. ui_geo_country can read the real region, but saving a regional preference is not supported yet.",
+    "Detected from the system time zone by default, or choose a region manually for later AI and data-tool preferences.",
+  "general.country.option.auto": "Auto (system region) · {country}",
+  "general.country.saved": "Country/region preference saved.",
   "general.notifications.label": "Background system notifications",
   "general.notifications.hint":
     "When the desktop window is unfocused, sends a real system notification if a reply takes over 10 seconds or an approval is pending.",
@@ -127,21 +133,25 @@ export const enUS: Record<MessageKey, string> = {
   "general.notifications.disabled": "Background system notifications disabled.",
   "general.closeToBackground.label": "Keep running in background when window closes",
   "general.closeToBackground.hint":
-    "The next desktop lifecycle always keeps background sessions alive and lets the host hide the main window; there is no preference port to turn it off yet.",
+    "The app continues running after the main window closes.",
   "general.closeToBackground.value": "Fixed on at runtime",
   "general.timeline.label": "Show conversation timeline",
   "general.timeline.hint":
-    "Shows a timeline to the right of the conversation in Agent mode, with hover previews and click-to-jump. ChatStreamView does not consume a timeline preference yet, and there is no right-side timeline view.",
+    "In Agent layout, hover over the timeline to preview a message or click to jump to it.",
   "general.sendTime.label": "Show sent time",
   "general.sendTime.hint":
-    "Shows the sent time under each of your messages; earlier messages have no recorded time and do not show one. Message data does not persist per-message sent timestamps, so no real switch can be offered.",
+    "Show the time below your messages when a timestamp was recorded.",
   "general.autoRecover.label": "Auto-resume unfinished tasks",
   "general.autoRecover.hint":
-    "Reopening after exit or update would continue a task interrupted within the last 24 hours. Stream draft recovery exists, but the 24-hour recovery queue and pause-after-two-interruptions state machine do not.",
+    "Automatically restores interrupted reply drafts in the current session after reopening; after two interrupted resumes it pauses and waits for you.",
+  "general.autoRecover.detail":
+    "After exit or update, reopening checks for and restores interrupted reply drafts. It only restores the text already written and never re-runs tools or commands automatically, preventing duplicate side effects after a restart. After two interrupted resumes it pauses until you send another message.",
   "general.autoRecover.value": "Partial support",
   "general.team.label": "Agent team",
   "general.team.hint":
-    "When enabled, OpenLumind can split tasks across multiple subagents in parallel. next has a subagent runtime, but not the original team orchestration, member roles, or team view settings.",
+    "When enabled, OpenLumind can split work across parallel subagents.",
+  "general.team.detail":
+    "When enabled, the main agent coordinates each conversation: splittable work is delegated to team members (subagents) in parallel, while questions and single small edits stay with the main agent. Parallel members cost more than a single agent. When off, subagent delegation tools are no longer offered to the model and the agent returns to working alone.",
   "general.import.label": "Import local preferences",
   "general.import.hint": "Choose a JSON copy of local storage or shortcuts (up to 512 KiB). Only missing language, appearance, layout, grouping, sorting and shortcuts are imported. Conversations are untouched.",
   "general.import.button": "Choose copy",
@@ -149,7 +159,9 @@ export const enUS: Record<MessageKey, string> = {
   "general.import.error": "Import incomplete. Check the file format, size and storage access. Select the same copy to resume.",
   "general.reset.label": "Reset to defaults",
   "general.reset.hint":
-    "Resets appearance and editor options to their initial values without affecting AI-related switches. Currently restores the connected language, zoom, notification, theme, and reading defaults; shortcuts and unconnected items are unaffected.",
+    "Appearance and editor options return to their defaults. AI-related switches are not affected.",
+  "general.reset.detail":
+    "Language, region, zoom, theme, layout, reading, fonts and editor options return to their defaults. The Agent team switch on this page, switches on the Agent, Privacy and security, and Computer use pages, the model configuration above, and shortcuts are not affected.",
   "general.reset.button": "Reset to defaults",
   "general.reset.status": "Restored defaults for the connected options.",
 
@@ -167,138 +179,14 @@ export const enUS: Record<MessageKey, string> = {
   "search.general.sendTime.hint":
     "Shows a sent time under each of your messages; earlier messages have no recorded timestamp and omit it. 发送时间",
   "search.general.autoRecover.hint":
-    "Reopens and continues a task interrupted within 24 hours after exit or update, pausing after two interruptions. 自动恢复 恢复任务",
+    "After exit or update, reopening checks for and restores interrupted reply drafts. It only restores text and never re-runs tools or commands. Pauses after two interrupted resumes until you send another message. 自动恢复 恢复草稿 恢复任务",
   "search.general.team.hint":
     "When enabled, OpenLumind can split work across parallel subagents with multiple models. 团队 多智能体 子智能体 team",
   "search.general.reset.hint":
     "Resets appearance and editor options to defaults without touching AI model switches. 恢复默认设置 恢复默认 重置 语言 缩放 通知 主题 阅读 编辑器 外观",
 
-  // ---- Appearance settings ----
-  "appearance.description":
-    "Choose the app's light or dark appearance from the thumbnails; clicking applies it to the whole IDE immediately.",
-  "appearance.section.reading": "Reading typography",
-  "appearance.section.layout": "Interface mode",
-  "appearance.section.companion": "Desktop companion",
-  "appearance.section.appIcon": "App icon",
-  "appearance.section.skin": "App skin",
-  "appearance.theme.light": "Light",
-  "appearance.theme.dark": "Dark",
-  "appearance.bodyFontSize.label": "Body font size",
-  "appearance.bodyFontSize.hint":
-    "Font size for chat body text and AI replies (14–20 px).",
-  "appearance.readingSettings.label": "Reading settings",
-  "appearance.readingSettings.hint":
-    "Body font, reading density, width, line height, paragraph spacing, palette, and code theme.",
-  "appearance.readingSettings.button": "Reading settings · {font} · {size} px",
-  "appearance.step.decrease": "Decrease {label}",
-  "appearance.step.increase": "Increase {label}",
-  "appearance.step.valueAria": "{label} (px)",
-  "appearance.layout.label": "Layout",
-  "appearance.layout.hint":
-    "Editor arranges files, editor, and assistant side by side; Agent centers the conversation and opens files and terminal on demand.",
-  "appearance.layout.option.ide.label": "Editor",
-  "appearance.layout.option.ide.description":
-    "Files, editor, and assistant side by side",
-  "appearance.layout.option.desktop.label": "Agent",
-  "appearance.layout.option.desktop.description":
-    "Conversation first; files and terminal open on demand",
-  "appearance.newLook.label": "New look",
-  "appearance.newLook.hint":
-    "This version uses the new workbench; switching to the previous version is not supported yet.",
-  "appearance.newLook.badge": "Fixed on",
-  "appearance.uiZoom.label": "Interface zoom",
-  "appearance.uiZoom.hint":
-    "Scales all interface content up or down and applies immediately when selected.",
-  "appearance.openingAnimation.label": "Opening animation",
-  "appearance.openingAnimation.hint":
-    "Playing an animation on first launch is not supported yet.",
-  "appearance.replayIntro.label": "Replay intro",
-  "appearance.replayIntro.hint":
-    "Replaying the layout tour and opening animation is not supported yet.",
-  "appearance.companion.show.label": "Show desktop companion",
-  "appearance.companion.show.hint": "This version has no desktop pet.",
-  "appearance.companion.workshop.label": "Desktop companion workshop",
-  "appearance.companion.workshop.hint":
-    "Switching characters and independent desktop display are not supported yet.",
-  "appearance.companion.weather.label": "Weather",
-  "appearance.companion.weather.hint": "Weather linkage is not supported yet.",
-  "appearance.companion.reminders.label": "Reminders",
-  "appearance.companion.reminders.hint":
-    "Custom reminder actions are not supported yet.",
-  "appearance.appIcon.label": "App icon",
-  "appearance.appIcon.hint":
-    "Currently uses the OpenLumind icon; customization is not supported yet.",
-  "appearance.skin.label": "Custom app skin",
-  "appearance.skin.hint":
-    "Custom backgrounds and transparency are not supported yet.",
-  "appearance.followSystem.label": "Follow system",
-  "appearance.followSystem.hintSystem":
-    "Appearance currently follows the system.",
-  "appearance.followSystem.hintManual":
-    "Currently using the manually selected appearance.",
-  "appearance.windowMaterial.label": "Window material",
-  "appearance.windowMaterial.hint":
-    "Determined by the current platform and transparency settings.",
-  "appearance.windowMaterial.native": "Native transparent material",
-  "appearance.windowMaterial.solid": "Solid background mode",
-  "appearance.readingDialog.title": "Reading settings",
-  "appearance.readingDialog.subtitle": "Shared by IDE and Agent",
-  "appearance.readingDialog.reset": "Reset to defaults",
-  "appearance.readingDialog.done": "Done",
-  "appearance.field.font": "Body font",
-  "appearance.field.size": "Font size",
-  "appearance.field.density": "Reading density",
-  "appearance.field.width": "Reading width",
-  "appearance.field.leading": "Line height",
-  "appearance.field.gap": "Paragraph spacing",
-  "appearance.field.palette": "Text palette",
-  "appearance.field.codeTheme": "Code theme",
-  "appearance.suffix.px": " px",
-  "appearance.suffix.width": " chars",
-  "appearance.suffix.leading": "×",
-  "appearance.density.compact": "Compact",
-  "appearance.density.standard": "Standard",
-  "appearance.density.comfortable": "Comfortable",
-  "appearance.density.custom": "Custom",
-  "appearance.font.system": "System sans-serif",
-  "appearance.font.songti": "Songti serif",
-  "appearance.font.kaiti": "Kaiti serif",
-  "appearance.palette.rose": "Pine Smoke Rose",
-  "appearance.palette.teal": "Misty Teal",
-  "appearance.palette.caramel": "Cashmere Caramel",
-  "appearance.palette.mono": "Monochrome",
-  "appearance.codeTheme.follow": "Follow interface",
-  "appearance.codeTheme.porcelain": "Porcelain White",
-  "appearance.codeTheme.graphite": "Graphite",
-  "appearance.preview.aria": "Typography sample",
-  "appearance.preview.label": "Live preview · Sample",
-  "appearance.preview.title": "Pump station flow retest",
-  "appearance.preview.p1a":
-    "Retest result: at the same outlet pressure, the second flow reading dropped by ",
-  "appearance.preview.p1b":
-    ", and the oil temperatures of the two runs differed by 8 °C.",
-  "appearance.preview.h2": "How to rule out temperature effects",
-  "appearance.preview.h3": "Retest order",
-  "appearance.preview.p2a":
-    "Unify the test conditions first, then compare flow at different oil temperatures. ",
-  "appearance.preview.p2mark": "Key finding",
-  "appearance.preview.p2b":
-    " should be judged against the test records; ",
-  "appearance.preview.p2em": "temperature rise",
-  "appearance.preview.p2c": " cannot be ignored.",
-  "appearance.preview.li1":
-    "After verifying the shaft speed (±0.2% accuracy), keep it consistent across both runs.",
-  "appearance.preview.li2":
-    "Record the flow once the oil temperature stabilizes.",
-  "appearance.preview.quote":
-    "A difference between two flow readings alone cannot prove the pump is worn.",
-  "appearance.preview.th.condition": "Condition",
-  "appearance.preview.th.temperature": "Temperature",
-  "appearance.preview.th.flow": "Flow",
-  "appearance.preview.td.initial": "Initial run",
-  "appearance.preview.td.retest": "Retest",
-  "appearance.preview.p3a": "Use ",
-  "appearance.preview.p3b": " to recalculate the difference.",
+  // ---- Appearance settings (split into messages.en-US.appearance.ts) ----
+  ...enUSAppearance,
 
   // ---- Search index (appearance rows) ----
   "search.appearance.light.hint":
@@ -337,103 +225,114 @@ export const enUS: Record<MessageKey, string> = {
     "Custom backgrounds and transparency are not supported yet. 暂不支持自定义背景图和透明度。软件皮肤 皮肤 背景图 透明度 自定义软件皮肤 app skin",
 
   // ---- Editor settings ----
-  "editor.description":
-    "Font, display, and automation for the code editor. These show the real fixed runtime values; writable preference ports are not connected yet.",
+  "editor.description": "Font, display, and automation for the code editor.",
   "editor.section.font": "Font",
   "editor.section.display": "Display",
   "editor.section.automation": "Automation",
   "editor.section.terminal": "Terminal",
   "editor.font.label": "Font",
-  "editor.font.hint":
-    "The editor currently uses the runtime monospace font stack; selectable fonts have no settings port yet.",
-  "editor.font.value": "Default · system monospace stack",
+  "editor.font.hint": "Choose the monospace font used by the code editor.",
+  "editor.font.option.default": "Default · SF Mono",
+  "editor.font.value": "Default · SF Mono",
+  "editor.unit.px": "px",
   "editor.fontSize.label": "Editor font size",
-  "editor.fontSize.hint":
-    "The real font size EditorPanel uses when creating Monaco.",
+  "editor.fontSize.hint": "Controls the code editor font size.",
   "editor.lineHeight.label": "Line height",
-  "editor.lineHeight.hint":
-    "No line height is set explicitly; Monaco uses automatic line height.",
+  "editor.lineHeight.hint": "0 = Auto",
   "editor.lineHeight.value": "0 · Auto",
   "editor.wordWrap.label": "Word wrap",
-  "editor.wordWrap.hint": "Monaco does not enable word wrap right now.",
+  "editor.wordWrap.hint": "Controls whether and how long lines wrap.",
   "editor.wordWrap.value": "Off",
+  "editor.wordWrap.off": "Off",
+  "editor.wordWrap.on": "On",
+  "editor.wordWrap.column": "Wrap at column",
+  "editor.wordWrap.bounded": "Bounded wrap",
   "editor.tabSize.label": "Tab width",
-  "editor.tabSize.hint": "Fixed creation parameter in EditorPanel.",
+  "editor.tabSize.hint": "Controls how many columns each indentation level spans.",
   "editor.renderWhitespace.label": "Show whitespace",
-  "editor.renderWhitespace.hint": "Monaco default is not overridden.",
-  "editor.renderWhitespace.value": "Hidden",
+  "editor.renderWhitespace.hint": "Controls where spaces and tabs are shown.",
+  "editor.renderWhitespace.value": "Selection",
+  "editor.whitespace.none": "None",
+  "editor.whitespace.boundary": "Boundary",
+  "editor.whitespace.selection": "Selection",
+  "editor.whitespace.trailing": "Trailing",
+  "editor.whitespace.all": "All",
   "editor.cursorBlinking.label": "Cursor blinking",
-  "editor.cursorBlinking.hint": "Uses the Monaco default blinking.",
-  "editor.cursorBlinking.value": "Blink",
+  "editor.cursorBlinking.hint": "Controls the editor cursor animation.",
+  "editor.cursorBlinking.value": "Smooth",
+  "editor.cursor.blink": "Blink",
+  "editor.cursor.smooth": "Smooth",
+  "editor.cursor.phase": "Phase",
+  "editor.cursor.expand": "Expand",
+  "editor.cursor.solid": "Solid",
   "editor.minimap.label": "Code minimap",
-  "editor.minimap.hint":
-    "EditorPanel explicitly passes minimap.enabled=false.",
-  "editor.minimap.value": "Off",
+  "editor.minimap.hint": "Shows or hides the code minimap.",
+  "editor.minimap.value": "On",
   "editor.stickyScroll.label": "Sticky scroll",
-  "editor.stickyScroll.hint": "Currently uses the Monaco default.",
+  "editor.stickyScroll.hint": "Keeps the current scope header visible while scrolling.",
   "editor.stickyScroll.value": "On",
   "editor.bracketPairColorization.label": "Bracket pair colorization",
-  "editor.bracketPairColorization.hint": "Currently uses the Monaco default.",
+  "editor.bracketPairColorization.hint": "Uses distinct colors to identify bracket pairs.",
   "editor.bracketPairColorization.value": "On",
   "editor.autosave.label": "Auto save",
   "editor.autosave.detail":
-    "Currently manual save (⌘S) with conflict protection; there is no auto-save interval or save-on-blur port.",
+    "Saves after typing pauses; external-change conflicts still prevent overwrites.",
   "editor.autosave.badge": "Manual save",
   "editor.rewriteIdentifiers.label": "Automatically rewrite identifier spelling",
-  "editor.rewriteIdentifiers.detail":
-    "Missing the edit_rewrite policy switch and editor write-back confirmation port.",
+  "editor.rewriteIdentifiers.brief": "Fixes words that are one letter off from a keyword.",
+  "editor.rewriteIdentifiers.hint":
+    "After a typing pause, fixes words that are one letter off from a keyword. Off by default: it cannot tell a misspelled keyword from a short name you meant (a variable named elf becomes elif).",
   "editor.translateIdentifiers.label": "AI auto-translate Chinese identifiers",
-  "editor.translateIdentifiers.detail":
-    "Missing an explicit enable switch, preview, and rollback port.",
+  "editor.translateIdentifiers.brief": "Has the model rename Chinese identifiers to English. Each run is billed as a model call.",
+  "editor.translateIdentifiers.hint":
+    "After a typing pause, asks the model to translate Chinese identifiers in code into English names and rewrites them. Off by default: every run bills one model call and auto-save writes it to disk; you can undo in the editor.",
   "editor.inlineCompletion.label": "Editor inline completion",
-  "editor.inlineCompletion.detail":
-    "Missing the inline completion service and privacy-tier integration.",
+  "editor.inlineCompletion.hint":
+    "After you stop typing, sends nearby code to the current model for a grey suggestion. Press Tab to accept; it is never written automatically.",
   "editor.terminalFontSize.label": "Terminal font size",
-  "editor.terminalFontSize.hint":
-    "The real value TerminalPanel uses when creating xterm.",
+  "editor.terminalFontSize.hint": "Controls the integrated terminal font size.",
   "editor.terminalLineHeight.label": "Terminal line height",
-  "editor.terminalLineHeight.hint":
-    "The real value TerminalPanel uses when creating xterm.",
+  "editor.terminalLineHeight.hint": "Controls integrated terminal line spacing.",
   "editor.scrollback.label": "Scrollback lines",
-  "editor.scrollback.hint":
-    "TerminalPanel currently fixes scrollback; no settings port is connected yet.",
-  "editor.scrollback.value": "3,500 lines",
+  "editor.scrollback.hint": "Controls how many history lines the terminal keeps.",
+  "editor.scrollback.value": "100,000 lines",
+  "editor.lines": "{count} lines",
 
   // ---- Search index (editor rows) ----
   "search.editor.font.hint":
-    "The editor currently uses the runtime monospace font stack; selectable fonts have no settings port yet. 默认 · 系统等宽栈 SF Mono 字体 font monospace",
+    "Choose the monospace font used by the code editor. Default SF Mono font 字体 monospace",
   "search.editor.fontSize.hint":
-    "The real font size EditorPanel uses when creating Monaco. 13 px 编辑器字号 字号 px 字体大小 editor font size",
+    "Controls the code editor font size. px 编辑器字号 字号 字体大小 editor font size",
   "search.editor.lineHeight.hint":
-    "No line height is set explicitly; Monaco uses automatic line height. 0 = 自动 行高 line height",
+    "Controls the code editor line height. 0 = 自动 行高 line height",
   "search.editor.wordWrap.hint":
-    "Monaco does not enable word wrap right now. 关闭 自动换行 wrap word wrap",
+    "Controls whether and how long lines wrap. 关闭 开启 按列 有界 自动换行 wrap word wrap",
   "search.editor.tabSize.hint":
-    "Fixed creation parameter in EditorPanel. Tab 宽度 缩进 2 tab size",
+    "Controls how many columns each indentation level spans. Tab 宽度 缩进 tab size",
   "search.editor.renderWhitespace.hint":
-    "Monaco default is not overridden. 不显示 显示空白字符 仅选区 空白字符 whitespace",
+    "Controls where spaces and tabs are shown. 不显示 仅边界 仅选区 仅行尾 全部 空白字符 whitespace",
   "search.editor.cursorBlinking.hint":
-    "Uses the Monaco default blinking. 闪烁 平滑 光标动画 cursor blinking",
+    "Controls the editor cursor animation. 闪烁 平滑 渐隐 展开 常亮 cursor blinking",
   "search.editor.minimap.hint":
-    "EditorPanel explicitly passes minimap.enabled=false. 关闭 代码缩略图 minimap 缩略图 minimap",
+    "Shows or hides the code minimap. 代码缩略图 minimap 缩略图",
   "search.editor.stickyScroll.hint":
-    "Currently uses the Monaco default. 开启 粘性滚动 sticky sticky scroll",
+    "Keeps the current scope header visible while scrolling. 粘性滚动 sticky scroll",
   "search.editor.bracketPairColorization.hint":
-    "Currently uses the Monaco default. 开启 括号配对着色 括号配对 着色 bracket pair",
+    "Uses distinct colors to identify bracket pairs. 括号配对着色 括号配对 着色 bracket pair",
   "search.editor.autosave.hint":
-    "Currently manual save (⌘S) with conflict protection; there is no auto-save interval or save-on-blur port. 手动保存 自动保存 保存 autosave auto save",
+    "Saves after typing pauses; external-change conflicts still prevent overwrites. 自动保存 手动保存 保存 autosave auto save",
   "search.editor.rewriteIdentifiers.hint":
-    "Missing the edit_rewrite policy switch and editor write-back confirmation port. 把只和关键字差一个字母的词改掉。自动改写 标识符 拼写 关键字 rewrite identifier",
+    "After a typing pause, fixes words one letter off from a keyword. Off by default; it cannot tell a typo from an intentional short variable name. 自动改写 标识符 拼写 关键字 rewrite identifier",
   "search.editor.translateIdentifiers.hint":
-    "Missing an explicit enable switch, preview, and rollback port. 让模型把中文标识符翻成英文名，每次都会调用模型。自动保存 翻译 中文标识符 AI 模型 translate chinese identifiers model",
+    "After a typing pause, asks the model to rename Chinese identifiers in code to English; each run bills a model call and auto-save writes it. 自动保存 翻译 中文标识符 AI 模型 translate chinese identifiers model",
   "search.editor.inlineCompletion.hint":
-    "Missing the inline completion service and privacy-tier integration. 停止打字后，把光标附近的代码发给模型，补出灰色的建议。灰字补全 补全 建议 模型 inline completion ghost text",
+    "After you stop typing, sends nearby code to the model for a grey suggestion accepted with Tab. 灰字补全 补全 建议 模型 inline completion ghost text",
   "search.editor.terminalFontSize.hint":
-    "The real value TerminalPanel uses when creating xterm. 13 px 终端字号 字号 terminal font size",
+    "Controls the integrated terminal font size. px 终端字号 字号 terminal font size",
   "search.editor.terminalLineHeight.hint":
-    "The real value TerminalPanel uses when creating xterm. 1.4 终端行高 行高 terminal line height",
+    "Controls integrated terminal line spacing. 终端行高 行高 terminal line height",
   "search.editor.scrollback.hint":
-    "TerminalPanel currently fixes scrollback; no settings port is connected yet. 终端往上翻最多能看到多少行。3,500 行 回滚行数 回滚 行数 scrollback 终端 scrollback lines",
+    "Controls how many history lines the terminal keeps. 终端往上翻最多能看到多少行。回滚行数 回滚 行数 scrollback 终端 scrollback lines",
 
   // ---- Shortcuts settings ----
   "shortcuts.title": "Keyboard Shortcuts",
@@ -618,70 +517,139 @@ export const enUS: Record<MessageKey, string> = {
     "How AI talks to you, whether it asks before working, whether it lets you watch, and how many agents it dispatches at once.",
   "agent.section.speaking": "Speaking",
   "agent.section.working": "Working",
+  "agent.section.connections": "Connections it can use",
   "agent.section.workflow": "Workflow",
   "agent.section.worktrees": "Remaining Worktrees",
+  "agent.section.watching": "Watching for you",
   "agent.speakingStyle.label": "Speaking style",
+  "agent.style.default": "Standard (default)",
+  "agent.style.professional": "Professional",
+  "agent.style.natural": "Natural: talk like a real person",
+  "agent.style.playful": "Playful: jokes and banter",
   "agent.speakingStyle.hint":
-    "How AI talks to you: as it does now, more human, or with memes and jokes. The Standard / Natural / Lively options are not persisted to the settings port yet, and this page will not fake a switch result.",
+    "Only changes how AI talks to you in conversation, not what it does, how carefully it works, or how complete the answer is. Takes effect from your next message.",
   "agent.approvalNotice.title": "Current real approval policy",
   "agent.approvalNotice.body":
     "Tool execution goes through five security gates and the approval queue by default. Dangerous commands outside full mode must be confirmed or are blocked directly by “Dangerous command blocking”; writes outside the workspace are rejected or require approval by the path gate.",
   "agent.approval.label": "Approval before changes",
-  "agent.approval.hint":
-    "Asks you before writing files, deleting, or running commands. The Auto / Ask / Strict approval modes and Dangerous command blocking are saved in the Privacy & Security tab.",
+  "agent.approval.hint": "Asks you before writing files, deleting, or running commands.",
+  "agent.approval.detail":
+    "When on, asks before writing files, deleting, running commands, controlling the computer, and other side effects. When off, no per-action prompt; dangerous-command blocking and path gates in Privacy & Security still apply. Fine-grained Auto / Ask / Strict modes remain in Privacy & Security.",
   "agent.approval.value": "Real gates · approval queue",
   "agent.riskCheck.label": "Assess risk before direct edits",
   "agent.riskCheck.hint":
-    "When approval is not required, steps such as running commands, deleting, pushing, or touching files outside the project are first reviewed by the current model: risky ones are stopped and the reason is reported to the agent. next has not connected a risk-assessment switch yet.",
+    "When approval is not required, steps such as running commands, deleting, pushing, or touching files outside the project are first reviewed by the current model: risky ones are stopped and the reason is reported to the agent; after a few consecutive blocks the same step goes ahead without a dialog. In-project file writes are not reviewed. Each review is one short model call.",
   "agent.follow.label": "Follow in real time",
   "agent.follow.hint":
-    "When on, the agent automatically opens related files, terminals, or panels while working so you can see each step. Today you switch files, terminals, and the right panel manually; automatic follow is not connected yet.",
+    "When on, automatically opens related files, terminals, or panels while the agent works so you can see each step, without stealing text focus from an editor you are using.",
   "agent.newTask.label": "New tasks",
-  "agent.newTask.hint":
-    "What happens when you ask AI to do something unrelated to this conversation (ask every time / always in the current session / always start a new session). Right now the current session is fixed and new chats are started manually.",
+  "agent.newTask.hint": "What to do when you ask for something unrelated to this conversation.",
+  "agent.newTask.detail":
+    "When you ask for something unrelated to what this conversation has been doing, the AI can move it to a fresh session so the old conversation doesn't steer the new task and every step doesn't pay for the old context. Ask each time: asks first. Always in this conversation: never asks and keeps working here. Always in a new session: starts one without asking. Follow-ups and anything a few steps settle always stay in the conversation.",
+  "agent.newTask.ask": "Ask each time",
+  "agent.newTask.here": "Always in this conversation",
+  "agent.newTask.newSession": "Always in a new session",
+  "agent.newTask.cardTitle": "Start a new session for this task?",
+  "agent.newTask.cardBody": "It looks unrelated to what this conversation has been working on. A new session drops the old context; staying here continues with it.",
+  "agent.newTask.chooseNew": "Start a new session",
+  "agent.newTask.chooseHere": "Do it here",
   "agent.initiative.label": "Initiative",
   "agent.initiative.hint":
-    "How much extra work AI does beyond what you asked (Medium (default) / High). Preference persistence and runtime read ports are missing.",
+    "How much the AI takes on beyond what you literally asked for. Medium (default): does what you asked and mentions anything else it notices. High: once a task is done it thinks about what you would ask for next and does it right away — runs tests, fixes failures, applies the same fix elsewhere, picks up the adjacent bug it exposed, and does not stop to ask about anything that can be undone. Anything that would change what you asked for is still left to you. To have it ask before changing anything, turn on “Approval before changes” above. Takes effect from your next message.",
+  "agent.initiative.default": "Medium (default)",
+  "agent.initiative.proactive": "High: finish the loose ends",
   "agent.git.label": "Git",
   "agent.git.hint":
-    "Whether the agent asks you before committing, pushing, or opening a PR. The Git panel supports real operations, but no persistable commit/push approval policy is exposed yet.",
+    "Whether the agent asks before committing, pushing, or opening a PR. With Never it stops prompting for Git actions, while security gates and dangerous-command blocking still apply.",
+  "agent.git.everyStep": "Ask at every step",
+  "agent.git.beforePush": "Ask before pushing",
+  "agent.git.never": "Never ask",
   "agent.coauthor.label": "Commit attribution",
   "agent.coauthor.hint":
-    "Adds OpenLumind attribution (Co-authored-by) to commits and PRs created by AI. The attribution switch and write path are missing.",
+    "When the AI commits for you, the commit message ends with a Co-authored-by: OpenLumind line. Commits you write yourself in the Git panel are never changed.",
   "agent.dynamicWorkflow.label": "Dynamic workflows",
+  "agent.dynamicWorkflow.brief": "Lets the AI dispatch a batch of read-only subagents in parallel.",
   "agent.dynamicWorkflow.hint":
-    "Lets AI orchestrate a batch of agents in one go. next already wires declarative workflow and the test_flow runner, but lacks an auto-orchestration switch and a per-turn model-call entry point.",
+    "When on, the AI can use run_subagent's tasks array to dispatch parallel read-only subagents when you explicitly ask or include ultracode in a message. Each call takes at most 4 tasks; larger batches use multiple calls. Off also turns ultracode off.",
   "agent.ultracode.label": "ultracode keyword",
   "agent.ultracode.hint":
-    "Typing ultracode in a message orchestrates a batch of agents for that turn. Frontend keyword consumption and sizing policy ports are missing.",
+    "Writing ultracode in a message runs that turn as a multi-agent workflow.",
   "agent.workflowScale.label": "Workflow size",
+  "agent.workflowScale.brief": "Roughly how many subagents to dispatch per orchestration round.",
   "agent.workflowScale.hint":
-    "Approximately how many agents AI dispatches at once when writing a workflow (Medium (up to 10)). Sizing-policy persistence port is missing.",
+    "A guideline for the AI, not a hard cap: if you ask for a different scale in a message, it follows you. Each run_subagent call takes at most 4 tasks, so larger batches use multiple rounds.",
+  "agent.workflowScale.unrestricted": "Unrestricted",
+  "agent.workflowScale.small": "Small (under 5 agents)",
+  "agent.workflowScale.medium": "Medium (under 10 agents)",
+  "agent.workflowScale.large": "Large (under 50 agents)",
   "agent.worktrees.label": "Remaining worktrees",
   "agent.worktrees.hint":
-    "Worktrees that sessions and subagents created in this folder and that still exist on disk appear here. The worktree cleanup and “cleaned up” list APIs are missing.",
+    "Worktrees that sessions and subagents opened in this folder and that are still on disk. Deleting removes the folder: a branch with commits past its starting point is kept, so no commits are lost, but uncommitted changes go with it. Worktrees in use can't be deleted.",
+  "agent.worktrees.loading": "Checking…",
+  "agent.worktrees.empty": "No kept worktrees.",
+  "agent.worktrees.noRepo": "Open a git repository folder to see its worktrees.",
+  "agent.worktrees.kind.session": "Session worktree",
+  "agent.worktrees.kind.isolated": "Isolated worktree",
+  "agent.worktrees.kind.candidate": "Candidate worktree",
+  "agent.worktrees.kind.other": "Worktree",
+  "agent.worktrees.dirty": "{n} uncommitted",
+  "agent.worktrees.ahead": "{n} unmerged commits",
+  "agent.worktrees.clean": "clean",
+  "agent.worktrees.locked": "in use, can't delete",
+  "agent.worktrees.delete": "Delete",
+  "agent.worktrees.cancel": "Cancel",
+  "agent.worktrees.confirmTitle": "Delete this worktree?",
+  "agent.worktrees.confirmBody":
+    "{dirty} uncommitted changes will be deleted and can't be recovered; branches with commits are kept.",
+  "agent.worktrees.confirm": "Delete",
+  "agent.worktrees.removed": "Deleted {n} worktree(s)",
+  "agent.worktrees.failed": "Delete failed: {why}",
+  "agent.worktrees.refresh": "Refresh",
   "agent.dailyReminder.label": "Daily reminder card",
   "agent.dailyReminder.hint":
-    "When on, the “What's next?” area in the conversation lists work paused partway recently and scheduled tasks run since yesterday. No push notifications. The interrupted-task and scheduled-task summary card is not implemented yet.",
+    "When on, the “What's next?” area in the conversation lists work paused partway recently and scheduled tasks run since yesterday. No push notifications.",
+  "agent.dailyReminder.detail":
+    "When on, a compact reminder card appears under the greeting in an empty session. It only shows real interrupted drafts and background schedule status; it never pushes notifications or invents schedules.",
+  "agent.pendingDrafts.label": "Work left unfinished",
+  "agent.pendingDrafts.hint": "Recently interrupted reply drafts. Restoring only recovers the text and never re-runs tools.",
+  "agent.pendingDrafts.none": "No work left unfinished.",
+  "agent.pendingDrafts.unavailable": "Only available in the desktop app.",
+  "agent.pendingDrafts.resume": "Restore",
+  "agent.schedules.label": "Scheduled tasks",
+  "agent.schedules.hint": "The real status of the background schedule slot.",
+  "agent.schedules.unavailable": "Only available in the desktop app.",
+  "agent.schedules.error": "Couldn't read the schedule status right now.",
+  "agent.schedules.paused": "Not enabled",
+  "agent.schedules.running": "Running",
+  "agent.schedules.next": "Next wake {time}",
+  "agent.schedules.unknown": "Unknown state",
   "agent.connections.label": "Connections it can use",
   "agent.connections.hint":
-    "For each connected service (email, calendar, …): tools declared read-only always work; for tools that send or change things, you decide how far it can go. Real MCP connections and approval settings are wired on the MCP page, but the original per-service policy model is not yet in place.",
+    "For each connected service (email, calendar, …): tools declared read-only always work; for tools that send or change things, you decide how far it can go. Every conversation follows this.",
+  "agent.connections.none":
+    "No connections yet. Add services such as email or calendar in Settings → MCP, then come back here to set their permissions.",
+  "agent.connections.tools": "{n} tools, {r} read-only",
+  "agent.connections.scope.read": "Read-only",
+  "agent.connections.scope.ask": "Ask before sending",
+  "agent.connections.scope.act": "May send",
+  "agent.connections.saved": "“{name}” updated; takes effect on the next call.",
+  "agent.connections.disabled": "Disabled",
 
   // ---- Search index (agent rows) ----
   "search.agent.speakingStyle.hint":
     "How AI talks to you: current style, more natural, or with memes and jokes. Standard Natural Lively speaking style tone 说话风格 语气 风格",
   "search.agent.approval.hint":
-    "Asks before writing files, deleting, or running commands. Auto / Ask / Strict default approval mode and dangerous command blocking are saved in Privacy & Security. approval mode automatic auto ask strict approval command dangerous block blocking 审批 改动前审批 门禁 审批队列 自动 询问 严格 高危命令拦截 默认审批模式",
+    "When on, asks before writing files, deleting, or running commands; when off, uses Auto mode while dangerous-command blocking remains active. Fine-grained Auto / Ask / Strict modes are saved in Privacy & Security. approval mode automatic auto ask strict approval command dangerous block blocking 审批 改动前审批 门禁 审批队列 自动 询问 严格 高危命令拦截 默认审批模式",
   "search.agent.riskCheck.hint":
-    "When approval is not required, checks commands, deletes, pushes, and steps outside the project with the current model first: risky actions are stopped and the reason is reported. risk assessment guardrails 未接入 风险 拦截 模型",
+    "When approval is not required, checks commands, deletes, pushes, and steps outside the project with the current model first: risky actions are stopped and the reason is reported; after a few consecutive blocks it goes ahead. risk assessment guardrails 风险 拦截 模型",
   "search.agent.follow.hint":
-    "Automatically opens related files, terminals, or panels while the agent works so you can see each step. follow live follow 未接入 跟随 自动跟随",
+    "Locates changed files in the editor and file tree and opens the terminal for visible terminal tasks. follow live follow 跟随 自动跟随",
   "search.agent.newTask.hint":
     "What happens when you ask AI to do something unrelated to this conversation: ask every time, always in the current session, or always start a new session. new task new session 每次问我 总在当前会话做 总开新会话 新任务 新会话",
   "search.agent.initiative.hint":
     "How much extra work AI does beyond what you asked: Medium (default) or High. initiative proactivity 中（默认） 高 主动性",
   "search.agent.git.hint":
-    "Whether the agent asks before committing, pushing, or opening a PR. Per-session override lives at the bottom of the Git pane. Git commit push PR approval 提交 推送 审批 不问",
+    "Whether the agent asks before committing, pushing, or opening a PR. Ask at every step / Ask before pushing / Never ask. Git commit push PR approval 提交 推送 审批 不问",
   "search.agent.coauthor.hint":
     "Adds OpenLumind Co-authored-by attribution to AI-created commits and PRs. commit attribution Co-authored-by 提交署名 署名 提交",
   "search.agent.dynamicWorkflow.hint":
@@ -691,7 +659,7 @@ export const enUS: Record<MessageKey, string> = {
   "search.agent.workflowScale.hint":
     "How many agents AI dispatches at once when writing a workflow: Medium (up to 10). workflow size scale subagents 中（10 个以内） 工作流规模 规模 子智能体",
   "search.agent.worktrees.hint":
-    "Worktrees created in this folder by sessions and subagents that still exist on disk. worktree cleanup 未接入 工作树 worktree 清理",
+    "Worktrees created in this folder by sessions and subagents that still exist on disk; delete and clean up supported. worktree cleanup 工作树 worktree 清理",
   "search.agent.dailyReminder.hint":
     "Shows work paused partway recently and scheduled tasks run since yesterday under “What's next?” in the conversation. No push notifications. daily reminder card reminder scheduled task 提醒卡 提醒 定时任务 停在半路",
   "search.agent.connections.hint":
@@ -930,6 +898,7 @@ export const enUS: Record<MessageKey, string> = {
   "window.noNotificationsShort": "No notifications",
   "window.settings": "Settings",
   "chat.opening": "What would you like to do next?",
+  "chat.dailyBrief.aria": "Today's reminder",
   "window.quickSettings": "Quick settings",
   "window.modeSwitchAria": "Chat or code",
   "window.modeChat": "Chat",
@@ -954,12 +923,14 @@ export const enUS: Record<MessageKey, string> = {
   "workbench.welcome.askAssistant": "Ask assistant",
   "workbench.resizeSidebar": "Resize sidebar",
   "workbench.resizeAssistant": "Resize assistant",
+  "workbench.resizeTerminal": "Resize terminal",
   "workbench.assistantAria": "AI assistant",
   "workbench.terminalPanelAria": "Terminal panel",
   "workbench.fileTreeAria": "Workspace file tree",
   "workbench.leftTabsAria": "Left sidebar tabs",
   "workbench.files": "Files",
   "workbench.search": "Search",
+  "workbench.tab.git": "Git",
   "workbench.debug": "Debug",
   "workbench.backToFiles": "Back to files",
   "workbench.collapseWorkspacePanel": "Collapse workspace panel",
@@ -973,6 +944,7 @@ export const enUS: Record<MessageKey, string> = {
   "workbench.collapse": "Collapse",
   "workbench.commandPalette": "Command palette…",
   "workbench.problems": "Problems",
+  "workbench.closeProblems": "Close problems panel",
   "workbench.viewGit": "View Git",
   "workbench.noRepo": "No repository",
   "workbench.problemsSummary": "Current file · {error} errors, {warning} warnings",
@@ -1102,6 +1074,10 @@ export const enUS: Record<MessageKey, string> = {
   "assistant.newChat": "New chat",
   "assistant.security": "Security & gates",
   "assistant.history": "Session history",
+  "assistant.tabActions": "Session actions",
+  "assistant.tabRenameAria": "Rename session {title}",
+  "assistant.confirmDeleteTab": "Confirm deleting session {title}",
+  "assistant.tabDeletePrompt": "Delete?",
 
   // ---- App shell strings ----
   "app.loadOpenSessionFailed": "Failed to open session: {error}",

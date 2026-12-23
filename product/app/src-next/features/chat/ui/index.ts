@@ -87,6 +87,7 @@ export { ChatComposer, type ChatComposerProps } from "./ChatComposer";
 export {
   ChatStreamView,
   type ChatGateBanner,
+  type DailyBriefItem,
   type ChatJumpTarget,
   type ChatStreamViewProps,
 } from "./ChatStreamView";

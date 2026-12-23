@@ -649,6 +649,17 @@ export class GitStore implements Disposable {
     }
   }
 
+  clearDiff(): void {
+    if (this.disposed || !this.state.selectedDiff) {
+      return;
+    }
+    this.patchState({
+      selectedDiff: null,
+      diffText: "",
+      diffLoading: false,
+    });
+  }
+
   async commit(message: string): Promise<string> {
     const root = this.state.root;
     const trimmed = message.trim();

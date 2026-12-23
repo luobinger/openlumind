@@ -115,6 +115,8 @@ export interface ExtraHandlerHelpers {
     message: string,
     options?: { readonly attempted?: boolean; readonly exitCode?: number | null; readonly raw?: unknown },
   ) => ToolReceipt;
+  /** 仅 Agent 工具提交路径可注入：是否追加 Co-authored-by: OpenLumind。 */
+  readonly commitAttribution?: boolean;
 }
 
 function pickStr(raw: Record<string, unknown>, ...keys: string[]): string | undefined {

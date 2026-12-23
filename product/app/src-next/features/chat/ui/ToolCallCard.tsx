@@ -83,6 +83,15 @@ const STATUS_BADGE_VARIANT: Record<
   running: "accent",
 };
 
+const STATUS_LABEL: Record<ToolCallDisplayStatus, string> = {
+  executed: "已执行",
+  denied: "已拒绝",
+  invalid_arguments: "参数无效",
+  failed: "失败",
+  cancelled: "已取消",
+  running: "运行中",
+};
+
 export interface ToolCallCardProps {
   toolCall: ChatToolCallState;
   className?: string;
@@ -139,7 +148,9 @@ function ToolCallCardInner({ toolCall, className }: ToolCallCardProps) {
           <span className="truncate font-mono text-[12px] font-semibold text-[var(--ol-ink)]">
             {toolCall.name}
           </span>
-          <Badge variant={STATUS_BADGE_VARIANT[displayStatus]}>{displayStatus}</Badge>
+          <Badge variant={STATUS_BADGE_VARIANT[displayStatus]}>
+            {STATUS_LABEL[displayStatus]}
+          </Badge>
           {typeof parsed.exitCode === "number" ? (
             <span className="font-mono text-[11px] text-[var(--ol-muted)]">
               exit {parsed.exitCode}

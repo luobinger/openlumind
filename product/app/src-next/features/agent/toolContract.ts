@@ -353,6 +353,11 @@ function asParameters(raw: unknown): Record<string, unknown> {
   return { type: "object", properties: {} };
 }
 
+function asReadOnlyHint(annotations: unknown): boolean {
+  if (!annotations || typeof annotations !== "object" || Array.isArray(annotations)) return false;
+  return (annotations as Record<string, unknown>).readOnlyHint === true;
+}
+
 function cleanMcpDescription(raw: unknown): string {
   const text = String(raw ?? "")
     .replace(/[\u0000-\u001f\u007f]+/g, " ")
@@ -366,8 +371,8 @@ function cleanMcpDescription(raw: unknown): string {
 /**
  * 从 McpStore 快照构造可下发的动态 MCP 工具清单。
  * 只收启用且已发现工具的服务；冻结（指纹异常）工具不下发。
- * 注意：不把 annotations.readOnlyHint 当作授权依据——生产宿主未接 trustedMcpReadOnly，
- * MCP 调用维持保守审批。
+ * annotations.readOnlyHint 只写进宿主持有的 DynamicMcpToolSpec；模型参数不能改写它，
+ * 是否据此放宽审批由 toolLoop 的 trustedMcpReadOnly + 逐服务权限策略分别决定。
  */
 export function buildDynamicMcpTools(
   servers: readonly DynamicMcpSourceServer[],
@@ -394,6 +399,7 @@ export function buildDynamicMcpTools(
         tool: toolName,
         description: cleanMcpDescription(tool.description),
         parameters: asParameters(tool.input_schema),
+        readOnlyHint: asReadOnlyHint(tool.annotations),
       });
     }
   }
@@ -407,6 +413,8 @@ export interface ToolRequestOptions {
   readonly advisorEnabled?: boolean;
   /** 设置页 wallAutoAdvisor；显式 false 时不下发 advisor。 */
   readonly wallAutoAdvisor?: boolean;
+  /** 通用设置里的「智能体团队」；关闭时不下发子智能体派发工具。 */
+  readonly agentTeamEnabled?: boolean;
   /** 真实交互宿主（问题卡队列）已接入；未接入时不下发 ask_user，也不执行它。 */
   readonly interactiveQuestionHost?: boolean;
   readonly dynamicMcpTools?: readonly DynamicMcpToolSpec[];
@@ -440,6 +448,10 @@ function staticNames(mode: string, options: ToolRequestOptions, hasLoadable: boo
     if (entry.name === "enter_plan_mode" && mode !== "agent") continue;
     if (entry.name === "exit_plan_mode" && mode !== "plan") continue;
     if (entry.requires === "advisor" && !advisorAdvertised(options)) continue;
+    if (
+      options.agentTeamEnabled === false &&
+      (entry.name === "run_subagent" || entry.name === "subagent")
+    ) continue;
     if (entry.requires === "interactiveHost" && options.interactiveQuestionHost !== true) continue;
     if (entry.requires === "loadable" && !hasLoadable) continue;
     if (mode === "plan") {
@@ -567,6 +579,8 @@ export function buildToolContractReport(catalogNames: readonly string[]): ToolCo
 
 export interface ToolCapabilityContext {
   readonly gatewayMode?: string;
+  /** false 时禁止派发子智能体；未提供时保持既有行为。 */
+  readonly agentTeamEnabled?: boolean;
   /** 真实交互宿主已接入时才允许 ask_user；未接入直接拒绝，不排队等待。 */
   readonly interactiveQuestionHost?: boolean;
   /** 本次请求已声明、执行前仍可用的动态 MCP 清单。 */
@@ -948,6 +962,15 @@ export function checkToolCapability(
   const type = String(normalized.type ?? "").trim();
   if (!type) {
     return deny("INVALID_TOOL_ARGUMENTS", "工具调用缺少 type。未执行。");
+  }
+  if (
+    context.agentTeamEnabled === false &&
+    (type === "run_subagent" || type === "subagent")
+  ) {
+    return deny(
+      "AGENT_TEAM_DISABLED",
+      "「智能体团队」已关闭，当前会话不派发子智能体任务。未执行。",
+    );
   }
   if (actionConflict(normalized)) {
     return deny("INVALID_TOOL_ARGUMENTS", `工具 ${type} 的 action 与 op 冲突。未执行。`);

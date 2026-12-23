@@ -303,10 +303,15 @@ export async function saveCustomModelToGateway(params: {
   const payload: CustomModelUpsertPayload = {
     id: localSaved.id,
     name: localSaved.displayName,
-    group: localSaved.group || localSaved.provider || "自定义模型",
+    group:
+      input.group !== undefined
+        ? input.group.trim()
+        : localSaved.group || localSaved.provider || "自定义模型",
     baseUrl: normalizedBaseUrl,
     upstreamBase: normalizedBaseUrl,
-    ...(localSaved.upstreamModel ? { upstreamModel: localSaved.upstreamModel } : {}),
+    ...(input.upstreamModel !== undefined
+      ? { upstreamModel: input.upstreamModel.trim() }
+      : {}),
     protocol: localSaved.protocol,
     ...(hasNewPlaintextSecret ? { upstreamKey: rawSecret } : {}),
     ...(input.clearSecret ? { clearUpstreamKey: true } : {}),
@@ -314,7 +319,8 @@ export async function saveCustomModelToGateway(params: {
       ? { reportedContext: localSaved.reportedContext }
       : {}),
     ...(localSaved.context !== undefined ? { context: localSaved.context } : {}),
-    ...(localSaved.proxy !== undefined ? { proxy: localSaved.proxy } : {}),
+    // 以调用方入参判断“是否显式提交”：空串表示清空代理，缺省才保留网关旧值。
+    ...(input.proxy !== undefined ? { proxy: input.proxy.trim() } : {}),
     ...(localSaved.groupRatio !== undefined ? { groupRatio: localSaved.groupRatio } : {}),
   };
 

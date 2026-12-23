@@ -92,7 +92,7 @@ describe("P1-7 Next settings Agent and Security localization", () => {
     assert.ok(zhAgent.rows.includes("改动前审批"));
     assert.deepEqual(
       zhAgent.sections.map(({ title }) => title),
-      ["说话时", "干活时", "工作流", "留下来的工作树", ""],
+      ["说话时", "干活时", "它能用的连接", "工作流", "留下来的工作树", "替你盯着的"],
     );
     assert.ok(zhSecurity.rows.includes("高危命令拦截"));
     assert.deepEqual(
@@ -209,7 +209,7 @@ describe("P1-7 Next settings Agent and Security localization", () => {
         ["security", SecurityTab],
       ]) {
         const rendered = renderTab(Component, pageId);
-        const entries = SETTINGS_SEARCH_INDEX[pageId] ?? [];
+        const entries = (SETTINGS_SEARCH_INDEX[pageId] ?? []).filter((entry) => !entry.hidden);
         const pageTitle = translateFor(locale, `settings.tab.${pageId}.title`);
         const localizedEntries = entries.map((entry) =>
           localizeSettingsSearchEntry(pageId, pageTitle, entry, locale),
@@ -517,14 +517,17 @@ describe("P1-7 Next settings Agent and Security localization", () => {
     assert.equal(/t\(\s*item\./.test(securitySource), false, "不得翻译凭据项名称/备注");
 
     assert.ok(agentSource.includes('t("agent.approval.hint")'));
-    assert.ok(agentSource.includes('t("sections.notConnected")'));
+    assert.ok(agentSource.includes('t("agent.connections.none")'));
+    assert.ok(agentSource.includes('t("agent.pendingDrafts.unavailable")'));
     assert.deepEqual(
       [...agentSource.matchAll(/title:\s*t\("([^"]+)"\)/g)].map((match) => match[1]),
       [
         "agent.section.speaking",
         "agent.section.working",
+        "agent.section.connections",
         "agent.section.workflow",
         "agent.section.worktrees",
+        "agent.section.watching",
       ],
     );
     assert.deepEqual(

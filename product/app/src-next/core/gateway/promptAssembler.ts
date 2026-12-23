@@ -99,7 +99,10 @@ export interface BuiltCompactRequest {
  */
 export function buildAuxCompactRequest(options: CompactRequestOptions): BuiltCompactRequest {
   const rawAux = String(options.auxKind ?? "compact").trim().toLowerCase();
-  const aux = rawAux === "compact" || /^compact-c\d+$/.test(rawAux) ? rawAux : "compact";
+  const aux =
+    rawAux === "compact" || rawAux === "autoreview" || /^compact-c\d+$/.test(rawAux)
+      ? rawAux
+      : "compact";
 
   const body: Record<string, unknown> = { ...(options.body ?? {}) };
   for (const key of REASONING_KEYS_TO_STRIP) {

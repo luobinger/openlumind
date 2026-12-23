@@ -228,6 +228,7 @@ export class TerminalStore implements Disposable {
   private shellCapabilities: ShellCapabilities | null = null;
   private foregroundIds: readonly number[] = Object.freeze([]);
   private bootstrapped = false;
+  private bootstrapPromise: Promise<void> | null = null;
   private adoptedCount = 0;
   private reviveCount = 0;
   private reviveBannerVisible = false;
@@ -309,7 +310,18 @@ export class TerminalStore implements Disposable {
     if (this.disposed || this.bootstrapped) {
       return;
     }
+    if (this.bootstrapPromise) {
+      return this.bootstrapPromise;
+    }
+    this.bootstrapPromise = this.runBootstrap();
+    try {
+      await this.bootstrapPromise;
+    } finally {
+      this.bootstrapPromise = null;
+    }
+  }
 
+  private async runBootstrap(): Promise<void> {
     if (!this.desktopRuntime) {
       this.bootstrapped = true;
       if (this.sessionOrder.length === 0) {

@@ -171,6 +171,7 @@ export async function replaySessionHistory(events: TranscriptEvent[]): Promise<C
           output: tc.outputs.join("\n"),
         })),
       createdAt: item.sentAt ?? original.ts ?? Date.now(),
+      ...(item.role === "user" ? { sentAt: item.sentAt ?? original.ts } : {}),
       settled: true,
       error: item.errors.length > 0 ? item.errors.join("; ") : undefined,
       ...(item.role === "user" && original._ideMeta?.planRequest === true ? { planRequest: true } : {}),

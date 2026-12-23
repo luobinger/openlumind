@@ -1,6 +1,8 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
+  useSyncExternalStore,
   useRef,
   useState,
   type ClipboardEvent,
@@ -8,11 +10,13 @@ import {
   type KeyboardEvent,
 } from "react";
 import { WorkbenchIcon } from "../../../shared/icons/WorkbenchIcon";
+import { isImeComposing } from "../../../shared/keyboard";
 import { X } from "lucide-react";
 import { SolarIcon } from "../../../shared/icons";
 import { cn } from "../../../shared/ui";
 import type { ChatExecutionMode, ChatTurnStatus } from "../engine";
 import { ComposerOptions } from "./ComposerOptions";
+import { createComposerDraft } from "./composerDraft";
 import { ExecutionModeLabel, ExecutionModeOptions } from "./ExecutionModeOptions";
 import type { VoiceStyle } from "../markdown";
 import { computeContextRingMetrics } from "./assistantMeta";
@@ -35,6 +39,7 @@ const VOICE_STYLE_OPTIONS: ReadonlyArray<{ id: VoiceStyle; label: string }> = [
 ];
 
 export interface ChatComposerProps {
+  draftStore?: ReturnType<typeof createComposerDraft>;
   modelSlot?: React.ReactNode;
   execution?: ChatExecutionMode;
   onExecution?: (value: ChatExecutionMode) => void;
@@ -63,6 +68,7 @@ export interface ChatComposerProps {
 }
 
 export function ChatComposer({
+  draftStore,
   modelSlot, execution = "agent", onExecution,
   status,
   voiceStyle,
@@ -82,12 +88,16 @@ export function ChatComposer({
   showContextRing,
   className,
 }: ChatComposerProps) {
-  const [draft, setDraft] = useState("");
-  const [attachments, setAttachments] = useState<readonly ChatAttachment[]>([]);
-  const [attachmentError, setAttachmentError] = useState<string | null>(null);
+  const [localDraft] = useState(createComposerDraft);
+  const composer = draftStore ?? localDraft;
+  const { text: draft, attachments, error: attachmentError } = useSyncExternalStore(
+    composer.subscribe, composer.getSnapshot, composer.getSnapshot,
+  );
+  const setAttachmentError = useCallback((error: string | null) => composer.update({ error }), [composer]);
   const [isDragging, setIsDragging] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const composingRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const executionButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -103,20 +113,32 @@ export function ChatComposer({
     el.style.height = `${Math.min(el.scrollHeight, 168)}px`;
   }, []);
 
+  useLayoutEffect(() => {
+    resizeTextarea();
+    const element = textareaRef.current;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    let width = element.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (width === element.clientWidth) return;
+      width = element.clientWidth;
+      resizeTextarea();
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [resizeTextarea, composer]);
+
   const appendAttachments = useCallback(
     (incoming: readonly ChatAttachment[]) => {
       if (incoming.length === 0) return;
-      setAttachments((prev) => {
-        const validation = validateAttachmentBatch(prev, incoming, maxAttachments);
-        if (!validation.ok) {
-          setAttachmentError(validation.reason ?? "附件超出限制");
-          return prev;
-        }
-        setAttachmentError(null);
-        return [...prev, ...incoming];
-      });
+      const current = composer.getSnapshot().attachments;
+      const validation = validateAttachmentBatch(current, incoming, maxAttachments);
+      if (!validation.ok) {
+        setAttachmentError(validation.reason ?? "附件超出限制");
+        return;
+      }
+      composer.update({ attachments: [...current, ...incoming], error: null });
     },
-    [maxAttachments],
+    [composer, maxAttachments, setAttachmentError],
   );
 
   const ingestFiles = useCallback(
@@ -139,7 +161,7 @@ export function ChatComposer({
         setAttachmentError(errors[0] ?? "部分附件读取失败");
       }
     },
-    [appendAttachments],
+    [appendAttachments, setAttachmentError],
   );
 
   useEffect(() => {
@@ -163,6 +185,7 @@ export function ChatComposer({
     externalAttachmentPaths,
     loadAttachmentPaths,
     onExternalAttachmentPathsHandled,
+    setAttachmentError,
   ]);
 
   const handleAddAttachmentClick = useCallback(async () => {
@@ -186,7 +209,7 @@ export function ChatComposer({
       return;
     }
     fileInputRef.current?.click();
-  }, [appendAttachments, loadAttachmentPaths, onPickAttachments]);
+  }, [appendAttachments, loadAttachmentPaths, onPickAttachments, setAttachmentError]);
 
   const handleFileInputChange = useCallback(
     (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -249,25 +272,22 @@ export function ChatComposer({
   );
 
   const removeAttachment = useCallback((id: string) => {
-    setAttachments((prev) => prev.filter((item) => item.id !== id));
-    setAttachmentError(null);
-  }, []);
+    composer.update({ attachments: composer.getSnapshot().attachments.filter(item => item.id !== id), error: null });
+  }, [composer]);
 
   const submitDraft = useCallback(() => {
     const trimmed = draft.trim();
     if ((!trimmed && attachments.length === 0) || isStreaming || isCompacting) return;
     const outgoing = attachments.length > 0 ? attachments : undefined;
-    setDraft("");
-    setAttachments([]);
-    setAttachmentError(null);
+    composer.clear();
     if (textareaRef.current) {
       textareaRef.current.style.height = "auto";
     }
     onSend(trimmed, outgoing);
-  }, [attachments, draft, isCompacting, isStreaming, onSend]);
+  }, [attachments, composer, draft, isCompacting, isStreaming, onSend]);
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.nativeEvent.isComposing) return;
+    if (composingRef.current || isImeComposing(event)) return;
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
       submitDraft();
@@ -282,7 +302,7 @@ export function ChatComposer({
       }
     };
     const handleEscape = (event: globalThis.KeyboardEvent) => {
-      if (event.key === "Escape" && !event.isComposing) {
+      if (event.key === "Escape" && !isImeComposing(event)) {
         event.preventDefault();
         setMenuOpen(false);
         executionButtonRef.current?.focus({ preventScroll: true });
@@ -403,11 +423,13 @@ export function ChatComposer({
         rows={1}
         value={draft}
         onChange={(e) => {
-          setDraft(e.target.value);
+          composer.update({ text: e.target.value });
           resizeTextarea();
         }}
         onPaste={handlePaste}
         onKeyDown={handleKeyDown}
+        onCompositionStart={() => { composingRef.current = true; }}
+        onCompositionEnd={() => { composingRef.current = false; }}
         placeholder={isDragging ? "松开以添加附件或图片…" : "请输入消息…"}
         aria-label="对话输入框"
         className="w-full resize-none border-0 bg-transparent text-[var(--ol-ink)] outline-none placeholder:text-[var(--ol-muted)]/75"

@@ -18,6 +18,7 @@ import {
 import type { StorageLike } from "../../core/storage";
 import { SolarIcon, type SolarIconName } from "../../shared/icons/solarIcons";
 import { useI18n } from "../../shared/i18n";
+import { isImeComposing } from "../../shared/keyboard";
 import { SettingsSearchTargetContext } from "../../shared/settingsSearch";
 import { cn } from "../../shared/ui";
 import {
@@ -62,6 +63,8 @@ export interface SettingsGroupedPageProps {
 export interface SettingsRowProps {
   readonly label: string;
   readonly hint?: string;
+  /** 行内“了解详情”展开后的完整说明；不传则不显示展开按钮。 */
+  readonly detail?: string;
   readonly children: ReactNode;
   readonly className?: string;
   readonly controlClassName?: string;
@@ -136,22 +139,46 @@ export function SettingsHeader({
 export function SettingsRow({
   label,
   hint,
+  detail,
   children,
   className,
   controlClassName,
   ...rest
 }: SettingsRowProps) {
+  const { t } = useI18n();
+  const [detailOpen, setDetailOpen] = useState(false);
+  const detailId = useId();
   return (
     <div
-      className={cn("settings-row", className)}
+      className={cn("settings-row", detailOpen && "is-detail-open", className)}
       data-testid={rest["data-testid"]}
       data-settings-row-label={label}
     >
       <div className="settings-row__meta">
         <span className="settings-row__label">{label}</span>
-        {hint ? <span className="settings-row__hint">{hint}</span> : null}
+        {hint ? (
+          <span className="settings-row__hint" title={detail ? undefined : hint}>
+            {hint}
+            {detail ? (
+              <button
+                type="button"
+                className="settings-row__more"
+                aria-expanded={detailOpen}
+                aria-controls={detailId}
+                onClick={() => setDetailOpen((open) => !open)}
+              >
+                {detailOpen ? t("sections.learnLess") : t("sections.learnMore")}
+              </button>
+            ) : null}
+          </span>
+        ) : null}
       </div>
       <div className={cn("settings-row__control", controlClassName)}>{children}</div>
+      {detail ? (
+        <div id={detailId} className="settings-row__detail" hidden={!detailOpen}>
+          {detail}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -167,6 +194,51 @@ export function SettingsReadOnlyValue({
     <span className={cn("ol-settings-readonly", `ol-settings-readonly--${tone}`)}>
       {children}
     </span>
+  );
+}
+
+export function StepControl({
+  label,
+  value,
+  choices,
+  unit,
+  onChange,
+}: {
+  readonly label: string;
+  readonly value: number;
+  readonly choices: readonly number[];
+  readonly unit?: string;
+  readonly onChange: (next: number) => void;
+}) {
+  const index = choices.indexOf(value);
+  const { t } = useI18n();
+  return (
+    <div className="wb-step">
+      <button
+        type="button"
+        aria-label={t("appearance.step.decrease", { label })}
+        disabled={index <= 0}
+        onClick={() => onChange(choices[index - 1]!)}
+      >
+        −
+      </button>
+      <output
+        aria-label={t(
+          unit ? "appearance.step.valueAria" : "appearance.step.valueAriaPlain",
+          unit ? { label, unit } : { label },
+        )}
+      >
+        {value}
+      </output>
+      <button
+        type="button"
+        aria-label={t("appearance.step.increase", { label })}
+        disabled={index < 0 || index >= choices.length - 1}
+        onClick={() => onChange(choices[index + 1]!)}
+      >
+        +
+      </button>
+    </div>
   );
 }
 
@@ -187,6 +259,40 @@ export function SettingsSelect({
   const rootRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const listboxId = useId();
+  const menuRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    const menu = menuRef.current;
+    if (!open || !root || !menu) return;
+    const panel = root.closest(".feature-panel__body");
+    const position = () => {
+      const rect = root.getBoundingClientRect();
+      const bounds = panel?.getBoundingClientRect();
+      const scale = rect.height / root.offsetHeight || 1;
+      const above = (rect.top - Math.max(0, bounds?.top ?? 0)) / scale - 10;
+      const below = (Math.min(window.innerHeight, bounds?.bottom ?? window.innerHeight) - rect.bottom) / scale - 10;
+      const up = below < Math.min(280, menu.scrollHeight + 2) && above > below;
+      menu.style.top = up ? "auto" : "calc(100% + 4px)";
+      menu.style.bottom = up ? "calc(100% + 4px)" : "auto";
+      menu.style.maxHeight = Math.max(0, Math.min(280, up ? above : below)) + "px";
+    };
+    position();
+    window.addEventListener("resize", position);
+    panel?.addEventListener("scroll", position);
+    return () => {
+      window.removeEventListener("resize", position);
+      panel?.removeEventListener("scroll", position);
+    };
+  }, [open]);
+  useLayoutEffect(() => {
+    const menu = menuRef.current;
+    const item = menu?.children[activeIndex];
+    if (!open || !menu || !(item instanceof HTMLElement)) return;
+    if (item.offsetTop < menu.scrollTop) menu.scrollTop = item.offsetTop;
+    else if (item.offsetTop + item.offsetHeight > menu.scrollTop + menu.clientHeight) {
+      menu.scrollTop = item.offsetTop + item.offsetHeight - menu.clientHeight;
+    }
+  }, [activeIndex, open]);
   const selectedIndex = options.findIndex((option) => option.value === value);
   const selected = selectedIndex >= 0 ? options[selectedIndex] : undefined;
 
@@ -227,6 +333,11 @@ export function SettingsSelect({
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (isImeComposing(event)) return;
+    if (event.key === "Tab") {
+      setOpen(false);
+      return;
+    }
     if (event.key === "ArrowDown") {
       event.preventDefault();
       if (!open) {
@@ -277,6 +388,7 @@ export function SettingsSelect({
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listboxId : undefined}
+        aria-activedescendant={open && activeIndex >= 0 ? listboxId + "-" + activeIndex : undefined}
         disabled={disabled}
         data-testid={rest["data-testid"]}
         onClick={() => {
@@ -296,6 +408,7 @@ export function SettingsSelect({
       {open ? (
         <div
           id={listboxId}
+          ref={menuRef}
           role="listbox"
           aria-label={ariaLabel}
           className="ol-settings-select__menu"
@@ -306,6 +419,7 @@ export function SettingsSelect({
             return (
               <button
                 key={option.value}
+                id={listboxId + "-" + index}
                 type="button"
                 role="option"
                 aria-selected={active}

@@ -8,6 +8,7 @@
 import { useEffect, useId, useMemo, useRef, useSyncExternalStore } from "react";
 import { AlertCircle, File as FileIcon, RefreshCw } from "lucide-react";
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
+import { isImeComposing } from "../../shared/keyboard";
 import {
   Badge,
   Dialog,
@@ -144,7 +145,7 @@ function QuickOpenDialogContent({
             value={snap.quickOpenQuery}
             onChange={(e) => store.setQuickOpenQuery(e.target.value)}
             onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing) return;
+              if (isImeComposing(e)) return;
               if (e.key === "ArrowDown") {
                 e.preventDefault();
                 store.moveQuickOpenSelection(1);

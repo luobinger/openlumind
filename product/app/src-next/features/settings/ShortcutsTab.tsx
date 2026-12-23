@@ -21,6 +21,7 @@ import {
   SHORTCUT_STORE_LOAD_ERROR,
 } from "../../core/shortcuts";
 import { useI18n, type MessageKey, type TranslateParams } from "../../shared/i18n";
+import { isImeComposing } from "../../shared/keyboard";
 import { localizeShortcutActionLabel } from "./settingsLocale";
 import type { SettingsTabComponentProps } from "./types";
 import { useSettingsAnchorReveal } from "../../shared/settingsSearch";
@@ -100,7 +101,7 @@ export function ShortcutsTab(_props: SettingsTabComponentProps) {
       event.preventDefault();
       event.stopPropagation();
       event.stopImmediatePropagation?.();
-      if (event.isComposing || event.keyCode === 229) {
+      if (isImeComposing(event)) {
         return;
       }
       if (event.key === "Escape") {

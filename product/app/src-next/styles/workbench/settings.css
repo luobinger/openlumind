@@ -1038,6 +1038,7 @@
   & .settings-row {
     position: relative;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 18px;
@@ -1046,6 +1047,10 @@
     color: var(--ol-text);
   }
   & .settings-row + .settings-row { border-top: 1px solid var(--ol-line); }
+  & .settings-row__detail {
+    flex: 1 0 100%;
+    margin-top: -6px;
+  }
   & .settings-row__meta {
     display: flex;
     flex-direction: column;
@@ -1269,6 +1274,16 @@
     color: var(--ol-warning);
   }
 
+  & .ol-model-overview section {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 18px;
+    padding: 14px 0;
+  }
+  & .ol-model-overview h3 { font: 600 14px/1.6 var(--ol-ui); color: var(--ol-ink); }
+  & .ol-model-overview p { grid-column: 1; color: var(--ol-muted); font: 400 13px/1.6 var(--ol-ui); margin-top: 4px; }
+  & .ol-model-overview button { grid-area: 1 / 2 / 3 / 3; }
   & .ol-settings-hosted-page > header {
     margin-bottom: 2px;
   }

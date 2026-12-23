@@ -1,4 +1,4 @@
-// Group G · P1-7：Next 设置「外观」「编辑器」页签的双语渲染、词表一致、搜索定位与只读行为守卫。
+// Group G · P1-7：Next 设置「外观」「编辑器」页签的双语渲染、词表一致、搜索定位与真实控件守卫。
 import { describe, test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -157,8 +157,6 @@ describe("P1-7 Next settings Appearance and Editor localization", () => {
       "自动改写标识符拼写",
       "AI 自动翻译中文标识符",
       "编辑器灰字补全",
-      "终端字号",
-      "终端行高",
       "回滚行数",
     ]);
     assert.deepEqual(
@@ -170,8 +168,8 @@ describe("P1-7 Next settings Appearance and Editor localization", () => {
     assert.ok(zhAppearance.html.includes("阅读设置 · 系统黑体 · 16 px"));
     assert.ok(zhAppearance.html.includes("IDE 和 Agent 共用"));
     assert.ok(zhAppearance.html.includes("实时预览 · 示例"));
-    assert.ok(zhEditor.html.includes("0 · 自动"));
-    assert.ok(zhEditor.html.includes("3,500 行"));
+    assert.ok(zhEditor.html.includes("0 = 自动"));
+    assert.ok(zhEditor.html.includes("100,000 行"));
 
     setLocale("en-US", { persist: false });
     assert.equal(getLocale(), "en-US");
@@ -226,8 +224,8 @@ describe("P1-7 Next settings Appearance and Editor localization", () => {
     );
     assert.ok(enAppearance.html.includes("Reading settings · System sans-serif · 16 px"));
     assert.ok(enAppearance.html.includes("Live preview · Sample"));
-    assert.ok(enEditor.html.includes("0 · Auto"));
-    assert.ok(enEditor.html.includes("3,500 lines"));
+    assert.ok(enEditor.html.includes("0 = Auto"));
+    assert.ok(enEditor.html.includes("100,000 lines"));
 
     // 原始枚举值属于持久化数据，不得随语言翻译；英文可见选项文案不得含中文。
     const zhOptionValues = zhAppearance.root
@@ -297,6 +295,7 @@ describe("P1-7 Next settings Appearance and Editor localization", () => {
       "appearance.step.decrease",
       "appearance.step.increase",
       "appearance.step.valueAria",
+      "appearance.step.valueAriaPlain",
     ]) {
       assert.ok(placeholderNames(zhCN[key]).length > 0, `${key} 应保留插值占位符`);
     }
@@ -353,7 +352,7 @@ describe("P1-7 Next settings Appearance and Editor localization", () => {
         ["editor", EditorTab],
       ]) {
         const rendered = renderTab(Component, pageId);
-        const entries = SETTINGS_SEARCH_INDEX[pageId] ?? [];
+        const entries = (SETTINGS_SEARCH_INDEX[pageId] ?? []).filter((entry) => !entry.hidden);
         const pageTitle = translateFor(locale, `settings.tab.${pageId}.title`);
         const localizedEntries = entries.map((entry) =>
           localizeSettingsSearchEntry(pageId, pageTitle, entry, locale),
@@ -504,7 +503,7 @@ describe("P1-7 Next settings Appearance and Editor localization", () => {
         const rendered = renderTab(Component, pageId);
         const pageTitle = translateFor(locale, `settings.tab.${pageId}.title`);
         const otherTitle = translateFor(otherLocale, `settings.tab.${pageId}.title`);
-        for (const entry of SETTINGS_SEARCH_INDEX[pageId] ?? []) {
+        for (const entry of (SETTINGS_SEARCH_INDEX[pageId] ?? []).filter((item) => !item.hidden)) {
           const localized = localizeSettingsSearchEntry(pageId, pageTitle, entry, locale);
           const other = localizeSettingsSearchEntry(pageId, otherTitle, entry, otherLocale);
           const hit = searchSettings(DEFAULT_SETTINGS_TAB_SPECS, other.label, locale).find(
@@ -531,7 +530,7 @@ describe("P1-7 Next settings Appearance and Editor localization", () => {
     }
   });
 
-  test("只读与开关边界不回退，渲染和切换语言不写偏好，默认值与原枚举保持", () => {
+  test("编辑器真实控件齐全、缺口仍显式标注，渲染和切换语言不写偏好", () => {
     assert.deepEqual(DEFAULT_APPEARANCE_SNAPSHOT, {
       reading: {
         font: "系统黑体",
@@ -575,16 +574,51 @@ describe("P1-7 Next settings Appearance and Editor localization", () => {
         }
       }
 
-      assert.equal(editor.root.querySelectorAll('[role="switch"]').length, 0);
+      assert.equal(editor.root.querySelectorAll('[role="switch"]').length, 7);
       const editorRows = editor.root.querySelectorAll("[data-settings-row-label]");
-      assert.equal(editorRows.length, SETTINGS_SEARCH_INDEX.editor.length);
+      assert.equal(
+        editorRows.length,
+        SETTINGS_SEARCH_INDEX.editor.filter((entry) => !entry.hidden).length,
+      );
+      const controlledLabels = new Set(
+        [
+          "editor.font.label",
+          "editor.fontSize.label",
+          "editor.lineHeight.label",
+          "editor.wordWrap.label",
+          "editor.tabSize.label",
+          "editor.renderWhitespace.label",
+          "editor.cursorBlinking.label",
+          "editor.minimap.label",
+          "editor.stickyScroll.label",
+          "editor.bracketPairColorization.label",
+          "editor.autosave.label",
+          "editor.rewriteIdentifiers.label",
+          "editor.translateIdentifiers.label",
+          "editor.inlineCompletion.label",
+          "editor.terminalFontSize.label",
+          "editor.terminalLineHeight.label",
+          "editor.scrollback.label",
+        ].map((key) => translateFor(locale, key)),
+      );
       for (const row of editorRows) {
-        assert.ok(row.querySelector(".ol-settings-readonly"), "Editor 每行都应保持只读值样式");
-        assert.equal(
-          row.querySelector("input, select, textarea, button, [role='switch']"),
-          null,
-          `Editor 只读行不得出现可写控件：${row.getAttribute("data-settings-row-label")}`,
-        );
+        const label = row.getAttribute("data-settings-row-label");
+        if (controlledLabels.has(label)) {
+          assert.ok(
+            row.querySelector("button, input, select, textarea, [role='switch']"),
+            `Editor 真实设置行缺少可写控件：${label}`,
+          );
+          assert.equal(
+            row.querySelector(".ol-settings-readonly"),
+            null,
+            `Editor 已接线行不得伪装成只读：${label}`,
+          );
+        } else {
+          assert.ok(
+            row.querySelector(".ol-settings-readonly"),
+            `Editor 未接入项必须保持诚实只读状态：${label}`,
+          );
+        }
       }
 
       // 主题卡片仍触发原主题枚举，不回写读写行为。
@@ -718,7 +752,7 @@ describe("P1-7 Next settings Appearance and Editor localization", () => {
     }
   });
 
-  test("源码守卫：两页接入 useI18n、保留原始枚举/技术标识与只读端口，折叠与搜索目标跨语言稳定", () => {
+  test("源码守卫：两页接入 useI18n、编辑器真实写入端口与枚举，折叠与搜索目标跨语言稳定", () => {
     const appearanceSource = stripComments(
       readFileSync(join(SETTINGS_DIR, "AppearanceTab.tsx"), "utf8"),
     );
@@ -766,8 +800,21 @@ describe("P1-7 Next settings Appearance and Editor localization", () => {
     assert.deepEqual(editorCjkLiterals, [], "Editor 不得硬编码中文可见文案");
 
     assert.equal((appearanceSource.match(/<Switch\b/g) ?? []).length, 1);
-    assert.equal(editorSource.includes("<Switch"), false);
-    assert.ok(editorSource.includes("SettingsReadOnlyValue"));
+    assert.equal((editorSource.match(/<Switch\b/g) ?? []).length, 7);
+    assert.equal(editorSource.includes("SettingsReadOnlyValue"), false);
+    for (const token of [
+      "generalPort?.preferences",
+      "prefs.update({ editor: next })",
+      "writeGeneralSettings(",
+      "editorChoices.fontSize",
+      "editorChoices.tabSize",
+      "editorChoices.terminalFontSize",
+      "editorChoices.scrollback",
+      'data-testid="editor-font-select"',
+      'data-testid="editor-scrollback-select"',
+    ]) {
+      assert.ok(editorSource.includes(token), `EditorTab 缺少真实接线 ${token}`);
+    }
     for (const token of [
       "onSetThemeMode",
       "onUpdate",
@@ -791,18 +838,15 @@ describe("P1-7 Next settings Appearance and Editor localization", () => {
       }
       const editorHtml = renderTab(EditorTab, "editor").html;
       for (const token of [
-        "EditorPanel",
-        "Monaco",
-        "TerminalPanel",
-        "xterm",
-        "minimap.enabled=false",
-        "edit_rewrite",
-        "inline completion",
-        "scrollback",
+        "SF Mono",
+        "px",
         "Tab",
-        "⌘S",
+        locale === "zh-CN" ? "0 = 自动" : "0 = Auto",
+        locale === "zh-CN" ? "100,000 行" : "100,000 lines",
+        locale === "zh-CN" ? "自动保存" : "Auto save",
+        "editor-renderWhitespace-select".replace("editor-renderWhitespace", "editor-whitespace"),
       ]) {
-        assert.ok(editorHtml.includes(token), `${locale} Editor 渲染结果缺少技术标识 ${token}`);
+        assert.ok(editorHtml.includes(token), `${locale} Editor 渲染结果缺少真实控件标识 ${token}`);
       }
     }
     setLocale("zh-CN", { persist: false });

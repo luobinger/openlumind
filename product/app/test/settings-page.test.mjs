@@ -242,7 +242,6 @@ describe("SettingsPage Pure Logic & Registry (Phase 1-D)", () => {
       [
         ["appearance", "正文字号", "外观 · 正文阅读", "正文阅读"],
         ["editor", "编辑器字号", "编辑器 · 字体", "字体"],
-        ["editor", "终端字号", "编辑器 · 终端", "终端"],
       ],
     );
 
@@ -311,7 +310,7 @@ describe("SettingsPage Pure Logic & Registry (Phase 1-D)", () => {
     for (const [id, entries] of Object.entries(SETTINGS_SEARCH_INDEX)) {
       const file = join(SETTINGS_DIR, tabFiles[id]);
       const source = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
-      for (const entry of entries) {
+      for (const entry of entries.filter((item) => !item.hidden)) {
         // 每个条目自身必须可被搜索命中（防止标签有重复但被其它页签吞掉）。
         const hits = searchSettings(DEFAULT_SETTINGS_TAB_SPECS, entry.label);
         assert.ok(

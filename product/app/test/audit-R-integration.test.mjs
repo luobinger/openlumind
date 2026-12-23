@@ -999,7 +999,7 @@ test("R Chinese project root: normal tool round dispatches once; malformed tool 
     assert.deepEqual(normalGateway.state.violations, []);
     assert.deepEqual(
       normalGateway.state.contextEvents.map((event) => event.event),
-      ["PreToolUse", "PostToolUse"],
+      ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"],
     );
     for (const event of normalGateway.state.contextEvents) {
       assert.equal(event.sessionId, "r-unicode-normal");
@@ -1041,7 +1041,10 @@ test("R Chinese project root: normal tool round dispatches once; malformed tool 
     assert.deepEqual(result.receipts, []);
     assert.equal(abnormalDispatched.length, 0, "异常工具轮必须零派发");
     assert.equal(abnormalGateway.state.modelRequests.length, 1, "不得自动重试或进入下一轮");
-    assert.equal(abnormalGateway.state.contextEvents.length, 0);
+    assert.deepEqual(
+      abnormalGateway.state.contextEvents.map(event => event.event),
+      ["SessionStart", "UserPromptSubmit", "Stop"],
+    );
     assert.equal(fs.existsSync(path.join(project, "must-not-exist.txt")), false);
   } finally {
     abnormalOrchestrator.dispose();

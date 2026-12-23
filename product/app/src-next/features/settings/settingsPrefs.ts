@@ -12,6 +12,7 @@ import {
   writeString,
   type StorageLike,
 } from "../../core/storage";
+import { defaultEditor, readEditorPreferences, type EditorPreferences } from "../../core/storage/editorPreferences";
 
 export const GENERAL_SETTINGS_KEY = "openlumind.general.v1" as const;
 export const SECURITY_SETTINGS_KEY = "openlumind.security.v1" as const;
@@ -21,17 +22,42 @@ export const UI_ZOOM_PRESETS = [0.75, 0.9, 1, 1.1, 1.25, 1.5] as const;
 
 export type UiLanguage = "zh-CN" | "en-US";
 export type ApprovalMode = "auto" | "ask" | "strict";
+export type NewTaskPolicy = "ask" | "here" | "new-session";
+export type Proactivity = "default" | "high";
+export type GitApprovalLevel = "every-step" | "before-push" | "never";
+export type WorkflowScale = "unrestricted" | "small" | "medium" | "large";
+export type McpServerPolicy = "read" | "ask" | "act";
+export const COUNTRY_CHOICES = [
+  "auto", "CN", "US", "GB", "JP", "KR", "DE", "ES", "PT", "BR", "RU", "CA", "AU", "SG",
+] as const;
+export type CountryPreference = (typeof COUNTRY_CHOICES)[number];
 
 export interface GeneralSettingsState {
   readonly language: UiLanguage;
+  readonly country: CountryPreference;
   readonly uiZoom: number;
   readonly closeToBackground: boolean;
   readonly autoRecoverOnCrash: boolean;
   readonly showTimeline: boolean;
+  readonly showSendTime: boolean;
+  readonly liveFollow: boolean;
+  readonly agentTeam: boolean;
+  readonly editor: EditorPreferences;
+  readonly voiceStyle: "default" | "professional" | "natural" | "playful";
   readonly notificationsEnabled: boolean;
   readonly proxyEnabled: boolean;
   readonly proxyUrl: string;
   readonly proxyPort: number;
+  readonly riskReview: boolean;
+  readonly newTaskPolicy: NewTaskPolicy;
+  readonly proactivity: Proactivity;
+  readonly gitApproval: GitApprovalLevel;
+  readonly commitAttribution: boolean;
+  readonly dynamicWorkflows: boolean;
+  readonly ultracodeKeyword: boolean;
+  readonly workflowScale: WorkflowScale;
+  readonly dailyBrief: boolean;
+  readonly mcpPolicies: Readonly<Record<string, McpServerPolicy>>;
 }
 
 export interface SecuritySettingsState {
@@ -48,14 +74,30 @@ export interface SecretVaultRefItem {
 
 export const DEFAULT_GENERAL_SETTINGS: GeneralSettingsState = Object.freeze({
   language: "zh-CN",
+  country: "auto",
   uiZoom: 1,
   closeToBackground: true,
   autoRecoverOnCrash: true,
-  showTimeline: true,
+  showTimeline: false,
+  showSendTime: false,
+  liveFollow: true,
+  agentTeam: true,
+  editor: defaultEditor,
+  voiceStyle: "default",
   notificationsEnabled: true,
   proxyEnabled: false,
   proxyUrl: "",
   proxyPort: 8899,
+  riskReview: false,
+  newTaskPolicy: "ask",
+  proactivity: "default",
+  gitApproval: "never",
+  commitAttribution: true,
+  dynamicWorkflows: true,
+  ultracodeKeyword: true,
+  workflowScale: "medium",
+  dailyBrief: false,
+  mcpPolicies: Object.freeze({}),
 });
 
 export const DEFAULT_SECURITY_SETTINGS: SecuritySettingsState = Object.freeze({
@@ -77,6 +119,17 @@ export function normalizeUiLanguage(raw: unknown): UiLanguage {
     return "en-US";
   }
   return "zh-CN";
+}
+
+export function normalizeCountryPreference(raw: unknown): CountryPreference {
+  const text = String(raw ?? "").trim();
+  if (text.toLowerCase() === "auto") {
+    return "auto";
+  }
+  const value = text.toUpperCase();
+  return COUNTRY_CHOICES.includes(value as CountryPreference)
+    ? value as CountryPreference
+    : "auto";
 }
 
 export function normalizeApprovalMode(raw: unknown): ApprovalMode {
@@ -138,6 +191,38 @@ export function applyUiZoomToDocument(
   return clamped;
 }
 
+export function normalizeVoiceStyle(value: unknown): GeneralSettingsState["voiceStyle"] {
+  return value === "professional" || value === "natural" || value === "playful" ? value : "default";
+}
+
+export function normalizeNewTaskPolicy(value: unknown): NewTaskPolicy {
+  return value === "here" || value === "new-session" ? value : "ask";
+}
+
+export function normalizeProactivity(value: unknown): Proactivity {
+  return value === "high" ? "high" : "default";
+}
+
+export function normalizeGitApprovalLevel(value: unknown): GitApprovalLevel {
+  return value === "every-step" || value === "before-push" ? value : "never";
+}
+
+export function normalizeWorkflowScale(value: unknown): WorkflowScale {
+  if (value === "unrestricted" || value === "small" || value === "large") return value;
+  return "medium";
+}
+
+export function normalizeMcpPolicies(value: unknown): Readonly<Record<string, McpServerPolicy>> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return Object.freeze({});
+  const out: Record<string, McpServerPolicy> = {};
+  for (const [server, policy] of Object.entries(value as Record<string, unknown>)) {
+    const name = server.trim();
+    if (!name) continue;
+    if (policy === "read" || policy === "ask" || policy === "act") out[name] = policy;
+  }
+  return Object.freeze(out);
+}
+
 export function readGeneralSettings(storage?: StorageLike | null): GeneralSettingsState {
   const target = resolveBrowserStorage(storage);
   const raw = readJson<Partial<Record<string, unknown>>>(target, GENERAL_SETTINGS_KEY, {}) ?? {};
@@ -149,6 +234,9 @@ export function readGeneralSettings(storage?: StorageLike | null): GeneralSettin
 
   return {
     language: normalizeUiLanguage(raw.language ?? DEFAULT_GENERAL_SETTINGS.language),
+    country: normalizeCountryPreference(
+      raw.country ?? readString(target, "lumind-ide-country") ?? DEFAULT_GENERAL_SETTINGS.country,
+    ),
     uiZoom: zoom,
     closeToBackground:
       typeof raw.closeToBackground === "boolean"
@@ -162,6 +250,17 @@ export function readGeneralSettings(storage?: StorageLike | null): GeneralSettin
       typeof raw.showTimeline === "boolean"
         ? raw.showTimeline
         : DEFAULT_GENERAL_SETTINGS.showTimeline,
+    showSendTime: raw.showSendTime === true,
+    liveFollow:
+      typeof raw.liveFollow === "boolean"
+        ? raw.liveFollow
+        : DEFAULT_GENERAL_SETTINGS.liveFollow,
+    agentTeam:
+      typeof raw.agentTeam === "boolean"
+        ? raw.agentTeam
+        : DEFAULT_GENERAL_SETTINGS.agentTeam,
+    editor: readEditorPreferences(raw.editor),
+    voiceStyle: normalizeVoiceStyle(raw.voiceStyle),
     notificationsEnabled:
       typeof raw.notificationsEnabled === "boolean"
         ? raw.notificationsEnabled
@@ -172,6 +271,25 @@ export function readGeneralSettings(storage?: StorageLike | null): GeneralSettin
         : DEFAULT_GENERAL_SETTINGS.proxyEnabled,
     proxyUrl: typeof raw.proxyUrl === "string" ? raw.proxyUrl : "",
     proxyPort: clampPort(raw.proxyPort, DEFAULT_GENERAL_SETTINGS.proxyPort),
+    riskReview: raw.riskReview === true,
+    newTaskPolicy: normalizeNewTaskPolicy(raw.newTaskPolicy),
+    proactivity: normalizeProactivity(raw.proactivity),
+    gitApproval: normalizeGitApprovalLevel(raw.gitApproval),
+    commitAttribution:
+      typeof raw.commitAttribution === "boolean"
+        ? raw.commitAttribution
+        : DEFAULT_GENERAL_SETTINGS.commitAttribution,
+    dynamicWorkflows:
+      typeof raw.dynamicWorkflows === "boolean"
+        ? raw.dynamicWorkflows
+        : DEFAULT_GENERAL_SETTINGS.dynamicWorkflows,
+    ultracodeKeyword:
+      typeof raw.ultracodeKeyword === "boolean"
+        ? raw.ultracodeKeyword
+        : DEFAULT_GENERAL_SETTINGS.ultracodeKeyword,
+    workflowScale: normalizeWorkflowScale(raw.workflowScale),
+    dailyBrief: raw.dailyBrief === true,
+    mcpPolicies: normalizeMcpPolicies(raw.mcpPolicies),
   };
 }
 
@@ -181,14 +299,30 @@ export function writeGeneralSettings(
 ): GeneralSettingsState {
   const normalized: GeneralSettingsState = {
     language: normalizeUiLanguage(next.language),
+    country: normalizeCountryPreference(next.country),
     uiZoom: clampUiZoom(next.uiZoom),
     closeToBackground: Boolean(next.closeToBackground),
     autoRecoverOnCrash: Boolean(next.autoRecoverOnCrash),
     showTimeline: Boolean(next.showTimeline),
+    showSendTime: Boolean(next.showSendTime),
+    liveFollow: Boolean(next.liveFollow),
+    agentTeam: Boolean(next.agentTeam),
+    editor: readEditorPreferences(next.editor),
+    voiceStyle: normalizeVoiceStyle(next.voiceStyle),
     notificationsEnabled: Boolean(next.notificationsEnabled),
     proxyEnabled: Boolean(next.proxyEnabled),
     proxyUrl: String(next.proxyUrl ?? "").trim(),
     proxyPort: clampPort(next.proxyPort, DEFAULT_GENERAL_SETTINGS.proxyPort),
+    riskReview: Boolean(next.riskReview),
+    newTaskPolicy: normalizeNewTaskPolicy(next.newTaskPolicy),
+    proactivity: normalizeProactivity(next.proactivity),
+    gitApproval: normalizeGitApprovalLevel(next.gitApproval),
+    commitAttribution: Boolean(next.commitAttribution),
+    dynamicWorkflows: Boolean(next.dynamicWorkflows),
+    ultracodeKeyword: Boolean(next.ultracodeKeyword),
+    workflowScale: normalizeWorkflowScale(next.workflowScale),
+    dailyBrief: Boolean(next.dailyBrief),
+    mcpPolicies: normalizeMcpPolicies(next.mcpPolicies),
   };
   const target = resolveBrowserStorage(storage);
   if (target) {

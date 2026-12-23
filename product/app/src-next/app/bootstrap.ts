@@ -16,6 +16,7 @@ import {
   ChatOrchestrator,
   createDefaultSessionsPersist,
 } from "@/app/chatOrchestrator";
+import { createEditorAiPort } from "@/app/editorAiPort";
 import { createAskUserQueue, type AskUserQueueController } from "@/app/askUserQueue";
 import {
   createGatewayProbe,
@@ -42,11 +43,13 @@ import { bindSessionPresence } from "@/app/sessionPresence";
 import { createDesktopTranscriptLoader } from "@/app/sessionHistory";
 import { installCloseToBackgroundLifecycle } from "@/app/windowLifecycle";
 import {
+  createDesktopNotificationIssueReporter,
   createDesktopNotificationController,
   createDesktopPreferencesStore,
   createDesktopUpdater,
   createWindowFileDropController,
   type DesktopNotificationController,
+  type DesktopNotificationIssueHandler,
   type DesktopPreferencesStore,
   type DesktopUpdater,
   type WindowFileDropController,
@@ -88,6 +91,7 @@ import {
   registerDefaultEditorPanel,
   type EditorStore,
 } from "@/features/editor";
+import type { EditorAiPort } from "@/features/editor/editorAi";
 import { ExtensionsStore, MarketplaceStore } from "@/features/extensions";
 import {
   createGitStore,
@@ -167,6 +171,7 @@ export interface AppKernel extends Disposable {
   readonly fileDropController: WindowFileDropController;
   readonly materialSync: WindowMaterialController;
   readonly chatOrchestrator: ChatOrchestrator;
+  readonly editorAiPort: EditorAiPort;
   readonly modelStore: ModelStore;
   readonly agentBarModel: AgentBarModel;
   readonly workspaceStore: WorkspaceStore;
@@ -191,6 +196,9 @@ export interface AppKernel extends Disposable {
   readonly reaStore: ReaStore;
   readonly approvalQueue: ApprovalQueueController;
   readonly askUserQueue: AskUserQueueController;
+  readonly setNotificationIssueHandler: (
+    handler: DesktopNotificationIssueHandler,
+  ) => () => void;
   readonly setFileDropUiHooks: (hooks: {
     readonly onAttachFiles?: (paths: readonly string[]) => void;
     readonly onEditorFileDropped?: (paths: readonly string[]) => void;
@@ -240,10 +248,12 @@ export function createAppKernel(): AppKernel {
   const desktopPreferencesStore = createDesktopPreferencesStore({
     onError: (operation) => console.warn("[settings] 桌面偏好操作失败", operation),
   });
+  let notificationIssueHandler: DesktopNotificationIssueHandler | null = null;
   const notificationController = createDesktopNotificationController({
     enabled: false,
     onlyWhenUnfocused: true,
     fallbackToWeb: false,
+    onNotify: createDesktopNotificationIssueReporter(() => notificationIssueHandler),
   });
   store.add(notificationController);
   const generalPreferences = createGeneralPreferences(
@@ -391,6 +401,7 @@ export function createAppKernel(): AppKernel {
         requestApproval: requestApprovalWithNotify,
         resolveMcpToolName,
         askUserQueue,
+        getCommitAttribution: () => generalPreferences.getSnapshot().commitAttribution,
       })
     : { subagentRunner: undefined, desktopToolDispatch: undefined };
   if (subagentRunner) store.add(subagentRunner);
@@ -423,6 +434,7 @@ export function createAppKernel(): AppKernel {
     eventBus,
     gatewayClient,
     modelProvider: () => modelStore.getActiveModel()?.id ?? null,
+    readGeneralSettings: () => generalPreferences.getSnapshot(),
     workspaceRoot: initialRoot,
     toolDispatch: desktopToolDispatch,
     interactiveQuestionHost: Boolean(desktopToolDispatch && askUserQueue),
@@ -431,6 +443,7 @@ export function createAppKernel(): AppKernel {
       return {
         ...(typeof settings.advisor === "boolean" ? { advisor: settings.advisor } : {}),
         ...(typeof settings.wallAutoAdvisor === "boolean" ? { wallAutoAdvisor: settings.wallAutoAdvisor } : {}),
+        agentTeam: generalPreferences.getSnapshot().agentTeam,
       };
     },
     mcpToolsProvider: mcpDynamicTools,
@@ -490,6 +503,13 @@ export function createAppKernel(): AppKernel {
   resolveHostSessionId = () => chatOrchestrator.getState().sessionId;
   sessionsStore.setActiveSession(chatOrchestrator.getState().sessionId);
   if (isTauriRuntime) store.add(bindSessionPresence(chatOrchestrator, sessionsStore));
+
+  const editorAiPort = createEditorAiPort({
+    gatewayClient,
+    getModel: () => modelStore.getActiveModel()?.id ?? null,
+    contextWindow: () => modelStore.resolveContextWindow(),
+    sessionId: () => chatOrchestrator.getState().sessionId,
+  });
 
   const initialActiveModel = modelStore.getActiveModel();
   const agentBarModel = createAgentBarModel({
@@ -646,6 +666,7 @@ export function createAppKernel(): AppKernel {
     fileDropController,
     materialSync,
     chatOrchestrator,
+    editorAiPort,
     modelStore,
     agentBarModel,
     workspaceStore,
@@ -670,6 +691,14 @@ export function createAppKernel(): AppKernel {
     reaStore,
     approvalQueue,
     askUserQueue,
+    setNotificationIssueHandler: (handler) => {
+      notificationIssueHandler = handler;
+      return () => {
+        if (notificationIssueHandler === handler) {
+          notificationIssueHandler = null;
+        }
+      };
+    },
     setFileDropUiHooks: (hooks) => {
       fileDropUiHooks = hooks;
       if (isTauriRuntime) void fileDropController.start();

@@ -21,11 +21,29 @@ import {
   resolveRunCommandForFile,
 } from "@/app/runFile";
 import { installGlobalShortcuts } from "@/app/shortcuts";
-import { mountWatchdogHeartbeat } from "@/app/watchdogHeartbeat";
 import { WindowFrame, type WindowNotification } from "@/app/WindowFrame";
 import { useWindowMenuActions } from "@/app/useWindowMenuActions";
+import { buildDailyBriefItems } from "@/app/dailyBrief";
+import { createAgentSettingsPort } from "@/app/agentSettingsPort";
+import { buildCustomSettingsRenderers, LazyReaPanel } from "@/app/customSettingsRenderers";
+import { useKernelEventBridge } from "@/app/useKernelEventBridge";
+import { runCommandInTerminal } from "@/app/runActiveFile";
+import { useSessionActions } from "@/app/useSessionActions";
+import { useWindowNotifications } from "@/app/useWindowNotifications";
+import { loadSettingsWorktrees } from "@/app/settingsWorktrees";
+import { useDraftAutoResume } from "@/app/useDraftAutoResume";
+import { useAppFilePickers } from "@/app/useAppFilePickers";
+import {
+  discardPendingDraftOrThrow,
+  formatUiError,
+  regenerateReplyOrThrow,
+  restorePendingDraftOrThrow,
+} from "@/app/pendingDraftActions";
+import { AppErrorBanners } from "@/app/AppErrorBanners";
+import { DatabaseDrawer, useDatabaseDrawer } from "@/app/DatabaseDrawer";
+import type { McpServerPolicy } from "@/features/settings/settingsPrefs";
 
-import { openDirectoryDialog, openFileDialog } from "@/core/ipc";
+import { ipc } from "@/core/ipc";
 import { AgentBar } from "@/features/agentbar";
 import {
   ApprovalDialog,
@@ -33,24 +51,20 @@ import {
   ChatStreamView,
   loadAttachmentsFromPaths,
 } from "@/features/chat";
-import { DatabasePanel } from "@/features/database";
 import { DebugPanel } from "@/features/debug";
-import { DiagnosticsView } from "@/features/diagnostics";
 import { ExtensionsMarketView } from "@/features/extensions";
 import { McpSettingsView } from "@/features/mcp";
-import { MemoryRulesView } from "@/features/memory";
-import { ProxyPanel } from "@/features/proxy";
 import { QuickOpenDialog, SearchPanel } from "@/features/search";
 import {
   SettingsPage,
+  type AgentBackgroundScheduleView,
+  type AgentSettingsPort,
   type GeneralSettingsPort,
   type SecuritySettingsPort,
   type UpdaterSettingsPort,
 } from "@/features/settings";
-import { generateSessionId } from "@/features/sessions";
 import { Sidebar, type SidebarSessionItem } from "@/features/sidebar";
 import { SkillsSettingsView } from "@/features/skills";
-import { SshPanel } from "@/features/ssh";
 import {
   WorkbenchCanvas,
   type IdeCenterTab,
@@ -58,10 +72,13 @@ import {
   type IdeRightTab,
 } from "@/features/workbench";
 import { syncDesktopDocument } from "@/features/workbench/desktopState";
-import { FileTreePanel } from "@/features/workspace";
+import {
+  readWorkbenchLayout,
+  saveWorkbenchLayout,
+} from "@/features/workbench/workbenchLayout";
+import { FileTreePanel, joinPath } from "@/features/workspace";
 import { ErrorBoundary } from "@/shared/ErrorBoundary";
-import { useI18n } from "@/shared/i18n";
-import { DisposableStore } from "@/shared/disposable";
+import { useI18n } from "@/shared/i18n"; import { isImeComposing } from "@/shared/keyboard";
 
 // 首屏拆包绝对红线：Monaco / xterm / Three.js 所属面板全部使用 React.lazy 按需拆包，禁止静态导入
 const LazyEditorPanel = lazy(() =>
@@ -80,14 +97,8 @@ const LazyEmbeddedBrowserPanel = lazy(() =>
 const LazyWorkflowPanel = lazy(() =>
   import("@/features/workflow/WorkflowPanel").then((m) => ({ default: m.WorkflowPanel })),
 );
-const LazyReaPanel = lazy(() =>
-  import("@/features/rea/ReaPanel").then((m) => ({ default: m.ReaPanel })),
-);
 const LazyModelDialog = lazy(() =>
   import("@/features/models/ModelDialog").then((m) => ({ default: m.ModelDialog })),
-);
-const LazyModelsSettingsView = lazy(() =>
-  import("@/features/models/ModelDialog").then((m) => ({ default: m.ModelsSettingsView })),
 );
 
 function LazyPanelFallback({ label }: { label: string }) {
@@ -146,26 +157,42 @@ function KernelApp() {
     media.addEventListener("change", adjust);
     return () => media.removeEventListener("change", adjust);
   }, []);
-  const [rightPanelOpen, setRightPanelOpen] = useState(false);
-  const [leftTab, setLeftTab] = useState<IdeLeftTab>("files");
-  const [centerTab, setCenterTab] = useState<IdeCenterTab>("split");
-  const [rightTab, setRightTab] = useState<IdeRightTab>("browser");
-  const [terminalOpen, setTerminalOpen] = useState(false);
+  const [initialWorkbenchLayout] = useState(() => readWorkbenchLayout());
+  const [rightPanelOpen, setRightPanelOpen] = useState(
+    initialWorkbenchLayout.rightPanelOpen,
+  );
+  const [leftTab, setLeftTab] = useState<IdeLeftTab>(initialWorkbenchLayout.leftTab);
+  const [centerTab, setCenterTab] = useState<IdeCenterTab>(initialWorkbenchLayout.centerTab);
+  const [rightTab, setRightTab] = useState<IdeRightTab>(initialWorkbenchLayout.rightTab);
+  const [terminalOpen, setTerminalOpen] = useState(initialWorkbenchLayout.terminalOpen);
+  useEffect(() => {
+    saveWorkbenchLayout({ leftTab, centerTab, rightTab, terminalOpen, rightPanelOpen });
+  }, [centerTab, leftTab, rightPanelOpen, rightTab, terminalOpen]);
   useEffect(() => {
     syncDesktopDocument(document.documentElement, activeMode, terminalOpen, sidebarOpen);
     kernel.agentBarModel.update({ workspaceMode: activeMode });
   }, [activeMode, terminalOpen, sidebarOpen, kernel]);
-  const [databaseOpen, setDatabaseOpen] = useState(false);
+  const { open: databaseOpen, setOpen: setDatabaseOpen, close: closeDatabase } = useDatabaseDrawer();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsRequest, setSettingsRequest] = useState(0);
   const [settingsTabId, setSettingsTabId] = useState<string>("general");
   const [modelDialogOpen, setModelDialogOpen] = useState(false);
   const [materialActive, setMaterialActive] = useState(false);
   const [chatMeta, setChatMeta] = useState(() => kernel.chatOrchestrator.getState());
+  const [sessionError, setSessionError] = useState<string | null>(null);
   const [dropError, setDropError] = useState<string | null>(null);
+  const [notificationError, setNotificationError] = useState<string | null>(null);
   const [droppedAttachmentPaths, setDroppedAttachmentPaths] = useState<readonly string[] | null>(
     null,
   );
+  const [settingsWorktreesStatus, setSettingsWorktreesStatus] = useState<
+    "idle" | "loading" | "ready" | "no-repo" | "error"
+  >("idle");
+  const [settingsWorktreesError, setSettingsWorktreesError] = useState<string | null>(null);
+  const [settingsWorktreeBusy, setSettingsWorktreeBusy] = useState<string | null>(null);
+  const [backgroundSchedule, setBackgroundSchedule] = useState<
+    AgentBackgroundScheduleView | null | undefined
+  >(undefined);
 
   const subscribePrefs = useCallback(
     (onStoreChange: () => void) => {
@@ -175,6 +202,56 @@ function KernelApp() {
     [kernel],
   );
 
+  const general = useSyncExternalStore(
+    kernel.generalPreferences.subscribe, kernel.generalPreferences.getSnapshot, kernel.generalPreferences.getSnapshot,
+  );
+  useEffect(() => {
+    if (!kernel.isTauriRuntime) {
+      setBackgroundSchedule(undefined);
+      return;
+    }
+    if (!settingsOpen && !general.dailyBrief) {
+      return;
+    }
+    let cancelled = false;
+    void ipc.openlumindAgent
+      .ol8AgentSchedule()
+      .then((raw) => {
+        if (cancelled) return;
+        if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+          setBackgroundSchedule(null);
+          return;
+        }
+        const record = raw as Record<string, unknown>;
+        const wakeRaw = record.wake_at ?? record.wakeAt;
+        setBackgroundSchedule({
+          state: typeof record.state === "string" ? record.state : "unknown",
+          enabled: record.enabled === true,
+          wakeAt:
+            typeof wakeRaw === "number" && Number.isFinite(wakeRaw) ? wakeRaw : null,
+          reason: typeof record.reason === "string" ? record.reason : null,
+        });
+      })
+      .catch(() => {
+        if (!cancelled) setBackgroundSchedule(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [general.dailyBrief, kernel.isTauriRuntime, settingsOpen]);
+  useEffect(() => {
+    kernel.chatOrchestrator.setVoiceStyle(general.voiceStyle);
+  }, [kernel, general.voiceStyle]);
+  useDraftAutoResume(
+    kernel,
+    general.autoRecoverOnCrash,
+    chatMeta.activePendingDraft,
+    setSessionError,
+  );
+  const { handlePickExtensionZip, handlePickDbFile } = useAppFilePickers({
+    isTauriRuntime: kernel.isTauriRuntime,
+    t,
+  });
   const prefsSnapshot = useSyncExternalStore(
     subscribePrefs,
     () => kernel.preferences.getSnapshot(),
@@ -187,6 +264,26 @@ function KernelApp() {
     kernel.sessionsStore.getSnapshot,
   );
 
+  const dailyBriefItems = useMemo(() => {
+    return buildDailyBriefItems({
+      enabled: general.dailyBrief,
+      isDesktop: kernel.isTauriRuntime,
+      pendingDrafts: chatMeta.pendingDrafts,
+      sessions: sessionsSnapshot.sessions,
+      schedule: backgroundSchedule,
+      locale,
+      t,
+    });
+  }, [
+    backgroundSchedule,
+    chatMeta.pendingDrafts,
+    general.dailyBrief,
+    kernel.isTauriRuntime,
+    locale,
+    sessionsSnapshot.sessions,
+    t,
+  ]);
+
   const workspaceSnapshot = useSyncExternalStore(
     kernel.workspaceStore.subscribe,
     kernel.workspaceStore.getSnapshot,
@@ -197,6 +294,12 @@ function KernelApp() {
     kernel.gitStore.subscribe,
     kernel.gitStore.getSnapshot,
     kernel.gitStore.getSnapshot,
+  );
+
+  const mcpSnapshot = useSyncExternalStore(
+    kernel.mcpStore.subscribe,
+    kernel.mcpStore.getSnapshot,
+    kernel.mcpStore.getSnapshot,
   );
 
   const searchSnapshot = useSyncExternalStore(
@@ -220,7 +323,6 @@ function KernelApp() {
   );
 
   const activeSessionId = sessionsSnapshot.jumpTarget?.sessionId ?? sessionsSnapshot.activeSessionId;
-  const [sessionError, setSessionError] = useState<string | null>(null);
   const sidebarSessions = useMemo<SidebarSessionItem[]>(
     () => kernel.sessionsStore.getVisibleSessions().map((session) => ({
       ...session,
@@ -229,74 +331,19 @@ function KernelApp() {
     [kernel.sessionsStore, sessionsSnapshot],
   );
 
-  useEffect(() => {
-    const scopeStore = new DisposableStore();
-
-
-    scopeStore.add(
-      kernel.chatOrchestrator.subscribeMeta(() => {
-        setChatMeta(kernel.chatOrchestrator.getState());
-      }),
-    );
-
-    scopeStore.add(
-      kernel.eventBus.on("theme:changed", () => {
-        // 主题快照已由 useSyncExternalStore 实时驱动，此处保留微内核事件观测点
-      }),
-    );
-
-    scopeStore.add(
-      kernel.eventBus.on("panel:toggle", ({ panelId, visible }) => {
-        if (panelId === "sidebar") {
-          setSidebarOpen((prev) => (typeof visible === "boolean" ? visible : !prev));
-        } else if (panelId === "right-panel") {
-          setRightPanelOpen((prev) => (typeof visible === "boolean" ? visible : !prev));
-        } else if (panelId === "settings") {
-          setSettingsOpen((prev) => (typeof visible === "boolean" ? visible : !prev));
-        }
-      }),
-    );
-
-    scopeStore.add(
-      kernel.eventBus.on("material:synced", ({ material, reduceTransparency }) => {
-        setMaterialActive(material && !reduceTransparency);
-      }),
-    );
-
-    scopeStore.add({
-      dispose: kernel.setFileDropUiHooks({
-        onError: setDropError,
-        onAttachFiles(paths) {
-          if (paths.length === 0) return;
-          setSettingsOpen(false);
-          setRightPanelOpen(false);
-          setCenterTab("split");
-          setDroppedAttachmentPaths((prev) =>
-            prev ? Array.from(new Set([...prev, ...paths])) : [...paths],
-          );
-        },
-        onEditorFileDropped() {
-          setSettingsOpen(false);
-          setCenterTab(window.innerWidth <= 720 ? "editor" : "split");
-          if (window.innerWidth < 648) setSidebarOpen(false);
-        },
-        onWorkspaceDropped() {
-          setSettingsOpen(false);
-          setSidebarOpen(true);
-          setLeftTab("files");
-        },
-      }),
-    });
-
-    // UI 主线程心跳（watchdog_beat）随 App 挂载/卸载启停；仅 Tauri 桌面宿主生效。
-    scopeStore.add(mountWatchdogHeartbeat());
-
-    void kernel.mountWindowLifecycle();
-
-    return () => {
-      scopeStore.dispose();
-    };
-  }, [kernel]);
+  useKernelEventBridge({
+    kernel,
+    setChatMeta,
+    setSidebarOpen,
+    setRightPanelOpen,
+    setSettingsOpen,
+    setMaterialActive,
+    setDropError,
+    setNotificationError,
+    setCenterTab,
+    setLeftTab,
+    setDroppedAttachmentPaths,
+  });
 
   // 侧栏、新建、分叉和命中定位只提交一次选择。session:selected 是完成通知，不能再回调切换。
   useEffect(() => {
@@ -322,9 +369,6 @@ function KernelApp() {
       const result = saveLayout(modeId);
       if (!result.ok) setSessionError(t("app.layoutSaveFailed"));
       setActiveMode(modeId);
-      setRightPanelOpen(false);
-      setCenterTab("split");
-      setSidebarOpen(window.innerWidth >= 648);
       kernel.eventBus.emit("mode:changed", { mode: modeId, previousMode });
     },
     [activeMode, kernel],
@@ -351,86 +395,26 @@ function KernelApp() {
     kernel.preferences.setThemeMode(nextMode);
   }, [kernel, prefsSnapshot.resolvedTheme]);
 
-  const handleNewSessionInFolder = useCallback((project: string) => {
-    setSettingsOpen(false);
-    if (!kernel.isTauriRuntime) {
-      setSessionError(t("app.previewNoLocalSessions"));
-      return;
-    }
-    setSessionError(null);
-    if (activeMode === "ide") {
-      setRightPanelOpen(false);
-      setCenterTab("split");
-    }
-    if (window.innerWidth < 648) setSidebarOpen(false);
-    // 分组路径来自会话历史，不能直接拿它授予项目访问权限。
-    void (async () => {
-      if (project && project !== kernel.workspaceStore.getSnapshot().rootPath) {
-        const selected = await openDirectoryDialog({ title: t("app.chooseSessionFolder"), defaultPath: project });
-        if (!selected) return;
-        if (selected !== project) throw new Error(t("app.sessionFolderMismatch"));
-        await kernel.workspaceStore.openWorkspace(selected);
-      }
-      await kernel.sessionsStore.createSession({ project, mode: activeMode === "ide" ? "ide" : "chat" });
-    })().catch((error) => setSessionError(t("app.newChatFailed", { error: String(error) })));
-  }, [activeMode, kernel]);
-
-  const handleNewSession = useCallback(
-    () => handleNewSessionInFolder(workspaceSnapshot.rootPath ?? ""),
-    [handleNewSessionInFolder, workspaceSnapshot.rootPath],
-  );
-
-  const handleSelectSession = useCallback(
-    (sessionId: string, sequence?: number) => {
-      if (sessionId === "current") return;
-      setSettingsOpen(false);
-      setSessionError(null);
-      if (window.innerWidth < 648) setSidebarOpen(false);
-      const snap = kernel.sessionsStore.getSnapshot();
-      const hit = snap.searchHits.find((candidate) =>
-        candidate.sessionId === sessionId && (sequence === undefined || candidate.index === sequence),
-      );
-      if (hit) kernel.sessionsStore.requestJumpToHit(hit);
-      else kernel.sessionsStore.setActiveSession(sessionId);
-    },
-    [kernel],
-  );
-
-  const handleRenameSession = useCallback(
-    (sessionId: string, nextTitle: string) => {
-      return kernel.sessionsStore.renameSession(sessionId, nextTitle);
-    },
-    [kernel],
-  );
-
-  const handleDeleteSession = useCallback(
-    (sessionId: string) => {
-      return kernel.sessionsStore.deleteSession(sessionId).then(() => {
-        if (!kernel.sessionsStore.getSnapshot().activeSessionId) {
-          kernel.sessionsStore.setActiveSession(generateSessionId(Date.now()));
-        }
-      });
-    },
-    [kernel],
-  );
-
-  const handleForkSession = useCallback(
-    (sessionId: string) => {
-      return kernel.sessionsStore.forkSession(sessionId).then(() => {});
-    },
-    [kernel],
-  );
-
-  const handleSearchSessions = useCallback(
-    (query: string) => {
-      void kernel.sessionsStore.searchSessions(query);
-    },
-    [kernel],
-  );
-
-  const handleRetrySessions = useCallback(() => {
-    void kernel.sessionsStore.loadSessions();
-  }, [kernel]);
+  const {
+    handleNewSessionInFolder,
+    handleNewSession,
+    handleSelectSession,
+    handleRenameSession,
+    handleDeleteSession,
+    handleForkSession,
+    handleSearchSessions,
+    handleRetrySessions,
+  } = useSessionActions({
+    kernel,
+    activeMode,
+    workspaceRoot: workspaceSnapshot.rootPath,
+    t,
+    setSettingsOpen,
+    setSessionError,
+    setRightPanelOpen,
+    setCenterTab,
+    setSidebarOpen,
+  });
 
   const handleOpenSettingsTab = useCallback((tabId = "general") => {
     setDatabaseOpen(false);
@@ -441,10 +425,87 @@ function KernelApp() {
     setSettingsOpen(true);
   }, []);
 
+  const refreshSettingsWorktrees = useCallback(async () => {
+    const root = kernel.workspaceStore.getSnapshot().rootPath;
+    if (!root || !kernel.isTauriRuntime) {
+      setSettingsWorktreesStatus("no-repo");
+      setSettingsWorktreesError(null);
+      return;
+    }
+    setSettingsWorktreesStatus("loading");
+    setSettingsWorktreesError(null);
+    const result = await loadSettingsWorktrees(kernel);
+    setSettingsWorktreesStatus(result.status);
+    setSettingsWorktreesError(result.error);
+  }, [kernel]);
+
+  const updateMcpPolicies = useCallback(
+    (next: Readonly<Record<string, McpServerPolicy>>) => {
+      kernel.generalPreferences.update({ mcpPolicies: { ...next } });
+    },
+    [kernel],
+  );
+  const removeSettingsWorktree = useCallback(async (path: string) => {
+    setSettingsWorktreeBusy(path);
+    try {
+      await kernel.gitStore.removeWorktree(path);
+      await kernel.gitStore.loadKeptWorktrees().catch(() => {});
+      setSettingsWorktreesStatus("ready");
+    } finally {
+      setSettingsWorktreeBusy(null);
+    }
+  }, [kernel]);
+  const restorePendingDraft = useCallback(async (sessionId: string) => {
+    await restorePendingDraftOrThrow(kernel.chatOrchestrator, sessionId);
+  }, [kernel]);
+  const resumePendingDraft = useCallback(async (sessionId: string) => {
+    setSettingsOpen(false);
+    try {
+      await kernel.chatOrchestrator.switchSession(sessionId);
+      await restorePendingDraft(sessionId);
+      kernel.sessionsStore.setActiveSession(sessionId);
+    } catch (error) {
+      setSessionError(formatUiError(error));
+    }
+  }, [kernel, restorePendingDraft]);
+  const agentSettingsPort = useMemo<AgentSettingsPort>(() => createAgentSettingsPort({
+    isDesktop: kernel.isTauriRuntime,
+    mcp: mcpSnapshot,
+    git: gitSnapshot,
+    sessions: sessionsSnapshot,
+    pendingDrafts: chatMeta.pendingDrafts,
+    mcpPolicies: general.mcpPolicies,
+    backgroundSchedule,
+    worktreesStatus: settingsWorktreesStatus,
+    worktreesError: settingsWorktreesError,
+    worktreeBusy: settingsWorktreeBusy,
+    refreshWorktrees: refreshSettingsWorktrees,
+    openMcpTab: () => handleOpenSettingsTab("mcp"),
+    updateMcpPolicies,
+    removeWorktree: removeSettingsWorktree,
+    resumePendingDraft,
+  }), [
+    mcpSnapshot,
+    general.mcpPolicies,
+    gitSnapshot,
+    chatMeta.pendingDrafts,
+    sessionsSnapshot,
+    backgroundSchedule,
+    settingsWorktreesStatus,
+    settingsWorktreesError,
+    settingsWorktreeBusy,
+    refreshSettingsWorktrees,
+    handleOpenSettingsTab,
+    kernel.isTauriRuntime,
+    updateMcpPolicies,
+    removeSettingsWorktree,
+    resumePendingDraft,
+  ]);
+
   const handleToggleDatabase = useCallback(() => {
     setSettingsOpen(false);
     setDatabaseOpen((prev) => !prev);
-  }, []);
+  }, [setDatabaseOpen]);
 
   const handleToggleDebug = useCallback(() => {
     setSettingsOpen(false);
@@ -488,39 +549,8 @@ function KernelApp() {
     setTerminalOpen(true);
 
     void (async () => {
-      try {
-        const root = kernel.workspaceStore.getSnapshot().rootPath;
-        if (root) {
-          kernel.terminalStore.setDefaultCwd(root);
-        }
-        await kernel.terminalStore.bootstrap();
-        const termSnap = kernel.terminalStore.getSnapshot();
-        let targetId = termSnap.activeSessionId ?? termSnap.sessions[0]?.id ?? null;
-        const activeSession = targetId
-          ? termSnap.sessions.find((session) => session.id === targetId)
-          : undefined;
-        if (
-          !targetId ||
-          activeSession?.exited ||
-          (kernel.isTauriRuntime && activeSession?.backendId === null)
-        ) {
-          targetId = await kernel.terminalStore.createSession(root ? { cwd: root } : {});
-        }
-        if (!kernel.isTauriRuntime) {
-          setSessionError(t("app.previewTerminalUnsupported", { command }));
-          return;
-        }
-        const created = kernel.terminalStore
-          .getSnapshot()
-          .sessions.find((session) => session.id === targetId);
-        if (created && created.backendId === null) {
-          setSessionError(created.error ? t("app.terminalStartFailed", { error: created.error }) : t("app.terminalNotReady"));
-          return;
-        }
-        await kernel.terminalStore.writeInput(targetId, `${command}\r`);
-      } catch (err) {
-        setSessionError(t("app.runFileFailed", { error: err instanceof Error ? err.message : String(err) }));
-      }
+      const error = await runCommandInTerminal(kernel, command, t);
+      if (error) setSessionError(error);
     })();
   }, [activeMode, centerTab, handleSelectMode, kernel, locale, t]);
 
@@ -543,6 +573,58 @@ function KernelApp() {
     },
     [kernel],
   );
+
+  useEffect(() => {
+    if (!general.liveFollow) {
+      return;
+    }
+    const filedTools = new Set([
+      "write",
+      "write_file",
+      "write_to_file",
+      "write_text_file",
+      "edit",
+      "edit_file",
+      "edit_text_file",
+      "multiedit",
+    ]);
+    const subscription = kernel.eventBus.on("agent:tool", (activity) => {
+      if (activity.terminal && activity.phase === "start") {
+        setTerminalOpen(true);
+        return;
+      }
+      if (activity.paths.length === 0) {
+        return;
+      }
+      for (const filePath of activity.paths) {
+        kernel.workspaceStore.selectPath(filePath);
+      }
+      if (activity.phase !== "end" || !filedTools.has(activity.tool)) {
+        return;
+      }
+      const editorFocused = document.activeElement?.closest(
+        "[data-ol-editor-panel='true']",
+      );
+      if (editorFocused) {
+        return;
+      }
+      const targetPath = activity.paths[0];
+      if (!targetPath) {
+        return;
+      }
+      if (activeMode === "ide") {
+        setSettingsOpen(false);
+        setCenterTab(window.innerWidth <= 720 ? "editor" : "split");
+        if (window.innerWidth < 648) {
+          setSidebarOpen(false);
+        }
+      }
+      void kernel.editorStore.openFile(targetPath).catch(() => {
+        // 写入失败或文件被并发删除时，保持当前编辑器内容不变。
+      });
+    });
+    return () => subscription.dispose();
+  }, [activeMode, general.liveFollow, kernel]);
 
   const handleAction = useWindowMenuActions({
     kernel,
@@ -578,7 +660,7 @@ function KernelApp() {
 
   useEffect(() => {
     const focusFromWelcome = (event: KeyboardEvent) => {
-      if (event.key !== "Enter" || event.isComposing || event.defaultPrevented ||
+      if (event.key !== "Enter" || isImeComposing(event) || event.defaultPrevented ||
           event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || event.target !== document.body ||
           settingsOpen || modelDialogOpen || commands || popup || searchSnapshot.quickOpenOpen ||
           !document.querySelector(".wb-welcome")) return;
@@ -616,47 +698,13 @@ function KernelApp() {
   const appMetadata = useMemo(() => getAppMetadata(), []);
 
   const customSettingsRenderers = useMemo(
-    () => ({
-      models: () => (
-        <Suspense fallback={<LazyPanelFallback label={t("settings.tab.models.title")} />}>
-          <LazyModelsSettingsView
-            store={kernel.modelStore}
-            gatewayClient={kernel.gatewayClient}
-            onRefreshModels={kernel.refreshModels}
-          />
-        </Suspense>
-      ),
-      memory: () => <MemoryRulesView store={kernel.memoryStore} />,
-      ssh: () => <SshPanel store={kernel.sshStore} />,
-      proxy: () => <ProxyPanel store={kernel.proxyStore} />,
-      diagnostics: () => <DiagnosticsView store={kernel.diagnosticsStore} />,
-      "rea-module": () => (
-        <Suspense fallback={<LazyPanelFallback label={t("settings.tab.rea-module.title")} />}>
-          <LazyReaPanel store={kernel.reaStore} />
-        </Suspense>
-      ),
-      rea: () => (
-        <Suspense fallback={<LazyPanelFallback label={t("workbench.tab.rea")} />}>
-          <LazyReaPanel store={kernel.reaStore} />
-        </Suspense>
-      ),
-    }),
-    [
-      kernel.diagnosticsStore,
-      kernel.gatewayClient,
-      kernel.memoryStore,
-      kernel.modelStore,
-      kernel.proxyStore,
-      kernel.reaStore,
-      kernel.refreshModels,
-      kernel.sshStore,
-      t,
-    ],
+    () => buildCustomSettingsRenderers(kernel, t),
+    [kernel, t],
   );
 
   const generalPort = useMemo<GeneralSettingsPort>(
-    () => ({ preferences: kernel.generalPreferences }),
-    [kernel.generalPreferences],
+    () => ({ preferences: kernel.generalPreferences, voiceStyle: general.voiceStyle, editor: general.editor }),
+    [kernel.generalPreferences, general.voiceStyle, general.editor],
   );
 
   const updaterPort = useMemo<UpdaterSettingsPort>(
@@ -733,32 +781,6 @@ function KernelApp() {
     [kernel.skillsStore],
   );
 
-  const handlePickExtensionZip = useMemo(
-    () =>
-      kernel.isTauriRuntime
-        ? () =>
-            openFileDialog({
-              title: t("app.chooseExtensionZip"),
-              filters: [{ name: t("app.extensionZipLabel"), extensions: ["zip"] }],
-            })
-        : undefined,
-    [kernel.isTauriRuntime, t],
-  );
-
-  const handlePickDbFile = useMemo(
-    () =>
-      kernel.isTauriRuntime
-        ? () =>
-            openFileDialog({
-              title: t("app.chooseSqlite"),
-              filters: [
-                { name: t("app.sqliteLabel"), extensions: ["sqlite", "sqlite3", "db"] },
-              ],
-            })
-        : undefined,
-    [kernel.isTauriRuntime, t],
-  );
-
   const extensionsSlot = useMemo(
     () => (
       <ExtensionsMarketView
@@ -812,27 +834,15 @@ function KernelApp() {
     [kernel.isTauriRuntime],
   );
 
-  const updaterMessage = updaterState.error || updaterState.message;
-  const [clearedUpdate, setClearedUpdate] = useState<string | null>(null);
-  useEffect(() => setClearedUpdate(null), [updaterMessage, updaterState.status]);
-  const notifications = useMemo<WindowNotification[]>(() => {
-    const items: WindowNotification[] = [];
-    if (sessionError) items.push({ id: "session-error", message: sessionError, tone: "error" });
-    if (dropError) items.push({ id: "drop-error", message: dropError, tone: "error" });
-    if (updaterMessage && updaterMessage !== clearedUpdate) {
-      items.push({
-        id: `updater:${updaterState.status}:${updaterMessage}`,
-        message: updaterMessage,
-        tone: updaterState.error ? "error" : "info",
-      });
-    }
-    return items;
-  }, [clearedUpdate, dropError, sessionError, updaterState.error, updaterMessage, updaterState.status]);
-  const handleClearNotifications = useCallback(() => {
-    setSessionError(null);
-    setDropError(null);
-    setClearedUpdate(updaterMessage || null);
-  }, [updaterMessage]);
+  const { notifications, clear: handleClearNotifications } = useWindowNotifications({
+    updaterState,
+    sessionError,
+    dropError,
+    notificationError,
+    setSessionError,
+    setDropError,
+    setNotificationError,
+  });
   const sidebarProps = {
     sessions: sidebarSessions,
     activeSessionId,
@@ -853,6 +863,7 @@ function KernelApp() {
     onOpenSettings: () => handleOpenSettingsTab(),
     onOpenShortcuts: () => handleOpenSettingsTab("shortcuts"),
     quickSettings,
+    defaultGrouping: activeMode === "desktop" ? ("recent" as const) : ("folder" as const),
   };
   const sidebar = (
     <ErrorBoundary scope="sidebar">
@@ -917,18 +928,14 @@ function KernelApp() {
           />
         </ErrorBoundary>
 
-        {dropError && (
-          <div role="alert" className="flex items-center gap-3 bg-[var(--ol-danger-bg)] px-4 py-2 text-xs text-[var(--ol-danger)]">
-            <span className="max-h-20 flex-1 overflow-auto break-all">{dropError}</span>
-            <button type="button" onClick={() => setDropError(null)}>关闭</button>
-          </div>
-        )}
-        {sessionError && (
-          <div role="alert" className="flex items-center gap-3 bg-[var(--ol-danger-bg)] px-4 py-2 text-xs text-[var(--ol-danger)]">
-            <span className="max-h-20 flex-1 overflow-auto break-all">{sessionError}</span>
-            <button type="button" onClick={() => setSessionError(null)}>关闭</button>
-          </div>
-        )}
+        <AppErrorBanners
+          dropError={dropError}
+          notificationError={notificationError}
+          sessionError={sessionError}
+          onDismissDrop={() => setDropError(null)}
+          onDismissNotification={() => setNotificationError(null)}
+          onDismissSession={() => setSessionError(null)}
+        />
         <main className="relative flex min-h-0 flex-1 overflow-hidden">
           {settingsOpen ? (
             <ErrorBoundary scope="settings-page">
@@ -937,6 +944,7 @@ function KernelApp() {
                 appearancePort={appearancePort}
                 generalPort={generalPort}
                 securityPort={securityPort}
+                agentPort={agentSettingsPort}
                 updaterPort={updaterPort}
                 appMetadata={appMetadata}
                 initialTabId={settingsTabId}
@@ -946,27 +954,25 @@ function KernelApp() {
                 skillsSlot={skillsSlot}
                 extensionsSlot={extensionsSlot}
                 customTabRenderers={customSettingsRenderers}
-                onClose={() => setSettingsOpen(false)}
+                onClose={() => {
+                  setSettingsOpen(false);
+                  requestAnimationFrame(() => {
+                    if (document.activeElement === document.body) {
+                      document.querySelector<HTMLElement>(".wb-stage:not([inert]) [data-chat-input]")?.focus({ preventScroll: true });
+                    }
+                  });
+                }}
                 className="flex-1"
               />
             </ErrorBoundary>
           ) : null}
-          {databaseOpen && !settingsOpen ? (
-            <ErrorBoundary scope="database-panel">
-              <aside
-                aria-label={t("app.databaseTool")}
-                data-ol-database-drawer="true"
-                className="absolute inset-y-0 right-0 z-20 flex w-[min(760px,94vw)] flex-col border-l border-[var(--ol-line)] bg-[var(--ol-paper)] shadow-[var(--ol-shadow)]"
-              >
-                <DatabasePanel
-                  store={kernel.dbStore}
-                  onPickDbFile={handlePickDbFile}
-                  onClose={() => setDatabaseOpen(false)}
-                  className="h-full min-h-0 flex-1"
-                />
-              </aside>
-            </ErrorBoundary>
-          ) : null}
+          <DatabaseDrawer
+            open={databaseOpen && !settingsOpen}
+            label={t("app.databaseTool")}
+            store={kernel.dbStore}
+            onPickDbFile={handlePickDbFile}
+            onClose={closeDatabase}
+          />
           {/* 设置覆盖工作台，保持编辑器、会话和未发附件的组件身份。 */}
           <div className="wb-stage" inert={settingsOpen} aria-hidden={settingsOpen}>
               <ErrorBoundary scope="workbench-canvas">
@@ -990,6 +996,9 @@ function KernelApp() {
                     title={sessionsSnapshot.sessions.find(s => s.id === activeSessionId)?.title || t("app.newSession")}
                     tabs={assistantState.assistantTabs} onSelectTab={handleSelectSessionWithTab}
                     onCloseTab={assistantState.handleCloseTab} onOpenTeam={handleOpenTeam}
+                    onRenameTab={handleRenameSession}
+                    onForkTab={handleForkSession}
+                    onDeleteTab={handleDeleteSession}
                     projectName={workspaceSnapshot.rootName} terminalOpen={terminalOpen} onToggleTerminal={() => handleAction("view.toggleTerminal")}
                     history={historySidebar} onNew={handleNewSession} onClose={() => handleAction("view.assistant")}
                     open={handleOpenSettingsTab}
@@ -1008,6 +1017,8 @@ function KernelApp() {
                     ) : <ChatStreamView
                       key={chatMeta.sessionId}
                       store={kernel.chatOrchestrator.store}
+                      showTimeline={activeMode === "desktop" && general.showTimeline}
+                      showSendTime={general.showSendTime}
                       modelSlot={
                         <AgentBar
                           model={kernel.agentBarModel}
@@ -1019,7 +1030,7 @@ function KernelApp() {
                       onExecution={next => kernel.chatOrchestrator.setExecutionMode(next)}
                       onExecutePlan={chatMeta.canExecutePlan ? (messageId, content) => { void kernel.chatOrchestrator.executePlan(messageId, chatMeta.sessionId, content); } : undefined}
                       cardRegistry={kernel.registries.cardRenderers}
-                      voiceStyle={chatMeta.voiceStyle}
+                      voiceStyle={general.voiceStyle}
                       contextUsedTokens={chatMeta.contextUsedTokens}
                       contextWindowTokens={chatMeta.contextWindowTokens}
                       gateBanner={
@@ -1033,12 +1044,14 @@ function KernelApp() {
                       }
                       compactSummary={chatMeta.lastCompactSummary}
                       pendingDraft={chatMeta.activePendingDraft}
-                      onRestoreDraft={(sessionId) =>
-                        void kernel.chatOrchestrator.restoreDraft(sessionId)
-                      }
+                      dailyBrief={general.dailyBrief}
+                      dailyBriefItems={dailyBriefItems}
+                      onRestoreDraft={restorePendingDraft}
                       onDiscardDraft={(sessionId) =>
-                        void kernel.chatOrchestrator.discardDraft(sessionId)
-                      }
+                        discardPendingDraftOrThrow(
+                          kernel.chatOrchestrator,
+                          sessionId,
+                        )}
                       jumpTarget={activeJumpTarget}
                       onJumpTargetHandled={handleJumpTargetHandled}
                       externalAttachmentPaths={droppedAttachmentPaths}
@@ -1050,13 +1063,15 @@ function KernelApp() {
                         void kernel.chatOrchestrator.editAndResend(messageId, newText)
                       }
                       onRegenerate={(assistantMessageId) =>
-                        void kernel.chatOrchestrator.regenerateMessage(assistantMessageId)
-                      }
+                        regenerateReplyOrThrow(
+                          kernel.chatOrchestrator,
+                          assistantMessageId,
+                        )}
                       feedbackByMessageId={assistantState.feedbackByMessageId}
                       onFeedback={assistantState.handleFeedback}
                       loadAttachmentPaths={loadAttachmentPaths}
                       onStop={() => kernel.chatOrchestrator.stop()}
-                      onChangeVoiceStyle={(style) => kernel.chatOrchestrator.setVoiceStyle(style)}
+                      onChangeVoiceStyle={(voiceStyle) => kernel.generalPreferences.update({ voiceStyle })}
                       onCompact={() => void kernel.chatOrchestrator.compact()}
                       showDemoButton={showDemo}
                       onRunDemo={
@@ -1082,7 +1097,9 @@ function KernelApp() {
                   editorSlot={
                     <Suspense fallback={<LazyPanelFallback label={t("app.loadingMonaco")} />}>
                       <LazyEditorPanel
+                        preferences={general.editor}
                         store={kernel.editorStore}
+                        aiPort={kernel.editorAiPort}
                         workspace={workspaceSnapshot.rootPath ?? undefined}
                         enableLspBridge={kernel.isTauriRuntime && Boolean(workspaceSnapshot.rootPath)}
                         onDiagnostics={setDiagnostics}
@@ -1094,6 +1111,7 @@ function KernelApp() {
                   terminalSlot={
                     <Suspense fallback={<LazyPanelFallback label={t("app.loadingTerminal")} />}>
                       <LazyTerminalPanel
+                        preferences={general.editor}
                         store={kernel.terminalStore} loadRuntime={kernel.lazyRuntimes.loadTerminal}
                         onClose={() => setTerminalOpen(false)}
                       />
@@ -1101,7 +1119,14 @@ function KernelApp() {
                   }
                   gitSlot={
                     <Suspense fallback={<LazyPanelFallback label="Git" />}>
-                      <LazyGitPanel store={kernel.gitStore} onCloned={handleRepositoryCloned} />
+                      <LazyGitPanel
+                        store={kernel.gitStore}
+                        onCloned={handleRepositoryCloned}
+                        onOpenFile={(relPath) => {
+                          const root = workspaceSnapshot.rootPath;
+                          if (root) handleOpenFile(joinPath(root, relPath));
+                        }}
+                      />
                     </Suspense>
                   }
                   debugSlot={

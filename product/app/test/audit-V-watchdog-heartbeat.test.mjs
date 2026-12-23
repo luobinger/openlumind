@@ -219,13 +219,56 @@ function installFakeHost(t, options = {}) {
 }
 
 describe("V 审核⑦第1步 · Next watchdog 心跳接线", () => {
-  test("App.tsx 真实挂载 mountWatchdogHeartbeat，前端不重复调用终止记录/内存采集", () => {
+  test("App 事件桥真实挂载 mountWatchdogHeartbeat，前端不重复调用终止记录/内存采集", () => {
     const appPath = join(SRC_NEXT, "app", "App.tsx");
     const appSourceFile = parseTsFile(appPath);
+    const bridgePath = join(SRC_NEXT, "app", "useKernelEventBridge.ts");
+    const bridgeSourceFile = parseTsFile(bridgePath);
+
+    const importedName = (sourceFile, exportedName, moduleSuffix) => {
+      for (const statement of sourceFile.statements) {
+        if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) {
+          continue;
+        }
+        const specifier = statement.moduleSpecifier.text;
+        if (!specifier.endsWith(moduleSuffix)) continue;
+        const bindings = statement.importClause?.namedBindings;
+        if (!bindings || !ts.isNamedImports(bindings)) continue;
+        for (const element of bindings.elements) {
+          if ((element.propertyName ?? element.name).text === exportedName) {
+            return element.name.text;
+          }
+        }
+      }
+      return null;
+    };
+
+    const bridgeHookName = importedName(
+      appSourceFile,
+      "useKernelEventBridge",
+      "useKernelEventBridge",
+    );
+    assert.ok(
+      bridgeHookName,
+      "App.tsx 必须导入并调用 useKernelEventBridge，由事件桥挂载看门狗心跳",
+    );
+    let bridgeHookCalls = 0;
+    const visitHookCall = (node) => {
+      if (
+        ts.isCallExpression(node) &&
+        ts.isIdentifier(node.expression) &&
+        node.expression.text === bridgeHookName
+      ) {
+        bridgeHookCalls += 1;
+      }
+      ts.forEachChild(node, visitHookCall);
+    };
+    visitHookCall(appSourceFile);
+    assert.equal(bridgeHookCalls, 1, "App.tsx 应恰好调用一次 useKernelEventBridge");
+
     let localMountName = null;
     let importedFrom = null;
-
-    for (const statement of appSourceFile.statements) {
+    for (const statement of bridgeSourceFile.statements) {
       if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) {
         continue;
       }
@@ -242,7 +285,10 @@ describe("V 审核⑦第1步 · Next watchdog 心跳接线", () => {
         }
       }
     }
-    assert.ok(localMountName, "App.tsx 必须从 app/watchdogHeartbeat 导入 mountWatchdogHeartbeat");
+    assert.ok(
+      localMountName,
+      "useKernelEventBridge.ts 必须从 app/watchdogHeartbeat 导入 mountWatchdogHeartbeat",
+    );
     assert.match(importedFrom, /watchdogHeartbeat$/);
 
     let mountCalls = 0;
@@ -263,7 +309,7 @@ describe("V 审核⑦第1步 · Next watchdog 心跳接线", () => {
           parent.arguments.includes(node) &&
           ts.isPropertyAccessExpression(parent.expression) &&
           parent.expression.name.text === "add" &&
-          parent.expression.expression.getText(appSourceFile) === "scopeStore"
+          parent.expression.expression.getText(bridgeSourceFile) === "scopeStore"
         ) {
           insideScopeStoreAdd = true;
         }
@@ -280,9 +326,9 @@ describe("V 审核⑦第1步 · Next watchdog 心跳接线", () => {
       }
       ts.forEachChild(node, (child) => visitApp(child, [...ancestors, node]));
     };
-    visitApp(appSourceFile, []);
+    visitApp(bridgeSourceFile, []);
 
-    assert.equal(mountCalls, 1, "App.tsx 应恰好挂载一次 UI 心跳（重复挂载由模块引用计数兜底）");
+    assert.equal(mountCalls, 1, "事件桥应恰好挂载一次 UI 心跳（重复挂载由模块引用计数兜底）");
     assert.equal(insideScopeStoreAdd, true, "心跳句柄必须进入 scopeStore.add(...)，随 effect 卸载释放");
     assert.equal(insideUseEffect, true, "挂载必须位于 useEffect 生命周期内");
 

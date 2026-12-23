@@ -121,6 +121,8 @@ export interface CreateDesktopToolDispatchOptions {
     request: AskUserInteractionRequest,
     signal: AbortSignal,
   ) => Promise<AskUserInteractionOutcome>;
+  /** 通用偏好里的提交署名开关；仅影响 Agent 的 git commit 路径。 */
+  readonly getCommitAttribution?: () => boolean;
 }
 
 export function createDefaultDesktopToolIpcPorts(): DesktopToolIpcPorts {
@@ -462,6 +464,7 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
             resolvePath: (rawPath: string | undefined) => resolveWorkspacePath(rawPath, workspaceRoot),
             ok: (content, opts) => makeSuccessReceipt(operationId, toolName, call, content, opts),
             fail: (code, message, opts) => makeFailedReceipt(operationId, toolName, call, code, message, opts),
+            commitAttribution: options.getCommitAttribution?.() === true,
           });
         }
 

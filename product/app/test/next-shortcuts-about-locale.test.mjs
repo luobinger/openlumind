@@ -632,7 +632,7 @@ describe("P1-7 Next settings Shortcuts and About localization", () => {
       'addEventListener("keydown", handleKeyDown, true)',
       "event.stopImmediatePropagation",
       'event.key === "Escape"',
-      "event.isComposing || event.keyCode === 229",
+      "isImeComposing(event)",
       'data-shortcut-recording={isRecording ? "true" : undefined}',
       "data-ol-settings-anchor={`shortcuts:action:${row.actionId}`}",
       'data-ol-settings-anchor="shortcuts:reset"',

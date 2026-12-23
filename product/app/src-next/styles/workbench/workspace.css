@@ -283,35 +283,6 @@
   --term-xterm-bright-white: #ffffff;
 }
 
-:root:not([data-game="on"]) .layout .terminal-panel .terminal-panel__resize {
-  position: absolute;
-  top: -3px;
-  left: 0;
-  right: 0;
-  height: 7px;
-  cursor: ns-resize;
-  z-index: 10;
-}
-
-:root:not([data-game="on"]) .layout .terminal-panel .terminal-panel__resize::after {
-  content: "";
-  position: absolute;
-  top: 2px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 36px;
-  height: 3px;
-  border-radius: 2px;
-  background: transparent;
-  transition: background 0.18s, width 0.18s;
-}
-
-:root:not([data-game="on"]) .layout .terminal-panel .terminal-panel__resize:hover::after,
-:root:not([data-game="on"]) .layout .terminal-panel .terminal-panel__resize:active::after {
-  background: var(--ol-ink);
-  width: 54px;
-}
-
 @keyframes term-rise {
   from {
     opacity: 0;
@@ -734,6 +705,7 @@
 
 /* ── desktop（Agent 模式）原版骨架：.panel.assistant + 右侧 .editorwrap ── */
 :root[data-ui-mode="desktop"] .layout.wb-body {
+  background: var(--ol-well);
   display: flex;
   align-items: stretch;
   flex-direction: row;
@@ -747,7 +719,7 @@
   --desk-side-w: calc(288 * 1px / var(--ui-zoom, 1));
   --desk-panel-w: 46%;
   order: 1;
-  flex: 1 1 auto;
+  flex: 1 1 0;
   width: auto;
   max-width: none;
   min-width: 0;
@@ -776,6 +748,9 @@
 }
 
 :root[data-ui-mode="desktop"] .panel.assistant > .panel__head--assistant {
+  border-radius: 14px 14px 0 0;
+  background: var(--ol-paper);
+  box-shadow: inset 0 1px var(--ol-line), inset 1px 0 var(--ol-line), inset -1px 0 var(--ol-line);
   grid-column: 2;
   grid-row: 1;
   height: 36px;
@@ -788,6 +763,9 @@
 }
 
 :root[data-ui-mode="desktop"] .panel.assistant > .assistant__body {
+  border-radius: 0 0 14px 14px;
+  background: var(--ol-paper);
+  box-shadow: inset 0 -1px var(--ol-line), inset 1px 0 var(--ol-line), inset -1px 0 var(--ol-line);
   grid-column: 2;
   grid-row: 2;
   display: flex;
@@ -878,9 +856,10 @@
 }
 
 :root[data-ui-mode="desktop"] .layout .editorwrap {
+  position: relative;
   order: 3;
   flex: 0 0 var(--desk-panel-w, 46%);
-  min-width: calc(320px / var(--ui-zoom, 1));
+  min-width: 320px;
   max-width: calc(100% - 420px / var(--ui-zoom, 1));
   min-height: 0;
   border-left: 0;
@@ -918,6 +897,14 @@
 
 :root[data-ui-mode="desktop"][data-desk-side="collapsed"] .panel.assistant > * {
   grid-column: 1;
+}
+
+:root[data-ui-mode="desktop"][data-desk-panel="open"] .layout .panel.assistant {
+  grid-template-columns: clamp(160px, calc(100% - 350px), var(--desk-side-w)) minmax(0, 1fr);
+}
+
+:root[data-ui-mode="desktop"][data-desk-panel="open"][data-desk-side="collapsed"] .layout .panel.assistant {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 :root[data-ui-mode="desktop"][data-desk-files="0"][data-desk-term="1"] :is(.desk-pane-head, #tabs, #editorContainer, .desk-pane-empty) {

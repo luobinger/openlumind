@@ -145,8 +145,10 @@ describe("P2-3: FileTreePanel & Sidebar context menus", () => {
     assert.deepEqual(src.match(HEX_COLOR_RE) ?? [], [], "Sidebar.tsx must not contain hardcoded hex colors");
     assert.match(src, /from\s+["']\.\.\/\.\.\/shared\/ui\/ContextMenu["']/);
     assert.ok(src.includes("onContextMenu={(event) => handleSessionContextMenu(event, item)}"));
-    assert.ok(src.includes("navigator.clipboard?.writeText"));
-    assert.ok(src.includes('document.execCommand("copy")'));
+    assert.match(src, /import\s*\{[^}]*copyTextToClipboard[^}]*\}\s*from\s*["']\.\.\/\.\.\/shared\/clipboard["']/);
+    const clipboard = readSrc("src-next/shared/clipboard.ts");
+    assert.ok(clipboard.includes("navigator.clipboard?.writeText"));
+    assert.ok(clipboard.includes('document.execCommand("copy")'));
 
     const zhMessages = readSrc("src-next/shared/i18n/messages.zh-CN.ts");
     for (const [key, text] of [

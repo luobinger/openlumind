@@ -407,8 +407,11 @@ export async function handleGitTool(
   }
   if (action === "commit") {
     if (!git.commit) return missing("commit");
-    const message = pickStr(h.raw, "message");
-    if (!message) return makeInvalidArgumentsReceipt(h.operationId, h.toolName, h.call, "missing required argument: message");
+    const rawMessage = pickStr(h.raw, "message");
+    if (!rawMessage) return makeInvalidArgumentsReceipt(h.operationId, h.toolName, h.call, "missing required argument: message");
+    const message = h.commitAttribution === true
+      ? appendCommitAttribution(rawMessage)
+      : rawMessage;
     const paths = Array.isArray(h.raw.paths) ? h.raw.paths.map((item) => String(item ?? "").trim()).filter(Boolean) : [];
     let res = "";
     if (paths.length > 0) {
@@ -497,6 +500,16 @@ export async function handleGitTool(
   return h.fail("UNSUPPORTED_TOOL_ACTION", `git action "${action}" 尚未在 Next 接通。未执行。`, {
     attempted: false,
   });
+}
+
+/**
+ * AI 提交署名：只在 Agent 的 git 工具路径追加，且已有同一 trailer 时不重复追加。
+ * 用户在 Git 面板自己写的提交不经过这里，因此永远不会被改动。
+ */
+export function appendCommitAttribution(message: string): string {
+  const text = message.replace(/\s+$/, "");
+  if (/^Co-authored-by:\s*OpenLumind\b/im.test(text)) return text;
+  return `${text}\n\nCo-authored-by: OpenLumind`;
 }
 
 interface NormalizedPlanStep {

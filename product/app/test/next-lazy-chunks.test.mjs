@@ -88,8 +88,11 @@ test("feature 桶不再静态重导出按需加载的面板与设置页签", () 
   }
 });
 
-test("App.tsx 只通过 React.lazy 动态加载受影响面板，不保留静态 import", () => {
-  const sourceFile = parseTs("app/App.tsx");
+test("App 与设置页渲染器只通过 React.lazy 动态加载受影响面板，不保留静态 import", () => {
+  const sourceFiles = ["app/App.tsx", "app/customSettingsRenderers.tsx"].map((relPath) => ({
+    relPath,
+    sourceFile: parseTs(relPath),
+  }));
   const forbidden = new Set([
     ...SETTINGS_TAB_COMPONENTS,
     ...LAZY_PANELS.map((item) => item.component),
@@ -97,21 +100,31 @@ test("App.tsx 只通过 React.lazy 动态加载受影响面板，不保留静态
     "EmbeddedBrowserPanel",
   ]);
   const staticHits = [];
-  for (const stmt of sourceFile.statements) {
-    if (!ts.isImportDeclaration(stmt) || !stmt.importClause) continue;
-    const clause = stmt.importClause;
-    if (clause.name && forbidden.has(clause.name.text)) {
-      staticHits.push(clause.name.text);
-    }
-    if (clause.namedBindings && ts.isNamedImports(clause.namedBindings)) {
-      for (const spec of clause.namedBindings.elements) {
-        if (forbidden.has(spec.name.text)) staticHits.push(spec.name.text);
+  for (const { relPath, sourceFile } of sourceFiles) {
+    for (const stmt of sourceFile.statements) {
+      if (!ts.isImportDeclaration(stmt) || !stmt.importClause) continue;
+      const clause = stmt.importClause;
+      if (clause.name && forbidden.has(clause.name.text)) {
+        staticHits.push(`${relPath}:${clause.name.text}`);
+      }
+      if (clause.namedBindings && ts.isNamedImports(clause.namedBindings)) {
+        for (const spec of clause.namedBindings.elements) {
+          if (forbidden.has(spec.name.text)) {
+            staticHits.push(`${relPath}:${spec.name.text}`);
+          }
+        }
       }
     }
   }
-  assert.deepEqual(staticHits, [], `App.tsx statically imports ${staticHits.join(", ")}`);
+  assert.deepEqual(
+    staticHits,
+    [],
+    `App 与设置页渲染器静态导入 ${staticHits.join(", ")}`,
+  );
 
-  const source = stripComments(readSrc("app/App.tsx"));
+  const source = sourceFiles
+    .map(({ relPath }) => stripComments(readSrc(relPath)))
+    .join("\n");
   for (const target of [
     "@/features/git/GitPanel",
     "@/features/browser/EmbeddedBrowserPanel",
@@ -121,7 +134,7 @@ test("App.tsx 只通过 React.lazy 动态加载受影响面板，不保留静态
   ]) {
     assert.ok(
       new RegExp(`lazy\\(\\(\\)\\s*=>\\s*import\\("${target.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"\\)`).test(source),
-      `App.tsx must lazy-load ${target}`,
+      `App 或设置页渲染器必须懒加载 ${target}`,
     );
   }
 });
