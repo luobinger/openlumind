@@ -37,7 +37,12 @@ source_of_truth: design/status/current.json
 | **B. Brotli 资产解压复扫** | 对 `tauri-codegen` 内嵌的 Brotli 资产（如构建目录或显式清单传入的 `.js` 资产映射），先核对解压后字节与 `dist-next/` 一致再扫描明文；无法证明压缩流来源时**不得跳过**高熵区间。 | 在压缩前明文 JS 注入禁用词 → 解压复扫仍阻断 |
 | **C. PyInstaller 运行时/证书/防护字面量精确分类** | `certifi/cacert.pem` 需绑定整文件 SHA-256；`libpython3.12.dylib` 与标准库 `PYZ.pyz!tokenize` / `ctypes._aix` 仅在整成员 SHA-256 匹配可信 CPython 3.12 构建清单时降为 `third-party-runtime`；`frozen_entry_next` 仅限精确源码行哈希与现有 `guard-denylist` 规则对齐。 | 在 `certifi` 或 `PYZ.pyz` 成员尾部追加禁用词 → SHA-256 失配 → 仍阻断 |
 
-## 3. 落地前置与验收
+## 3. 落地状态与实包验证（2026-12-23）
 
-- 需修改 `product/app/scripts/verify-next-independence.mjs` 与 `product/app/test/verify-next-independence.test.mjs`（保留全部 37 项现有测试并新增上述 3 组反例）。
-- 验收命令：`node --test product/app/test/verify-next-independence.test.mjs` 全绿，且新旧包上篡改任一可信块 1 字节均转红。
+- **已实现**：`product/app/scripts/verify-next-independence.mjs`（新增 `RFC7932_BROTLI_DICT_BYTES` / `RFC7932_BROTLI_DICT_SHA256`、`validateTrustedRuntimeMembers`、`loadTrustedRuntimeManifest`、`loadVerifiedCodegenBrotliAssets`、`findPatternRangesInFile`、`--codegen-assets-dir`、`--trusted-runtime-manifest`、`--trusted-runtime-manifest-sha256` 及 `third-party-static-dict` / `compressed-verified-asset` / `third-party-runtime` 透明分类汇总）。未改动 `.git/next-audit/rules-v3.json`，未放宽现有 `exactExemptions`。
+- **单测**：`node --test product/app/test/verify-next-independence.test.mjs` → **40/40 通过**（保留原 37 项基线 + 新增 A/B/C 三组正反例，均校验 >32MB 流式扫描、1 字节篡改转红、区间外/明文注入转红、`guard-denylist` 仅限 `legacy-path` 与清单完整性校验）。
+- **实包复扫**（`215d7f7e` + `target-next/next-sidecars` + `rules-v3.json` + 临时 `--trusted-runtime-manifest`，`--require-integrity`）：
+  - `missingCoverage=0`、`partialCoverage=0`
+  - **包内阻断从 `26` 降至 `2`**（`openlumind-brain` 16 → 0、`openlumind-browser-host` 6 → 0、`automation-server` 0、`lumind-ide` 4 → 2；另有主仓 `.DS_Store` 6 项）
+  - 透明计数：`third-party-static-dict=2`、`third-party-runtime=20`、`guard-denylist=51`（原 49 + 2 份 `frozen_entry_next`）、`exact-exemption=6`
+  - 剩余 2 项包内阻断（`lumind-ide` 中同一处高熵压缩密文碰撞的 `brand-core-v2` + `legacy-path`）因本次复扫未传构建期 `--codegen-assets-dir`，按 fail-closed 要求严格保持阻断；在下次完整构建时传入 `--codegen-assets-dir <target>/release/build/lumind-ide-*/out/tauri-codegen-assets` 即可完成解压复扫收敛。

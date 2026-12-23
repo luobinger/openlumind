@@ -15,11 +15,13 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { deflateRawSync, deflateSync, gzipSync } from "node:zlib";
+import { brotliCompressSync, deflateRawSync, deflateSync, gzipSync } from "node:zlib";
 
 import {
   BUNDLE_REQUIRED_COVERAGE,
   DEFAULT_REQUIRED_COVERAGE,
+  RFC7932_BROTLI_DICT_BYTES,
+  RFC7932_BROTLI_DICT_SHA256,
   SOURCE_REQUIRED_COVERAGE,
   RulesError,
   UsageError,
@@ -32,9 +34,11 @@ import {
   isUnderLegacyDirectory,
   loadRulesFile,
   loadRulesWithMeta,
+  loadTrustedRuntimeManifest,
   parseMachOSigningLayout,
   resolveRulesPath,
   validateRules,
+  validateTrustedRuntimeMembers,
   verifyNextIndependence,
 } from "../scripts/verify-next-independence.mjs";
 
@@ -2845,4 +2849,267 @@ test("PyInstaller onefile parser scans bootloader, uncompressed/compressed membe
   assert.ok(badReport.partials.some((p) => p.path === "bins/pyi-corrupt-zlib" && p.reason === "inflate-error"));
   assert.ok(badReport.partials.some((p) => p.path === "bins/pyi-over-limit" && p.reason === "decompressed-size-limit"));
   assert.ok(badReport.partials.some((p) => p.path === "bins/pyi-corrupt-pyz" && p.reason === "archive-corrupt"));
+});
+
+test("Enhancement A: RFC 7932 static dictionary block matches exact SHA-256 only (fail-closed)", (t) => {
+  const realBin = join(WORKTREE_ROOT, "product/app/target-next/release/bundle/macos/OpenLumind Next.app/Contents/MacOS/lumind-ide");
+  let dictBytes = null;
+  try {
+    const raw = readFileSync(realBin);
+    const prefix = Buffer.from("74696d65646f776e6c6966656c656674", "hex");
+    const idx = raw.indexOf(prefix);
+    if (idx >= 0 && idx + RFC7932_BROTLI_DICT_BYTES <= raw.length) {
+      const slice = raw.subarray(idx, idx + RFC7932_BROTLI_DICT_BYTES);
+      if (createHash("sha256").update(slice).digest("hex") === RFC7932_BROTLI_DICT_SHA256) {
+        dictBytes = Buffer.from(slice);
+      }
+    }
+  } catch {
+    dictBytes = null;
+  }
+  assert.ok(dictBytes, "test requires exact RFC 7932 dictionary block from local bundle");
+
+  // Pick a real 8-char ASCII word inside the static dict (no hardcoded sensitive token).
+  const sampleWord = dictBytes.subarray(0, 4).toString("latin1"); // "time"
+  const fixture = createFixture(t);
+  const rules = baseRules({
+    patterns: [
+      { id: "dict-word", category: "brand", match: "token", values: [sampleWord] },
+      { id: "dom", category: "domain", match: "domain", values: ["zzold-domain.test"] },
+      { id: "em", category: "email", match: "email", values: ["nobody@zzold-domain.test"] },
+    ],
+    requiredCoverage: [{ path: "bin", kind: "build-output" }],
+  });
+
+  const makeMachO = (payload) => {
+    const buf = Buffer.alloc(33 * 1024 * 1024, 0);
+    buf.writeUInt32LE(0xfeedfacf, 0);
+    buf.writeUInt32LE(2, 12); // MH_EXECUTE
+    buf.writeUInt32LE(1, 16); // ncmds = 1
+    buf.writeUInt32LE(8, 20); // sizeofcmds = 8
+    buf.writeUInt32LE(0, 32); // LC_NONE
+    buf.writeUInt32LE(8, 36); // cmdsize = 8
+    payload.copy(buf, 1024 * 1024);
+    return buf;
+  };
+  const binPath = join(fixture.repo, "bin/large-macho");
+  mkdirSync(dirname(binPath), { recursive: true });
+
+  // 1) Pure intact RFC 7932 dict -> classified as third-party-static-dict, ok=true.
+  writeFileSync(binPath, makeMachO(dictBytes));
+  chmodSync(binPath, 0o755);
+  const cleanReport = verifyNextIndependence({ rules, root: fixture.repo });
+  assert.equal(cleanReport.ok, true, JSON.stringify(cleanReport.blockingFindings));
+  assert.ok(cleanReport.summary.bytesScanned >= 33 * 1024 * 1024, "must use streaming Mach-O scanner");
+  assert.equal(cleanReport.summary.blockingFindings, 0);
+  assert.ok((cleanReport.classifications["third-party-static-dict"] ?? 0) >= 1);
+
+  // 2) Flip 1 byte in dictionary -> SHA-256 mismatch -> MUST block.
+  const tampered = Buffer.from(dictBytes);
+  tampered[tampered.length - 1] ^= 0x01;
+  writeFileSync(binPath, makeMachO(tampered));
+  chmodSync(binPath, 0o755);
+  const tamperedReport = verifyNextIndependence({ rules, root: fixture.repo });
+  assert.equal(tamperedReport.ok, false);
+  assert.ok(tamperedReport.summary.blockingFindings >= 1);
+
+  // 3) Intact dictionary PLUS same token outside its range -> MUST block.
+  const withOutside = Buffer.concat([dictBytes, Buffer.from(`\x00${sampleWord}\x00`, "latin1")]);
+  writeFileSync(binPath, makeMachO(withOutside));
+  chmodSync(binPath, 0o755);
+  const outsideReport = verifyNextIndependence({ rules, root: fixture.repo });
+  assert.equal(outsideReport.ok, false);
+  assert.ok(outsideReport.summary.blockingFindings >= 1);
+});
+
+test("Enhancement B: Brotli codegen assets decompress and re-scan against dist-next (fail-closed)", (t) => {
+  const fixture = createFixture(t);
+  createSourceCoverage(fixture.repo);
+  const lines = [];
+  for (let i = 0; i < 600; i += 1) {
+    const h = createHash("sha256").update(`item-${i}`).digest("hex").slice(0, 12);
+    lines.push(`export const v${i}_${h} = (${i} * 37) ^ 0x${h.slice(0, 6)};`);
+  }
+  const cleanJs = Buffer.from(lines.join("\n") + "\n", "utf8");
+  const compressed = brotliCompressSync(cleanJs);
+  assert.ok(compressed.length >= 64);
+  // Extract a 4-char ASCII substring from the compressed stream itself to simulate a random ciphertext collision.
+  let collisionToken = null;
+  for (let i = 0; i + 4 <= compressed.length; i += 1) {
+    const s = compressed.subarray(i, i + 4).toString("latin1");
+    if (/^[A-Za-z]{4}$/.test(s)) {
+      const prev = i > 0 ? compressed[i - 1] : 0;
+      const next = i + 4 < compressed.length ? compressed[i + 4] : 0;
+      const isAlpha = (b) => (b >= 65 && b <= 90) || (b >= 97 && b <= 122);
+      if (!isAlpha(prev) && !isAlpha(next) && !cleanJs.toString("utf8").includes(s)) {
+        collisionToken = s;
+        break;
+      }
+    }
+  }
+  assert.ok(collisionToken, "expected a 4-letter ASCII collision token inside brotli stream");
+
+  const distFile = join(fixture.repo, "product/app/dist-next/assets/clean.js");
+  mkdirSync(dirname(distFile), { recursive: true });
+  writeFileSync(distFile, cleanJs);
+  const assetsDir = join(fixture.repo, "codegen-assets");
+  mkdirSync(assetsDir, { recursive: true });
+  writeFileSync(join(assetsDir, "clean.js.br"), compressed);
+
+  const makeMachO = (payload) => {
+    const buf = Buffer.alloc(33 * 1024 * 1024, 0);
+    buf.writeUInt32LE(0xfeedfacf, 0);
+    buf.writeUInt32LE(2, 12); // MH_EXECUTE
+    buf.writeUInt32LE(1, 16); // ncmds = 1
+    buf.writeUInt32LE(8, 20); // sizeofcmds = 8
+    buf.writeUInt32LE(0, 32); // LC_NONE
+    buf.writeUInt32LE(8, 36); // cmdsize = 8
+    payload.copy(buf, 1024 * 1024);
+    return buf;
+  };
+  const binPath = join(fixture.repo, "bin/app-macho");
+  mkdirSync(dirname(binPath), { recursive: true });
+  writeFileSync(binPath, makeMachO(compressed));
+  chmodSync(binPath, 0o755);
+
+  const rules = baseRules({
+    patterns: [
+      { id: "br-tok", category: "brand", match: "token", values: [collisionToken] },
+      { id: "dom", category: "domain", match: "domain", values: ["zzold-domain.test"] },
+      { id: "em", category: "email", match: "email", values: ["nobody@zzold-domain.test"] },
+    ],
+    requiredCoverage: [{ path: "bin", kind: "build-output" }],
+  });
+
+  // 1) Without --codegen-assets-dir -> fail-closed, MUST block.
+  const withoutAssets = verifyNextIndependence({ rules, root: fixture.repo, phase: "source" });
+  assert.equal(withoutAssets.ok, false);
+  assert.ok(withoutAssets.summary.blockingFindings >= 1);
+
+  // 2) With verified --codegen-assets-dir matching dist-next -> compressed collision downgraded, ok=true.
+  const withAssets = verifyNextIndependence({
+    rules,
+    root: fixture.repo,
+    phase: "source",
+    codegenAssetsDir: assetsDir,
+  });
+  assert.equal(withAssets.ok, true, JSON.stringify(withAssets.blockingFindings));
+  assert.ok(withAssets.summary.bytesScanned >= 33 * 1024 * 1024, "must use streaming Mach-O scanner");
+  assert.ok((withAssets.classifications["compressed-verified-asset"] ?? 0) >= 1);
+
+  // 3) Tamper 1 byte in Mach-O compressed stream -> SHA-256 mismatch -> MUST block.
+  const tamperedStream = Buffer.from(compressed);
+  tamperedStream[tamperedStream.length - 1] ^= 0x01;
+  writeFileSync(binPath, makeMachO(tamperedStream));
+  chmodSync(binPath, 0o755);
+  const tamperedReport = verifyNextIndependence({
+    rules,
+    root: fixture.repo,
+    phase: "source",
+    codegenAssetsDir: assetsDir,
+  });
+  assert.equal(tamperedReport.ok, false);
+
+  // 4) Inject prohibited word into plaintext before compression -> decompressed rescan MUST block.
+  const dirtyJs = Buffer.concat([cleanJs, Buffer.from("\n// zzold-domain.test\n", "utf8")]);
+  const dirtyCompressed = brotliCompressSync(dirtyJs);
+  writeFileSync(distFile, dirtyJs);
+  writeFileSync(join(assetsDir, "clean.js.br"), dirtyCompressed);
+  writeFileSync(binPath, makeMachO(dirtyCompressed));
+  chmodSync(binPath, 0o755);
+  const injectedReport = verifyNextIndependence({
+    rules,
+    root: fixture.repo,
+    phase: "source",
+    codegenAssetsDir: assetsDir,
+  });
+  assert.equal(injectedReport.ok, false);
+  assert.ok(injectedReport.blockingFindings.some((f) => f.category === "domain"));
+});
+
+test("Enhancement C: PyInstaller trustedRuntimeMembers require exact member+size+SHA-256 and integrity manifest (fail-closed)", (t) => {
+  const fixture = createFixture(t);
+  const binDir = join(fixture.repo, "bins");
+  mkdirSync(binDir, { recursive: true });
+  const certBytes = Buffer.from("# public ca cert\nzzbrandalpha\n", "utf8");
+  const guardBytes = Buffer.from("\x00legacy_dir/old_sub/\x00", "latin1");
+  const pyzModBytes = Buffer.from("\x00zzbrandbeta\x00", "latin1");
+  const sha = (b) => createHash("sha256").update(b).digest("hex");
+
+  const pyz = buildSyntheticPyz([
+    { name: "tokenize", ispkg: 0, rawBytes: pyzModBytes },
+  ]);
+  const pyiBin = join(binDir, "pyi-runtime");
+  writeFileSync(pyiBin, buildSyntheticPyInstaller({
+    entries: [
+      { name: "certifi/cacert.pem", typecode: "x", cflag: 0, rawData: certBytes },
+      { name: "frozen_entry_next", typecode: "s", cflag: 0, rawData: guardBytes },
+      { name: "PYZ.pyz", typecode: "z", cflag: 0, rawData: pyz },
+    ],
+  }));
+
+  const trustedMembers = [
+    { member: "certifi/cacert.pem", size: certBytes.length, sha256: sha(certBytes), kind: "third-party-runtime", reason: "test ca bundle" },
+    { member: "PYZ.pyz!tokenize", size: pyzModBytes.length, sha256: sha(pyzModBytes), kind: "third-party-runtime", reason: "test stdlib" },
+    { member: "frozen_entry_next", size: guardBytes.length, sha256: sha(guardBytes), kind: "guard-denylist", reason: "test guard denylist" },
+  ];
+  const rules = baseRules({
+    legacyDirectoryFragments: ["legacy_dir/old_sub"],
+    requiredCoverage: [{ path: "bins", kind: "build-output" }],
+    trustedRuntimeMembers: trustedMembers,
+  });
+
+  // 1) Exact match passes and records transparent classifications.
+  const okReport = verifyNextIndependence({ rules, root: fixture.repo });
+  assert.equal(okReport.ok, true, JSON.stringify(okReport.blockingFindings));
+  assert.ok((okReport.classifications["third-party-runtime"] ?? 0) >= 2);
+  assert.ok((okReport.classifications["guard-denylist"] ?? 0) >= 1);
+
+  // 2) Append 1 byte to certifi/cacert.pem or PYZ.pyz!tokenize -> SHA-256 mismatch -> MUST block.
+  const tamperedCert = Buffer.concat([certBytes, Buffer.from("!", "utf8")]);
+  const tamperedMod = Buffer.concat([pyzModBytes, Buffer.from("!", "latin1")]);
+  writeFileSync(pyiBin, buildSyntheticPyInstaller({
+    entries: [
+      { name: "certifi/cacert.pem", typecode: "x", cflag: 0, rawData: tamperedCert },
+      { name: "frozen_entry_next", typecode: "s", cflag: 0, rawData: guardBytes },
+      { name: "PYZ.pyz", typecode: "z", cflag: 0, rawData: buildSyntheticPyz([{ name: "tokenize", ispkg: 0, rawBytes: tamperedMod }]) },
+    ],
+  }));
+  const tamperedReport = verifyNextIndependence({ rules, root: fixture.repo });
+  assert.equal(tamperedReport.ok, false);
+  const locs = tamperedReport.blockingFindings.map((f) => f.location);
+  assert.ok(locs.some((l) => l.includes("!certifi/cacert.pem")));
+  assert.ok(locs.some((l) => l.includes("!PYZ.pyz!tokenize")));
+
+  // 3) guard-denylist only downgrades legacy-path, never brand.
+  const brandInGuard = Buffer.from("\x00legacy_dir/old_sub/\x00zzbrandalpha\x00", "latin1");
+  writeFileSync(pyiBin, buildSyntheticPyInstaller({
+    entries: [
+      { name: "frozen_entry_next", typecode: "s", cflag: 0, rawData: brandInGuard },
+    ],
+  }));
+  const brandGuardRules = baseRules({
+    legacyDirectoryFragments: ["legacy_dir/old_sub"],
+    requiredCoverage: [{ path: "bins", kind: "build-output" }],
+    trustedRuntimeMembers: [
+      { member: "frozen_entry_next", size: brandInGuard.length, sha256: sha(brandInGuard), kind: "guard-denylist", reason: "test guard" },
+    ],
+  });
+  const brandGuardReport = verifyNextIndependence({ rules: brandGuardRules, root: fixture.repo });
+  assert.equal(brandGuardReport.ok, false);
+  assert.ok(brandGuardReport.blockingFindings.some((f) => f.category === "brand"));
+
+  // 4) Schema validation rejects wildcards, unknown fields, and bad digests.
+  assert.throws(() => validateTrustedRuntimeMembers([{ member: "*.pem", size: 1, sha256: "a".repeat(64), kind: "third-party-runtime", reason: "x" }]), RulesError);
+  assert.throws(() => validateTrustedRuntimeMembers([{ member: "a.pem", size: 1, sha256: "short", kind: "third-party-runtime", reason: "x" }]), RulesError);
+  assert.throws(() => validateTrustedRuntimeMembers([{ member: "a.pem", size: 1, sha256: "a".repeat(64), kind: "third-party-runtime", reason: "x", extra: 1 }]), RulesError);
+
+  // 5) Manifest loader requires integrity digest when requireIntegrity=true.
+  const manifestAbs = writeRel(fixture.repo, "manifest.json", JSON.stringify({ version: 1, members: trustedMembers }));
+  const manifestSha = sha(readFileSync(manifestAbs));
+  assert.throws(() => loadTrustedRuntimeManifest(manifestAbs, { requireIntegrity: true }), RulesError);
+  assert.throws(() => loadTrustedRuntimeManifest(manifestAbs, { expectedSha256: "0".repeat(64), requireIntegrity: true }), RulesError);
+  const loadedManifest = loadTrustedRuntimeManifest(manifestAbs, { expectedSha256: manifestSha, requireIntegrity: true });
+  assert.equal(loadedManifest.integrityVerified, true);
+  assert.equal(loadedManifest.members.length, 3);
 });

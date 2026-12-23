@@ -100,7 +100,23 @@
       "includes_7adcf740": true,
       "includes_git_worktree": false
     },
-    "audit_enhancement_spec": "design/frontend-next/independence-bundle-audit-enhancement.md"
+    "audit_enhancement_spec": "design/frontend-next/independence-bundle-audit-enhancement.md",
+    "independence_enhancements_2026_12_23": {
+      "status": "implemented_uncommitted_verified",
+      "unit_tests": "40/40 passed (37 baseline + A/B/C fail-closed suites)",
+      "bundle_rescan_215d7f7e": {
+        "missing_coverage": 0,
+        "partial_coverage": 0,
+        "bundle_blocking_before": 26,
+        "bundle_blocking_after": 2,
+        "repo_ds_store_blocking": 6,
+        "third_party_static_dict": 2,
+        "third_party_runtime": 20,
+        "guard_denylist": 51,
+        "exact_exemption": 6,
+        "remaining_note": "2 hits in lumind-ide stay blocking fail-closed because --codegen-assets-dir was not present on disk for 215d7f7e"
+      }
+    }
   },
   "frontend_pure_source_2026_12_21": {
     "verified_at": "2026-12-23",

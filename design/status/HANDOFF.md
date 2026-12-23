@@ -12,7 +12,7 @@
 - **最新隔离验证包（已含 `7adcf740` 补测续跑分隔，不含后续 `git.worktree`）**　`/Users/luobinger/projects/10.openlumind/product/app/target-next/release/bundle/macos/OpenLumind Next.app`（`ai.openlumind.next`，`openlumind-next`，`1.2.0`，`Authority=Lumind Local Signing`，`codesign --verify --deep --strict` 通过）。
   - `lumind-ide` **`215d7f7eedd2b5c4…`**（旧 `5858c1fb…` 备份于 `product/app/target-next/backups/pre-7adcf740-20261223/`）；`openlumind-brain` `c17f9030…`；`automation-server` `2d03ef29…`；`openlumind-browser-host` `728a1ec3…`。
   - **隔离冒烟 PASS**（`TEST_HOME=/tmp/ol-smoke-8dd9f317.Q7pvud`，已清理）：~1.5s 拉起托管网关（`pid=2421`），`/health` ok（`tools=92`、`chunks=510`、`managed=true`），未授权 `/api/models` 与 `/v1/models` 均 `401`，零真机污染，`SIGTERM` ~1s 优雅退出释放 `18787`。
-  - **审计增强规范**：26 项包内阻断已完成归因，fail-closed 增强设计见 [`independence-bundle-audit-enhancement.md`](../frontend-next/independence-bundle-audit-enhancement.md)（含 RFC 7932 `kBrotliDictionary` 64 位 SHA-256 `20e42eb1b511c21806d4d227d07e5dd06877d8ce7b3a817f378f313653f35c70`）。
+  - **审计增强已实现并实包验证（未提交）**：按 [`independence-bundle-audit-enhancement.md`](../frontend-next/independence-bundle-audit-enhancement.md) 在 `verify-next-independence.mjs` 落地三项 fail-closed 识别，单测 **40/40 通过**；实包复扫 `215d7f7e`（`--binaries-dir target-next/next-sidecars` + 临时 `--trusted-runtime-manifest`）**包内阻断 `26 → 2`**（`third-party-static-dict=2`、`third-party-runtime=20`、`guard-denylist=51`、`missingCoverage=0`），仅剩未传 `--codegen-assets-dir` 的高熵压缩密文碰撞 2 项按 fail-closed 保持阻断（另主仓 `.DS_Store` 6 项）。
 - **正式已装包（严禁擅自重装）**　记录为 2026-12-19 回滚后的正式版 `lumind-ide` **`83258131…`**（`8325813198a5f13af40cc05024e4cf5b9c4ec0e56d51bca19e25bcbcdaddee4f`）；2026-12-23 本机 `~/Applications/` 下未检出。`product/scripts/next_acceptance.txt` 仍为 **`pending`**。
 
 ## 1. 当前工作区即时状态（Snapshot）

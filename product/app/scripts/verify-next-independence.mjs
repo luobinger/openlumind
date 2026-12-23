@@ -57,7 +57,15 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { basename, dirname, extname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { gunzipSync, inflateRawSync, inflateSync } from "node:zlib";
+import { brotliDecompressSync, gunzipSync, inflateRawSync, inflateSync } from "node:zlib";
+
+export const RFC7932_BROTLI_DICT_BYTES = 122784;
+export const RFC7932_BROTLI_DICT_SHA256 = "20e42eb1b511c21806d4d227d07e5dd06877d8ce7b3a817f378f313653f35c70";
+const RFC7932_BROTLI_DICT_PREFIX = Buffer.from("74696d65646f776e6c6966656c656674", "hex");
+const VALID_TRUSTED_RUNTIME_KINDS = new Set(["third-party-runtime", "guard-denylist"]);
+const MAX_CODEGEN_BROTLI_ASSET_BYTES = 32 * 1024 * 1024;
+const MAX_CODEGEN_BROTLI_TOTAL_BYTES = 128 * 1024 * 1024;
+const MIN_CODEGEN_BROTLI_MATCH_BYTES = 64;
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const DEFAULT_REPO_ROOT = resolve(SCRIPT_DIR, "../../..");
@@ -676,6 +684,11 @@ export function validateRules(rules, options = {}) {
     });
   }
 
+  let trustedRuntimeMembers = [];
+  if (rules.trustedRuntimeMembers !== undefined) {
+    trustedRuntimeMembers = validateTrustedRuntimeMembers(rules.trustedRuntimeMembers, "rules.trustedRuntimeMembers");
+  }
+
   if (requireSufficient) {
     const matchModes = new Set(patterns.map((pattern) => pattern.match));
     for (const mode of ["token", "domain", "email"]) {
@@ -699,6 +712,108 @@ export function validateRules(rules, options = {}) {
     legacyDirectoryFragments: [...new Set(legacyDirectoryFragments)],
     requiredCoverage,
     exactExemptions,
+    trustedRuntimeMembers,
+  };
+}
+
+export function validateTrustedRuntimeMembers(entries, fieldLabel = "trustedRuntimeMembers") {
+  if (!Array.isArray(entries)) {
+    throw new RulesError(`${fieldLabel} must be an array`);
+  }
+  const allowedKeys = new Set(["member", "size", "sha256", "kind", "reason"]);
+  const seen = new Set();
+  return entries.map((entry, index) => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      throw new RulesError(`${fieldLabel}[${index}] must be an object`);
+    }
+    for (const key of Object.keys(entry)) {
+      if (!allowedKeys.has(key)) {
+        throw new RulesError(`${fieldLabel}[${index}] contains unknown field`);
+      }
+    }
+    if (typeof entry.member !== "string" || !entry.member.trim() || /[*?]/.test(entry.member) || entry.member.includes("\\")) {
+      throw new RulesError(`${fieldLabel}[${index}].member must be an exact member name without wildcards`);
+    }
+    const member = entry.member.trim();
+    if (!Number.isInteger(entry.size) || entry.size <= 0) {
+      throw new RulesError(`${fieldLabel}[${index}].size must be a positive integer`);
+    }
+    if (typeof entry.sha256 !== "string" || !SHA256_HEX_RE.test(entry.sha256)) {
+      throw new RulesError(`${fieldLabel}[${index}].sha256 must be a 64-character hex sha256 digest`);
+    }
+    if (typeof entry.kind !== "string" || !VALID_TRUSTED_RUNTIME_KINDS.has(entry.kind)) {
+      throw new RulesError(`${fieldLabel}[${index}].kind must be third-party-runtime or guard-denylist`);
+    }
+    if (typeof entry.reason !== "string" || entry.reason.trim() === "") {
+      throw new RulesError(`${fieldLabel}[${index}].reason must be a non-empty string`);
+    }
+    const sha256 = entry.sha256.toLowerCase();
+    const key = `${member}\u0000${entry.size}\u0000${sha256}`;
+    if (seen.has(key)) {
+      throw new RulesError(`${fieldLabel}[${index}] duplicates an existing entry`);
+    }
+    seen.add(key);
+    return {
+      member,
+      size: entry.size,
+      sha256,
+      kind: entry.kind,
+      reason: entry.reason.trim(),
+    };
+  });
+}
+
+export function loadTrustedRuntimeManifest(manifestPath, options = {}) {
+  const resolved = resolveRulesPath(manifestPath, options);
+  let rawBytes;
+  try {
+    rawBytes = readFileSync(resolved);
+  } catch {
+    throw new RulesError("trusted runtime manifest cannot be read");
+  }
+  const actualSha = createHash("sha256").update(rawBytes).digest("hex");
+  let expectedSha = null;
+  if (options.expectedSha256 !== undefined && options.expectedSha256 !== null && String(options.expectedSha256).trim() !== "") {
+    const token = String(options.expectedSha256).trim().split(/\s+/)[0];
+    if (!SHA256_HEX_RE.test(token)) {
+      throw new RulesError("trusted runtime manifest sha256 must be a 64-character hex digest");
+    }
+    expectedSha = token.toLowerCase();
+  } else {
+    const sidecarPath = `${resolved}.sha256`;
+    if (existsSync(sidecarPath)) {
+      const sidecarRaw = readFileSync(sidecarPath, "utf8").trim().split(/\s+/)[0];
+      if (!SHA256_HEX_RE.test(sidecarRaw)) {
+        throw new RulesError("trusted runtime manifest sha256 sidecar is invalid");
+      }
+      expectedSha = sidecarRaw.toLowerCase();
+    }
+  }
+  if (options.requireIntegrity && !expectedSha) {
+    throw new RulesError("trusted runtime manifest integrity digest required: pass --trusted-runtime-manifest-sha256 <64-hex> or provide a <manifest>.sha256 sidecar file");
+  }
+  if (expectedSha) {
+    const actualBuf = Buffer.from(actualSha, "hex");
+    const expectedBuf = Buffer.from(expectedSha, "hex");
+    if (actualBuf.length !== expectedBuf.length || !timingSafeEqual(actualBuf, expectedBuf)) {
+      throw new RulesError("trusted runtime manifest integrity check failed (sha256 mismatch)");
+    }
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(rawBytes.toString("utf8"));
+  } catch {
+    throw new RulesError("trusted runtime manifest is not valid JSON");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || parsed.version !== 1) {
+    throw new RulesError("trusted runtime manifest must be a JSON object with version=1");
+  }
+  const members = validateTrustedRuntimeMembers(parsed.members, "manifest.members");
+  return {
+    path: resolved,
+    sha256: actualSha,
+    integrityVerified: Boolean(expectedSha),
+    members,
   };
 }
 
@@ -905,6 +1020,12 @@ export function compileRules(rulesInput) {
     list.push(exemption);
     exactExemptionsByPath.set(exemption.path, list);
   }
+  const trustedRuntimeByMember = new Map();
+  for (const entry of rules.trustedRuntimeMembers ?? []) {
+    const list = trustedRuntimeByMember.get(entry.member) ?? [];
+    list.push(entry);
+    trustedRuntimeByMember.set(entry.member, list);
+  }
   return {
     version: rules.version,
     patterns,
@@ -919,6 +1040,8 @@ export function compileRules(rulesInput) {
     requiredCoverage: rules.requiredCoverage,
     exactExemptions: rules.exactExemptions ?? [],
     exactExemptionsByPath,
+    trustedRuntimeMembers: rules.trustedRuntimeMembers ?? [],
+    trustedRuntimeByMember,
   };
 }
 
@@ -3148,45 +3271,352 @@ function isProbablyBinary(buffer, rel) {
   return false;
 }
 
-function scanBinaryStringRun(text, offset, encoding, rel, member, classification, ctx) {
+function findCoveringVerifiedRange(byteStart, byteEnd, verifiedRanges) {
+  if (!verifiedRanges || verifiedRanges.length === 0) return null;
+  if (!Number.isInteger(byteStart) || !Number.isInteger(byteEnd) || byteEnd <= byteStart) return null;
+  for (const range of verifiedRanges) {
+    if (byteStart >= range.start && byteEnd <= range.end) return range;
+  }
+  return null;
+}
+
+function findPatternRangesInFile(abs, size, anchorList) {
+  if (!anchorList || anchorList.length === 0 || size <= 0) return [];
+  const maxLen = anchorList.reduce((max, item) => Math.max(max, item.length), 0);
+  if (size < anchorList.reduce((min, item) => Math.min(min, item.length), maxLen)) return [];
+  const found = [];
+  let fd;
+  try {
+    fd = openSync(abs, "r");
+  } catch {
+    return [];
+  }
+  const chunkBytes = 2 * 1024 * 1024;
+  const overlap = Math.min(size, maxLen - 1);
+  const buf = Buffer.allocUnsafe(chunkBytes + overlap);
+  let filePos = 0;
+  let carry = 0;
+  try {
+    while (filePos < size) {
+      const toRead = Math.min(chunkBytes, size - filePos);
+      const n = readSync(fd, buf, carry, toRead, filePos);
+      if (n <= 0) break;
+      const total = carry + n;
+      const view = buf.subarray(0, total);
+      const basePos = filePos - carry;
+      for (const item of anchorList) {
+        if (total < item.length) continue;
+        let searchFrom = 0;
+        while (searchFrom + item.length <= total) {
+          const idx = view.indexOf(item.prefix, searchFrom);
+          if (idx < 0 || idx + item.length > total) break;
+          const start = basePos + idx;
+          const candidate = view.subarray(idx, idx + item.length);
+          const actualSha = createHash("sha256").update(candidate).digest("hex");
+          if (digestsEqual(actualSha, item.sha256)) {
+            found.push({
+              start,
+              end: start + item.length,
+              classification: item.classification,
+              label: item.label,
+              sha256: item.sha256,
+            });
+          }
+          searchFrom = idx + 1;
+        }
+      }
+      filePos += n;
+      if (filePos < size && overlap > 0) {
+        const keep = Math.min(overlap, total);
+        buf.copy(buf, 0, total - keep, total);
+        carry = keep;
+      } else {
+        carry = 0;
+      }
+    }
+  } finally {
+    closeSync(fd);
+  }
+  found.sort((a, b) => a.start - b.start || b.end - a.end);
+  return found;
+}
+
+function collectPlaintextHashes(dirAbs) {
+  const map = new Map();
+  if (!dirAbs || !existsSync(dirAbs)) return map;
+  const walk = (cur) => {
+    let entries;
+    try { entries = readdirSync(cur, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      const full = join(cur, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.isFile()) {
+        try {
+          const raw = readFileSync(full);
+          const digest = createHash("sha256").update(raw).digest("hex");
+          if (!map.has(digest)) map.set(digest, full);
+        } catch {
+          // Ignore unreadable dist entry; mismatch keeps fail-closed.
+        }
+      }
+    }
+  };
+  walk(dirAbs);
+  return map;
+}
+
+function loadVerifiedCodegenBrotliAssets(assetsDir, distDir, classification, ctx) {
+  if (!assetsDir || !distDir || !existsSync(assetsDir) || !existsSync(distDir)) return [];
+  const distHashes = collectPlaintextHashes(distDir);
+  if (distHashes.size === 0) return [];
+  let names;
+  try {
+    names = readdirSync(assetsDir).sort(compareText);
+  } catch {
+    return [];
+  }
+  const verified = [];
+  let totalDecompressed = 0;
+  for (const name of names) {
+    const full = join(assetsDir, name);
+    let st;
+    try { st = lstatSync(full); } catch { continue; }
+    if (!st.isFile() || st.size < MIN_CODEGEN_BROTLI_MATCH_BYTES || st.size > MAX_CODEGEN_BROTLI_ASSET_BYTES) {
+      continue;
+    }
+    let compressed;
+    try { compressed = readFileSync(full); } catch { continue; }
+    const remaining = MAX_CODEGEN_BROTLI_TOTAL_BYTES - totalDecompressed;
+    if (remaining <= 0) break;
+    let decompressed;
+    try {
+      decompressed = brotliDecompressSync(compressed, { maxOutputLength: Math.min(MAX_CODEGEN_BROTLI_ASSET_BYTES, remaining) });
+    } catch {
+      continue;
+    }
+    totalDecompressed += decompressed.length;
+    const plainSha = createHash("sha256").update(decompressed).digest("hex");
+    if (!distHashes.has(plainSha)) {
+      // Fail-closed: cannot prove compressed stream came from dist-next plaintext.
+      continue;
+    }
+    const distFile = distHashes.get(plainSha);
+    const assetLabel = normalizeRelPath(relative(distDir, distFile)) || name;
+    // Re-scan decompressed plaintext so any prohibited word injected before compression still blocks!
+    if (isProbablyBinary(decompressed, assetLabel)) {
+      scanBinaryContent(decompressed, assetLabel, `codegen-brotli:${name}`, classification, ctx);
+    } else {
+      scanTextContent(decompressed.toString("utf8"), assetLabel, classification, ctx, plainSha);
+    }
+    verified.push({
+      prefix: compressed.subarray(0, 16),
+      length: compressed.length,
+      sha256: createHash("sha256").update(compressed).digest("hex"),
+      classification: "compressed-verified-asset",
+      label: `tauri-codegen:${assetLabel}`,
+    });
+  }
+  return verified;
+}
+
+function getVerifiedAnchorsForMachO(ctx) {
+  const anchors = [
+    {
+      prefix: RFC7932_BROTLI_DICT_PREFIX,
+      length: RFC7932_BROTLI_DICT_BYTES,
+      sha256: RFC7932_BROTLI_DICT_SHA256,
+      classification: "third-party-static-dict",
+      label: "RFC7932-kBrotliDictionary",
+    },
+  ];
+  if (ctx.verifiedCodegenAssets && ctx.verifiedCodegenAssets.length > 0) {
+    anchors.push(...ctx.verifiedCodegenAssets);
+  }
+  return anchors;
+}
+
+function matchCoveringRangeForRule(spans, ruleCategory, ruleId, runOffset, byteWidth, verifiedRanges) {
+  if (!verifiedRanges || verifiedRanges.length === 0) return null;
+  const matching = [];
+  for (const span of spans) {
+    if (!span.hits.some((h) => h.category === ruleCategory && h.ruleId === ruleId)) continue;
+    if (!Number.isInteger(span.start) || !Number.isInteger(span.end) || span.end <= span.start) return null;
+    matching.push(span);
+  }
+  if (matching.length === 0) return null;
+  let chosen = null;
+  for (const span of matching) {
+    const cov = findCoveringVerifiedRange(
+      runOffset + span.start * byteWidth,
+      runOffset + span.end * byteWidth,
+      verifiedRanges,
+    );
+    if (!cov) return null;
+    chosen = chosen ?? cov;
+  }
+  return chosen;
+}
+
+function matchCoveringRangeForLegacyFragments(text, matchedFragments, compiled, runOffset, byteWidth, verifiedRanges) {
+  if (!verifiedRanges || verifiedRanges.length === 0 || matchedFragments.length === 0) return null;
+  const lower = text.toLowerCase();
+  let chosen = null;
+  for (let i = 0; i < compiled.legacyFragments.length; i += 1) {
+    const entry = compiled.legacyFragments[i];
+    if (!matchedFragments.includes(entry.value) && !matchedFragments.includes(entry.lower)) continue;
+    const regex = compiled.legacyFragmentRegexes[i];
+    regex.lastIndex = 0;
+    let m;
+    let sawAny = false;
+    while ((m = regex.exec(lower)) !== null) {
+      if (!m[0]) { regex.lastIndex += 1; continue; }
+      sawAny = true;
+      const cov = findCoveringVerifiedRange(
+        runOffset + m.index * byteWidth,
+        runOffset + (m.index + m[0].length) * byteWidth,
+        verifiedRanges,
+      );
+      if (!cov) return null;
+      chosen = chosen ?? cov;
+    }
+    if (!sawAny) return null;
+  }
+  return chosen;
+}
+
+function resolveTrustedRuntimeClassification(memberName, memberData, baseCls, ctx, archiveRel) {
+  const byMember = ctx.compiled?.trustedRuntimeByMember;
+  if (!byMember || byMember.size === 0 || !memberName || !Buffer.isBuffer(memberData)) {
+    return { classification: baseCls, guardDenylistCategories: null, entry: null };
+  }
+  const candidates = byMember.get(memberName);
+  if (!candidates || candidates.length === 0) {
+    return { classification: baseCls, guardDenylistCategories: null, entry: null };
+  }
+  const actualSha = createHash("sha256").update(memberData).digest("hex");
+  for (const entry of candidates) {
+    if (memberData.length === entry.size && digestsEqual(actualSha, entry.sha256)) {
+      if (entry.kind === "third-party-runtime") {
+        return {
+          classification: {
+            classification: "third-party-runtime",
+            area: baseCls.area,
+            blocking: false,
+          },
+          guardDenylistCategories: null,
+          entry,
+        };
+      }
+      if (entry.kind === "guard-denylist") {
+        // Compiled guard denylist module (e.g. frozen_entry_next): only legacy-path literals may downgrade.
+        return {
+          classification: baseCls,
+          guardDenylistCategories: new Set(["legacy-path"]),
+          entry,
+        };
+      }
+    }
+  }
+  return { classification: baseCls, guardDenylistCategories: null, entry: null };
+}
+
+function scanBinaryStringRun(text, offset, encoding, rel, member, classification, ctx, verifiedRanges = null, guardMeta = null) {
   if (!text || text.length < MIN_BINARY_STRING_LENGTH) return;
-  const matches = findRawMatches(text, ctx.compiled, true).hits;
+  const byteWidth = encoding.startsWith("utf16") ? 2 : 1;
+  const rawMatch = findRawMatches(text, ctx.compiled, true);
+  const matches = rawMatch.hits;
   for (const hit of matches) {
+    const covRange = matchCoveringRangeForRule(rawMatch.spans, hit.category, hit.ruleId, offset, byteWidth, verifiedRanges);
+    const guardAllowed = !covRange && guardMeta?.guardDenylistCategories?.has(hit.category);
+    const clsName = covRange ? covRange.classification : (guardAllowed ? "guard-denylist" : classification.classification);
+    const blocking = (covRange || guardAllowed) ? false : classification.blocking;
+    const rule = covRange ? covRange.classification : (guardAllowed ? "guard-denylist" : hit.ruleId);
     ctx.store.add({
       category: hit.category,
       kind: "binary-string",
-      rule: hit.ruleId,
+      rule,
       file: rel,
       member,
       line: null,
       column: null,
       offset,
-      classification: classification.classification,
+      classification: clsName,
       area: classification.area,
-      blocking: classification.blocking,
+      blocking,
       occurrences: hit.occurrences,
     });
+    if (covRange && ctx.verifiedRangeRecords) {
+      ctx.verifiedRangeRecords.push({
+        file: rel,
+        offset,
+        category: hit.category,
+        classification: covRange.classification,
+        label: covRange.label,
+        occurrences: hit.occurrences,
+      });
+    } else if (guardAllowed && ctx.guardDenylistRecords) {
+      ctx.guardDenylistRecords.push({
+        file: `${rel}!${member}`,
+        line: null,
+        category: hit.category,
+        reason: guardMeta.entry?.reason ?? "trusted-guard-denylist-member",
+      });
+    } else if (clsName === "third-party-runtime" && ctx.thirdPartyRuntimeRecords) {
+      ctx.thirdPartyRuntimeRecords.push({
+        file: member ? `${rel}!${member}` : rel,
+        category: hit.category,
+        occurrences: hit.occurrences,
+      });
+    }
   }
   const legacy = ctx.matcher.legacyFragmentMatches(text);
   if (legacy.length > 0) {
+    const covRange = matchCoveringRangeForLegacyFragments(text, legacy, ctx.compiled, offset, byteWidth, verifiedRanges);
+    const guardAllowed = !covRange && guardMeta?.guardDenylistCategories?.has("legacy-path");
+    const clsName = covRange ? covRange.classification : (guardAllowed ? "guard-denylist" : classification.classification);
+    const blocking = (covRange || guardAllowed) ? false : classification.blocking;
+    const rule = covRange ? covRange.classification : (guardAllowed ? "guard-denylist" : "legacy-path");
     ctx.store.add({
       category: "legacy-path",
       kind: "binary-string",
-      rule: "legacy-path",
+      rule,
       file: rel,
       member,
       line: null,
       column: null,
       offset,
-      classification: classification.classification,
+      classification: clsName,
       area: classification.area,
-      blocking: classification.blocking,
+      blocking,
       occurrences: 1,
     });
+    if (covRange && ctx.verifiedRangeRecords) {
+      ctx.verifiedRangeRecords.push({
+        file: rel,
+        offset,
+        category: "legacy-path",
+        classification: covRange.classification,
+        label: covRange.label,
+        occurrences: 1,
+      });
+    } else if (guardAllowed && ctx.guardDenylistRecords) {
+      ctx.guardDenylistRecords.push({
+        file: `${rel}!${member}`,
+        line: null,
+        category: "legacy-path",
+        reason: guardMeta.entry?.reason ?? "trusted-guard-denylist-member",
+      });
+    } else if (clsName === "third-party-runtime" && ctx.thirdPartyRuntimeRecords) {
+      ctx.thirdPartyRuntimeRecords.push({
+        file: member ? `${rel}!${member}` : rel,
+        category: "legacy-path",
+        occurrences: 1,
+      });
+    }
   }
 }
 
-function scanBinaryContent(buffer, rel, member, classification, ctx) {
+function scanBinaryContent(buffer, rel, member, classification, ctx, guardMeta = null) {
   const { runs, truncated } = extractStringRuns(buffer);
   if (truncated) {
     recordPartial(ctx, rel, member, "binary-string-limit", classification);
@@ -3196,7 +3626,7 @@ function scanBinaryContent(buffer, rel, member, classification, ctx) {
     const offsetKey = `${run.encoding}:${run.offset}`;
     if (seen.has(offsetKey)) continue;
     seen.add(offsetKey);
-    scanBinaryStringRun(run.text, run.offset, run.encoding, rel, member, classification, ctx);
+    scanBinaryStringRun(run.text, run.offset, run.encoding, rel, member, classification, ctx, null, guardMeta);
   }
 }
 
@@ -3301,6 +3731,7 @@ function scanMachOFileStreaming(abs, rel, size, classification, ctx) {
   const overlapChars = 128;
   let extracted = 0;
   let truncated = false;
+  const verifiedRanges = findPatternRangesInFile(abs, size, getVerifiedAnchorsForMachO(ctx));
 
   const makeState = (encoding, byteWidth) => ({ encoding, byteWidth, startOffset: -1, text: "" });
   const asciiState = makeState("ascii", 1);
@@ -3318,7 +3749,7 @@ function scanMachOFileStreaming(abs, rel, size, classification, ctx) {
     const remaining = MAX_STREAM_STRING_BYTES - extracted;
     const clipped = text.length > remaining ? text.slice(0, remaining) : text;
     if (clipped.length < text.length) truncated = true;
-    scanBinaryStringRun(clipped, offset, encoding, rel, null, classification, ctx);
+    scanBinaryStringRun(clipped, offset, encoding, rel, null, classification, ctx, verifiedRanges);
     extracted += clipped.length;
     if (extracted >= MAX_STREAM_STRING_BYTES) {
       truncated = true;
@@ -3829,7 +4260,8 @@ function parsePyInstallerPyz(pyzBuf, archiveRel, parentMember, classification, c
       budget.partial = true;
       break;
     }
-    scanBinaryContent(modData, archiveRel, modMember, classification, ctx);
+    const resolvedMod = resolveTrustedRuntimeClassification(modMember, modData, classification, ctx, archiveRel);
+    scanBinaryContent(modData, archiveRel, modMember, resolvedMod.classification, ctx, resolvedMod);
   }
   return true;
 }
@@ -3983,14 +4415,17 @@ function parsePyInstallerArchive(buffer, info, archiveRel, parentMember, classif
         text = memberData.toString("utf8");
       }
       if (text !== null) {
+        const resolvedMember = resolveTrustedRuntimeClassification(memberName, memberData, classification, ctx, archiveRel);
         const exemptionRel = findArchiveMemberExemptionPath(ctx.compiled, entryName);
         const memberSha = exemptionRel ? createHash("sha256").update(memberData).digest("hex") : null;
-        scanArchiveTextContent(text, archiveRel, memberName, classification, ctx, exemptionRel, memberSha);
+        scanArchiveTextContent(text, archiveRel, memberName, resolvedMember.classification, ctx, exemptionRel, memberSha);
       } else {
-        scanBinaryContent(memberData, archiveRel, memberName, classification, ctx);
+        const resolvedMember = resolveTrustedRuntimeClassification(memberName, memberData, classification, ctx, archiveRel);
+        scanBinaryContent(memberData, archiveRel, memberName, resolvedMember.classification, ctx, resolvedMember);
       }
     } else {
-      scanBinaryContent(memberData, archiveRel, memberName, classification, ctx);
+      const resolvedMember = resolveTrustedRuntimeClassification(memberName, memberData, classification, ctx, archiveRel);
+      scanBinaryContent(memberData, archiveRel, memberName, resolvedMember.classification, ctx, resolvedMember);
     }
   }
 
@@ -6191,6 +6626,17 @@ function buildReport(ctx, coverageResults, missingCoverage) {
         guardDenylistFindings: guardDenylistFindings.slice(0, 200),
         thirdPartyAttributionCount: findings.filter((f) => f.classification === "third-party-attribution").length,
         thirdPartyAttributionFindings,
+        thirdPartyStaticDictCount: findings.filter((f) => f.classification === "third-party-static-dict").length,
+        compressedVerifiedAssetCount: findings.filter((f) => f.classification === "compressed-verified-asset").length,
+        thirdPartyRuntimeCount: findings.filter((f) => f.classification === "third-party-runtime").length,
+        verifiedRangeFindings: (ctx.verifiedRangeRecords ?? []).slice(0, 200).map((entry) => ({
+          file: ctx.matcher.redactPath(entry.file),
+          offset: entry.offset,
+          category: entry.category,
+          classification: entry.classification,
+          label: entry.label,
+          occurrences: entry.occurrences,
+        })),
       },
     } : {}),
     categories: sortedObject(byCategory),
@@ -6233,6 +6679,8 @@ export function verifyNextIndependence(options = {}, maybeOptions = {}) {
   let binariesDir = null;
   let distDir = null;
   let depsDir = null;
+  let codegenAssetsDir = null;
+  let trustedRuntimeMembersExtra = [];
   let toolDirs = [];
   let rulesPath = null;
   let targetTriple = DEFAULT_TARGET_TRIPLE;
@@ -6251,6 +6699,8 @@ export function verifyNextIndependence(options = {}, maybeOptions = {}) {
     if (options.binariesDir !== undefined) binariesDir = options.binariesDir;
     if (options.distDir !== undefined) distDir = options.distDir;
     if (options.depsDir !== undefined) depsDir = options.depsDir;
+    if (options.codegenAssetsDir !== undefined) codegenAssetsDir = options.codegenAssetsDir;
+    if (Array.isArray(options.trustedRuntimeMembers)) trustedRuntimeMembersExtra = options.trustedRuntimeMembers;
     if (Array.isArray(options.toolDirs)) toolDirs = options.toolDirs;
     if (options.rulesPath !== undefined) rulesPath = options.rulesPath;
     if (options.targetTriple !== undefined) targetTriple = options.targetTriple;
@@ -6270,6 +6720,8 @@ export function verifyNextIndependence(options = {}, maybeOptions = {}) {
       if (maybeOptions.binariesDir !== undefined) binariesDir = maybeOptions.binariesDir;
       if (maybeOptions.distDir !== undefined) distDir = maybeOptions.distDir;
       if (maybeOptions.depsDir !== undefined) depsDir = maybeOptions.depsDir;
+      if (maybeOptions.codegenAssetsDir !== undefined) codegenAssetsDir = maybeOptions.codegenAssetsDir;
+      if (Array.isArray(maybeOptions.trustedRuntimeMembers)) trustedRuntimeMembersExtra = maybeOptions.trustedRuntimeMembers;
       if (Array.isArray(maybeOptions.toolDirs)) toolDirs = maybeOptions.toolDirs;
       if (maybeOptions.rulesPath !== undefined) rulesPath = maybeOptions.rulesPath;
       if (maybeOptions.targetTriple !== undefined) targetTriple = maybeOptions.targetTriple;
@@ -6292,6 +6744,13 @@ export function verifyNextIndependence(options = {}, maybeOptions = {}) {
     requireSufficient: requireSufficient || phase === "source" || phase === "bundle",
     requireExplicitCoverage: requireExplicitCoverage && phase === "repo",
   });
+  if (trustedRuntimeMembersExtra.length > 0) {
+    const validatedExtra = validateTrustedRuntimeMembers(trustedRuntimeMembersExtra, "trustedRuntimeMembers");
+    validatedRules.trustedRuntimeMembers = validateTrustedRuntimeMembers(
+      [...validatedRules.trustedRuntimeMembers, ...validatedExtra],
+      "trustedRuntimeMembers",
+    );
+  }
   const matcher = createMatcher(validatedRules);
   const compiled = matcher.compiled;
   const resolvedRoot = resolve(String(root));
@@ -6345,6 +6804,7 @@ export function verifyNextIndependence(options = {}, maybeOptions = {}) {
     .map((entry) => entry.repoRel);
   const extensionEntry = effectiveCoverage.find((entry) => entry.kind === "browser-extension-output");
   const binariesEntry = effectiveCoverage.find((entry) => entry.kind === "sidecar-binaries");
+  const distEntry = effectiveCoverage.find((entry) => entry.kind === "next-build-output");
   const externalDepsEntry = effectiveCoverage.find((entry) => entry.kind === "production-dependencies" && entry.external);
   const dependencyCache = new Map();
   dependencyCache.root = resolvedRoot;
@@ -6372,6 +6832,9 @@ export function verifyNextIndependence(options = {}, maybeOptions = {}) {
     referencedFrozenPaths: new Set(),
     guardDenylistRecords: [],
     exemptedRecords: [],
+    verifiedRangeRecords: [],
+    thirdPartyRuntimeRecords: [],
+    verifiedCodegenAssets: [],
     excludedNonNextScripts: [],
     excludedNonNextScriptNames: new Set(),
     optionalDisabledDeps: [],
@@ -6405,6 +6868,23 @@ export function verifyNextIndependence(options = {}, maybeOptions = {}) {
     partials: [],
     store: createFindingStore(matcher),
   };
+
+  if (codegenAssetsDir && distEntry?.absPath) {
+    const resolvedAssetsDir = isAbsolute(codegenAssetsDir)
+      ? resolve(String(codegenAssetsDir))
+      : resolve(resolvedRoot, String(codegenAssetsDir));
+    const assetClassification = {
+      classification: "build-artifact",
+      area: "app-other",
+      blocking: true,
+    };
+    ctx.verifiedCodegenAssets = loadVerifiedCodegenBrotliAssets(
+      resolvedAssetsDir,
+      distEntry.absPath,
+      assetClassification,
+      ctx,
+    );
+  }
 
   if (phase === "repo") {
     walkDirectory(resolvedRoot, "", ctx);
@@ -6597,6 +7077,14 @@ Options:
   --bundle <path>          Explicit path to OpenLumind Next.app for phase=bundle.
   --extension-dir <path>   Explicit path to staged extension-next directory.
   --binaries-dir <path>    Explicit path to staged sidecar binaries directory.
+  --codegen-assets-dir <dir>
+                           Explicit path to tauri-codegen Brotli assets dir;
+                           decompresses and re-scans plaintext against dist-next.
+  --trusted-runtime-manifest <file>
+                           Optional JSON manifest (version=1) of exact
+                           PyInstaller runtime/guard member size+SHA-256 entries.
+  --trusted-runtime-manifest-sha256 <hex>
+                           Expected 64-hex SHA-256 of the trusted runtime manifest.
   --target-triple <triple> Expected sidecar target triple (default: aarch64-apple-darwin).
   --min-mtime-ms <ms>      Reject stale build artifacts older than this epoch ms.
   --json                   Print the redacted machine-readable report.
@@ -6622,6 +7110,9 @@ function parseCliArgs(argv, env = process.env) {
     bundle: null,
     extensionDir: null,
     binariesDir: null,
+    codegenAssetsDir: null,
+    trustedRuntimeManifest: null,
+    trustedRuntimeManifestSha256: null,
     targetTriple: DEFAULT_TARGET_TRIPLE,
     minMtimeMs: null,
     json: false,
@@ -6639,6 +7130,9 @@ function parseCliArgs(argv, env = process.env) {
     ["--bundle", "bundle"],
     ["--extension-dir", "extensionDir"],
     ["--binaries-dir", "binariesDir"],
+    ["--codegen-assets-dir", "codegenAssetsDir"],
+    ["--trusted-runtime-manifest", "trustedRuntimeManifest"],
+    ["--trusted-runtime-manifest-sha256", "trustedRuntimeManifestSha256"],
     ["--target-triple", "targetTriple"],
     ["--min-mtime-ms", "minMtimeMs"],
   ]);
@@ -6744,6 +7238,12 @@ function runCli(argv) {
       requireSufficient: true,
       requireExplicitCoverage: options.phase === "repo",
     });
+    const runtimeManifest = options.trustedRuntimeManifest
+      ? loadTrustedRuntimeManifest(options.trustedRuntimeManifest, {
+          expectedSha256: options.trustedRuntimeManifestSha256,
+          requireIntegrity: options.requireIntegrity,
+        })
+      : null;
     report = verifyNextIndependence({
       rules: loaded.rules,
       rulesMeta: loaded.meta,
@@ -6752,6 +7252,8 @@ function runCli(argv) {
       phase: options.phase,
       distDir: options.distDir,
       depsDir: options.depsDir,
+      codegenAssetsDir: options.codegenAssetsDir,
+      trustedRuntimeMembers: runtimeManifest?.members ?? [],
       toolDirs: options.toolDirs,
       targetDir: options.targetDir,
       buildMode: options.buildMode,

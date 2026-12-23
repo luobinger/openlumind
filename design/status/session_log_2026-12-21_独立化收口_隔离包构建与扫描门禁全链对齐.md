@@ -271,3 +271,14 @@ source_of_truth: design/status/current.json
 
 - 已输出 fail-closed 审计增强规范 [`design/frontend-next/independence-bundle-audit-enhancement.md`](../frontend-next/independence-bundle-audit-enhancement.md)（包含 `brotli-decompressor-5.0.3` RFC 7932 `kBrotliDictionary` `122,784 B` 完整 64 位 SHA-256 `20e42eb1b511c21806d4d227d07e5dd06877d8ce7b3a817f378f313653f35c70`、Brotli 资产解压复扫约束及 PyInstaller 成员 SHA-256 绑定设计；未弱化现有扫描器代码）。
 - 提交并准备推送 `feat/frontend-pure-source` 至 `origin/feat/frontend-pure-source` 备份（不动 `dev`/`main` 与 `next_acceptance.txt`）。
+
+## 12. 独立性扫描器三项 fail-closed 识别实现与实包复扫（2026-12-23，工作树未提交）
+
+紧随 `cc96f8f1` 按 [`independence-bundle-audit-enhancement.md`](../frontend-next/independence-bundle-audit-enhancement.md) 实现三项 fail-closed 识别，未修改 `.git/next-audit/rules-v3.json`、未放宽 `exactExemptions`：
+
+- **A. RFC 7932 `kBrotliDictionary`**：精确校验 `122,784 B` + SHA-256 `20e42eb1b511c21806d4d227d07e5dd06877d8ce7b3a817f378f313653f35c70`，仅对完整落入 `[start, start+122784)` 偏移区间内的命中降为 `third-party-static-dict`（透明计数）；篡改 1 字节或区间外命中仍阻断。
+- **B. Brotli 资产解压复扫**：新增 `--codegen-assets-dir`，逐文件解压核对明文 SHA-256 匹配 `dist-next/` 并对解压明文执行完整扫描，仅当压缩流完整匹配二进制区间时降为 `compressed-verified-asset`；未传清单、明文含禁用词或压缩流篡改 1 字节均保持阻断。
+- **C. PyInstaller 运行时/证书/防护字面量**：支持 `rules.trustedRuntimeMembers` 与 `--trusted-runtime-manifest`（带 `--trusted-runtime-manifest-sha256` / `.sha256` sidecar 强制完整性校验），严格绑定 `member + size + sha256`；`third-party-runtime` 透明计数，`guard-denylist` 仅允许降级 `legacy-path`（同成员混入 `brand` 仍阻断）。
+- **验证**：
+  - `node --test product/app/test/verify-next-independence.test.mjs`：**40/40 通过**（37 基线 + A/B/C 三组正反例，均校验 >32MB 流式扫描与篡改转红）。
+  - 实包复扫 `215d7f7e`（`--binaries-dir target-next/next-sidecars` + 临时 `--trusted-runtime-manifest`，`--require-integrity`）：`missingCoverage=0`、`partialCoverage=0`，**包内阻断从 `26` 降至 `2`**（`openlumind-brain` 16 → 0、`openlumind-browser-host` 6 → 0、`automation-server` 0、`lumind-ide` 4 → 2；另有主仓 `.DS_Store` 6 项）；透明计数 `third-party-static-dict=2`、`third-party-runtime=20`、`guard-denylist=51`、`exact-exemption=6`。剩余 2 项因本次复扫未传构建期 `--codegen-assets-dir`，按 fail-closed 要求严格保持阻断。
