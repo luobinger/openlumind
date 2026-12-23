@@ -18,6 +18,7 @@ import {
 import {
   maskSecretVaultItems,
   readSecuritySettings,
+  subscribeSecuritySettings,
   writeSecuritySettings,
   type ApprovalMode,
   type SecretVaultRefItem,
@@ -118,6 +119,11 @@ export function SecurityTab({
     // 只在挂载或端口变化时读取一次真实宿主状态。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [securityPort]);
+
+  useEffect(() => {
+    setPrefs(readSecuritySettings(storage));
+    return subscribeSecuritySettings((next) => setPrefs(next), { storage });
+  }, [storage]);
 
   const updatePrefs = (patch: Partial<SecuritySettingsState>) => {
     const next = writeSecuritySettings({ ...prefs, ...patch }, storage);

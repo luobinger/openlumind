@@ -22,6 +22,7 @@ import {
   normalizeWorkflowScale,
   readGeneralSettings,
   readSecuritySettings,
+  subscribeSecuritySettings,
   writeGeneralSettings,
   writeSecuritySettings,
   type GeneralSettingsState,
@@ -48,7 +49,7 @@ const WORKTREE_KIND_KEYS: Readonly<Record<string, string>> = {
   other: "agent.worktrees.kind.other",
 };
 
-export function AgentTab({ storage, generalPort, agentPort }: SettingsTabComponentProps) {
+export function AgentTab({ storage, generalPort, securityPort, agentPort }: SettingsTabComponentProps) {
   const { locale, t } = useI18n();
   const [localGeneral, setLocalGeneral] = useState<GeneralSettingsState>(() =>
     readGeneralSettings(storage),
@@ -83,8 +84,15 @@ export function AgentTab({ storage, generalPort, agentPort }: SettingsTabCompone
     generalPort?.onChange?.(saved);
   };
 
+  useEffect(() => {
+    setSecurity(readSecuritySettings(storage));
+    return subscribeSecuritySettings((next) => setSecurity(next), { storage });
+  }, [storage]);
+
   const updateSecurity = (patch: Partial<SecuritySettingsState>) => {
-    setSecurity(writeSecuritySettings({ ...security, ...patch }, storage));
+    const next = writeSecuritySettings({ ...security, ...patch }, storage);
+    setSecurity(next);
+    securityPort?.onChange?.(next);
   };
 
   const updateMcpPolicy = (server: string, policy: McpServerPolicy) => {

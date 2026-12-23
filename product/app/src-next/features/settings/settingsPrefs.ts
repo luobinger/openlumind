@@ -14,6 +14,8 @@ import {
 } from "../../core/storage";
 import { defaultEditor, readEditorPreferences, type EditorPreferences } from "../../core/storage/editorPreferences";
 
+export { UI_ZOOM_KEY };
+
 export const GENERAL_SETTINGS_KEY = "openlumind.general.v1" as const;
 export const SECURITY_SETTINGS_KEY = "openlumind.security.v1" as const;
 export const UI_ZOOM_MIN = 0.5;
@@ -63,6 +65,94 @@ export interface GeneralSettingsState {
 export interface SecuritySettingsState {
   readonly defaultApprovalMode: ApprovalMode;
   readonly blockDangerousCommands: boolean;
+}
+
+export interface SecurityStorageEventLike {
+  readonly key: string | null;
+  readonly newValue?: string | null;
+}
+
+export interface SecurityStorageWindowLike {
+  addEventListener(type: "storage", listener: (event: SecurityStorageEventLike) => void): void;
+  removeEventListener(type: "storage", listener: (event: SecurityStorageEventLike) => void): void;
+}
+
+export interface SubscribeSecuritySettingsOptions {
+  readonly storage?: StorageLike | null;
+  readonly windowTarget?: SecurityStorageWindowLike | null;
+}
+
+interface SecuritySubscriberEntry {
+  readonly storage: StorageLike | null;
+  readonly listener: (next: SecuritySettingsState) => void;
+}
+
+const securitySubscribers = new Set<SecuritySubscriberEntry>();
+
+function resolveDefaultSecurityWindowTarget(): SecurityStorageWindowLike | null {
+  const win = (globalThis as { window?: SecurityStorageWindowLike }).window;
+  if (
+    win &&
+    typeof win.addEventListener === "function" &&
+    typeof win.removeEventListener === "function"
+  ) {
+    return win;
+  }
+  return null;
+}
+
+function notifySecuritySubscribers(
+  target: StorageLike | null,
+  next: SecuritySettingsState,
+): void {
+  for (const entry of [...securitySubscribers]) {
+    if (entry.storage !== target) {
+      continue;
+    }
+    try {
+      entry.listener(next);
+    } catch {
+      // 隔离单个订阅者异常，确保同窗口其他设置页继续同步。
+    }
+  }
+}
+
+export function subscribeSecuritySettings(
+  listener: (next: SecuritySettingsState) => void,
+  options: SubscribeSecuritySettingsOptions = {},
+): () => void {
+  const target = resolveBrowserStorage(options.storage);
+  const entry: SecuritySubscriberEntry = { storage: target, listener };
+  securitySubscribers.add(entry);
+
+  const windowTarget =
+    options.windowTarget !== undefined
+      ? options.windowTarget
+      : options.storage === undefined
+        ? resolveDefaultSecurityWindowTarget()
+        : null;
+
+  const onStorageEvent = (event: SecurityStorageEventLike): void => {
+    if (event.key !== null && event.key !== SECURITY_SETTINGS_KEY) {
+      return;
+    }
+    try {
+      listener(readSecuritySettings(options.storage));
+    } catch {
+      // 忽略异常监听回调，不破坏浏览器 storage 事件分发。
+    }
+  };
+
+  if (windowTarget) {
+    windowTarget.addEventListener("storage", onStorageEvent);
+  }
+
+  return () => {
+    securitySubscribers.delete(entry);
+    if (windowTarget) {
+      windowTarget.removeEventListener("storage", onStorageEvent);
+    }
+  };
 }
 
 export interface SecretVaultRefItem {
@@ -356,6 +446,7 @@ export function writeSecuritySettings(
   if (target) {
     writeJson(target, SECURITY_SETTINGS_KEY, normalized);
   }
+  notifySecuritySubscribers(target, normalized);
   return normalized;
 }
 

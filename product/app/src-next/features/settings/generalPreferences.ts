@@ -2,7 +2,12 @@ import type { DesktopPreferencesStore } from "../../core/desktop/desktopStore";
 import { readEditorPreferences } from "../../core/storage/editorPreferences";
 import type { StorageLike } from "../../core/storage";
 import {
-  applyUiZoomToDocument, GENERAL_SETTINGS_KEY, readGeneralSettings, writeGeneralSettings,
+  UI_ZOOM_KEY,
+  applyUiZoomToDocument,
+  GENERAL_SETTINGS_KEY,
+  readGeneralSettings,
+  readUiZoom,
+  writeGeneralSettings,
   normalizeCountryPreference,
   normalizeGitApprovalLevel,
   normalizeMcpPolicies,
@@ -22,16 +27,72 @@ const desktopKeys = [
   "dynamicWorkflows", "ultracodeKeyword", "workflowScale", "dailyBrief", "mcpPolicies",
 ] as const;
 
+export interface GeneralStorageEventLike {
+  readonly key: string | null;
+  readonly newValue?: string | null;
+}
+
+export interface GeneralStorageWindowLike {
+  addEventListener(type: "storage", listener: (event: GeneralStorageEventLike) => void): void;
+  removeEventListener(type: "storage", listener: (event: GeneralStorageEventLike) => void): void;
+}
+
+export interface CreateGeneralPreferencesOptions {
+  readonly windowTarget?: GeneralStorageWindowLike | null;
+}
+
+function resolveDefaultGeneralWindowTarget(): GeneralStorageWindowLike | null {
+  const win = (globalThis as { window?: GeneralStorageWindowLike }).window;
+  if (
+    win &&
+    typeof win.addEventListener === "function" &&
+    typeof win.removeEventListener === "function"
+  ) {
+    return win;
+  }
+  return null;
+}
+
 export function createGeneralPreferences(
   desktop: DesktopPreferencesStore | null,
   apply: (snapshot: GeneralSettingsState) => void,
   storage?: StorageLike | null,
+  options: CreateGeneralPreferencesOptions = {},
 ) {
   let state = readGeneralSettings(storage);
   const listeners = new Set<() => void>();
   const changed = new Set<string>();
   let disposed = false;
   let restored = false;
+
+  const windowTarget =
+    options.windowTarget !== undefined
+      ? options.windowTarget
+      : storage === undefined
+        ? resolveDefaultGeneralWindowTarget()
+        : null;
+
+  function onStorageEvent(event: GeneralStorageEventLike) {
+    if (disposed) return;
+    if (event.key !== null && event.key !== GENERAL_SETTINGS_KEY && event.key !== UI_ZOOM_KEY) {
+      return;
+    }
+    const before = state;
+    const loaded = readGeneralSettings(storage);
+    const next: GeneralSettingsState =
+      event.key === UI_ZOOM_KEY && event.newValue !== undefined
+        ? { ...loaded, uiZoom: readUiZoom(storage) }
+        : loaded;
+    state = next;
+    // 绝不回写 storage 或 desktop.set，避免多窗口写风暴或覆盖对端写入。
+    if (before.uiZoom !== state.uiZoom) applyUiZoomToDocument(state.uiZoom, null);
+    apply(state);
+    for (const listener of listeners) listener();
+  }
+
+  if (windowTarget) {
+    windowTarget.addEventListener("storage", onStorageEvent);
+  }
 
   function commit(patch: Partial<GeneralSettingsState>) {
     const before = state;
@@ -112,7 +173,11 @@ export function createGeneralPreferences(
     },
     flush: () => writes,
     dispose() {
+      if (disposed) return;
       disposed = true;
+      if (windowTarget) {
+        windowTarget.removeEventListener("storage", onStorageEvent);
+      }
       listeners.clear();
       void writes.finally(() => desktop?.close());
     },
