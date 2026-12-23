@@ -531,7 +531,7 @@ export async function workspaceMutationFor(
   return false;
 }
 
-function splitCd(command: string): { dir: string | null; command: string } {
+export function splitCd(command: string): { dir: string | null; command: string } {
   const text = String(command || "").trim();
   const match = text.match(/^cd\s+(?:"([^"]*)"|'([^']*)'|([^&;\n]+?))\s*&&\s*([\s\S]+)$/);
   if (!match) {
@@ -554,7 +554,7 @@ function resolveDir(root: string, dir: string): string {
   return normalizeFsPath(`${cleanRoot}/${cleanDir}`);
 }
 
-function classifyCheckCommand(command: string): "test" | "build" | "typecheck" | null {
+export function classifyCheckCommand(command: string): "test" | "build" | "typecheck" | null {
   const { command: body } = splitCd(command);
   const trimmed = body.trim();
   if (!trimmed) {
@@ -918,8 +918,14 @@ export function createEvidenceLedger(
   }
 
   function addRequiredCheck(dir: string, command: string): void {
-    const resolvedDir = resolveDir(root, dir);
-    required.set(JSON.stringify([resolvedDir, command.trim()]), goalRev);
+    const parsed = splitCd(command);
+    const body = parsed.command.trim();
+    if (!body) {
+      return;
+    }
+    const base = resolveDir(root, dir);
+    const resolvedDir = parsed.dir ? resolveDir(base, parsed.dir) : base;
+    required.set(JSON.stringify([resolvedDir, body]), goalRev);
   }
 
   function missingRequiredKeys(): string[] {

@@ -36,6 +36,7 @@ export {
 } from "./receipts";
 
 export {
+  classifyCheckCommand,
   createEvidenceLedger,
   inspectReceipt,
   isCommand,
@@ -44,6 +45,7 @@ export {
   isWriting,
   keepsEvidence,
   mutationTargets,
+  splitCd,
   workspaceMutationFor,
   type AgentToolCall,
   type ArtifactProbeFile,
@@ -58,6 +60,11 @@ export {
   type TargetResolver,
   type VerdictResult,
 } from "./evidenceLedger";
+
+export {
+  extractRequiredChecks,
+  type RequiredCheckSpec,
+} from "./requiredChecks";
 
 export {
   runToolLoop,

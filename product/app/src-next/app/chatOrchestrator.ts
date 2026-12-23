@@ -20,6 +20,7 @@ import { createLoopApproval, type AgentApprovalOptions } from "../features/agent
 import {
   checkToolCapability,
   createEvidenceLedger,
+  extractRequiredChecks,
   formatToolLoopMessages,
   routeMachineToolCall,
   runToolLoop,
@@ -624,6 +625,13 @@ export class ChatOrchestrator implements Disposable {
       return (mode === "plan" ? authorizePlanToolCall(planCall) : null) ?? controls.deny(call);
     };
 
+    // N04：Agent 轮进入执行前，从当前提示词/方案正文预登记显式约定的目录与检查命令，防止异目录同名测试误放行。
+    if (executionMode === "agent" && this.toolDispatch) {
+      for (const spec of extractRequiredChecks(trimmed)) {
+        this.ledger.addRequiredCheck(spec.dir, spec.command);
+      }
+    }
+
     const capabilityGate = (call: AgentToolCall) => checkToolCapability(call, {
       gatewayMode: resolveGatewayMode(refreshMode(), Boolean(this.toolDispatch)),
       agentTeamEnabled: this.readGeneralSettings?.()?.agentTeam,
@@ -942,8 +950,20 @@ export class ChatOrchestrator implements Disposable {
     if (this.disposables.isDisposed || !this.toolDispatch || sessionId !== this.activeSessionId || this.truncating.has(sessionId)) return null;
     const currentStore = this.store;
     if (this.getExecutionMode(sessionId) !== "plan") return null;
-    const request = resolvePlanExecutionRequest(currentStore.getSnapshot(), messageId, displayed);
+    const snapshot = currentStore.getSnapshot();
+    const request = resolvePlanExecutionRequest(snapshot, messageId, displayed);
     if (!request) return null;
+    // 若用户在原 Plan 请求中显式约定了检查项而方案正文省略，也一并登记。
+    const offerIdx = snapshot.messages.findIndex((m) => m.id === messageId);
+    for (let i = offerIdx - 1; i >= 0; i -= 1) {
+      const msg = snapshot.messages[i];
+      if (msg?.role === "user") {
+        for (const spec of extractRequiredChecks(msg.content)) {
+          this.ledger.addRequiredCheck(spec.dir, spec.command);
+        }
+        break;
+      }
+    }
     this.setExecutionMode("agent");
     return await this.runTurn(request);
   }

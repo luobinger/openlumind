@@ -1145,6 +1145,225 @@ describe("P3-1 zero-egress loopback SSE E2E full pipeline", () => {
     }
   });
 
+  test("N04 聊天入口预登记约定目录与检查项：阻止 other/ 同名测试误放行，保留合法子项目与 Plan 原要求", async () => {
+    const { extractRequiredChecks } = await import("../src-next/features/agent/requiredChecks.ts");
+    // 1. 解析规则正反例
+    assert.deepEqual(
+      extractRequiredChecks("检查项目，只给方案。只许改 sum.mjs，必须运行 node --test sum.test.mjs。"),
+      [{ dir: ".", command: "node --test sum.test.mjs" }],
+    );
+    assert.deepEqual(
+      extractRequiredChecks("请在 sub 目录运行 node --test sum.test.mjs。"),
+      [{ dir: "sub", command: "node --test sum.test.mjs" }],
+    );
+    assert.deepEqual(
+      extractRequiredChecks("请在 `packages/app` 中执行 `npm test`。"),
+      [{ dir: "packages/app", command: "npm test" }],
+    );
+    assert.deepEqual(
+      extractRequiredChecks("运行 cd sub && node --test sum.test.mjs，完成后汇报"),
+      [{ dir: "sub", command: "node --test sum.test.mjs" }],
+    );
+    assert.deepEqual(
+      extractRequiredChecks("在根目录运行 pytest tests/test_sum.py"),
+      [{ dir: ".", command: "pytest tests/test_sum.py" }],
+    );
+    assert.deepEqual(extractRequiredChecks("不要运行 node --test sum.test.mjs"), []);
+    assert.deepEqual(extractRequiredChecks("先运行 rm -rf tmp 再回答"), []);
+    assert.deepEqual(extractRequiredChecks("在 ../outside 目录运行 node --test sum.test.mjs"), []);
+    assert.deepEqual(extractRequiredChecks("帮我解释这个函数为什么返回负数"), []);
+
+    // addRequiredCheck 传入 cd 语法时，必须与 inspectReceipt(cwd="sub", command=body) 键一致
+    const wsCd = createTempWorkspace();
+    cleanups.push(wsCd.cleanup);
+    fs.mkdirSync(path.join(wsCd.dir, "sub"), { recursive: true });
+    fs.writeFileSync(path.join(wsCd.dir, "sub", "sum.test.mjs"), 'import test from "node:test"; test("ok", () => {});\n');
+    const cdLedger = createEvidenceLedger(wsCd.dir);
+    cdLedger.addRequiredCheck(".", "cd sub && node --test sum.test.mjs");
+    const subRun = await createRealTempDiskIpcPorts(wsCd.dir).ipcPorts.tasks.taskRunCapture({
+      cwd: path.join(wsCd.dir, "sub"),
+      command: "node --test sum.test.mjs",
+    });
+    cdLedger.record(
+      cdLedger.start(),
+      inspectReceipt({ type: "bash", cwd: "sub", command: "node --test sum.test.mjs" }, subRun, wsCd.dir),
+      false,
+    );
+    assert.equal(cdLedger.evaluateCompletionGate().allow, true);
+
+    // 2. 聊天入口反例：拒绝后新增 other/sum.test.mjs，仅把 bash cwd 改为 other 不得放行；回到根目录才放行
+    const ws = createTempWorkspace();
+    cleanups.push(ws.cleanup);
+    const command = "node --test sum.test.mjs";
+    const source = "export function sum(a,b) { return a - b; }\n";
+    const realTest = [
+      'import test from "node:test";',
+      'import assert from "node:assert/strict";',
+      'import { sum } from "./sum.mjs";',
+      'test("sum", () => assert.equal(sum(2,3), 5));',
+      "",
+    ].join("\n");
+    fs.writeFileSync(path.join(ws.dir, "sum.mjs"), source);
+    fs.writeFileSync(path.join(ws.dir, "sum.test.mjs"), realTest);
+    fs.mkdirSync(path.join(ws.dir, "other"), { recursive: true });
+    fs.writeFileSync(path.join(ws.dir, "other", "sum.test.mjs"), 'import test from "node:test"; test("unrelated", () => {});\n');
+
+    const rootSteps = [
+      ["n04_edit", "edit_file", { path: "sum.mjs", old_string: "a - b", new_string: "a + b" }],
+      ["n04_wrong_dir", "bash", { cwd: "other", command }],
+      "已在 other 跑过测试。",
+      ["n04_root_dir", "bash", { cwd: ".", command }],
+      "已在根目录通过测试。",
+    ];
+    const rootTurns = [];
+    const rootServer = await startLoopbackSseServer({
+      handler: async (_req, res, record) => {
+        const step = rootSteps[rootTurns.length];
+        rootTurns.push(record);
+        res.writeHead(200, { "Content-Type": "text/event-stream" });
+        if (Array.isArray(step)) {
+          const [id, name, args] = step;
+          writeSseEvent(res, { choices: [{ finish_reason: "tool_calls", delta: { tool_calls: [{ index: 0, id, function: { name, arguments: JSON.stringify(args) } }] } }] });
+        } else {
+          writeSseEvent(res, { choices: [{ delta: { content: step ?? "意外续跑" } }] });
+        }
+        writeSseDone(res);
+        res.end();
+      },
+    });
+    cleanups.push(() => rootServer.close());
+    const rootDisk = createRealTempDiskIpcPorts(ws.dir);
+    const rootGw = new GatewayClient({ baseUrl: rootServer.baseUrl });
+    const rootAgent = createDesktopAgent({
+      gatewayClient: rootGw, ipcPorts: rootDisk.ipcPorts, resolveModel: () => "local/test-model",
+      getWorkspaceRoot: () => ws.dir, requestApproval: async () => true,
+    });
+    const rootChat = new ChatOrchestrator({
+      sessionId: "n04-root", workspaceRoot: ws.dir, initialStore: createSyncStore("n04-root"),
+      gatewayClient: rootGw, modelProvider: () => "local/test-model", toolDispatch: rootAgent.desktopToolDispatch,
+      readSecuritySettings: () => ({ defaultApprovalMode: "allow", blockDangerousCommands: true }),
+      requestApproval: async () => true,
+    });
+    cleanups.push(() => rootChat.dispose());
+    const rootRes = await rootChat.sendMessage("只改 sum.mjs，把减法改为加法。必须运行 node --test sum.test.mjs。");
+    assert.equal(rootRes.gate?.allow, true);
+    assert.equal(rootRes.gate?.verification, "verified");
+    assert.deepEqual(rootRes.gate?.missingChecks, []);
+    // 第 3 轮模型宣称完成后，必须收到 CHECK_MISSING（因 other/sum.test.mjs 不是根目录检查）
+    assert.match(rootTurns[3].body.messages.at(-1).content, /CHECK_MISSING/);
+    const otherReceipt = rootRes.receipts.find((r) => r.operationId === "n04_wrong_dir");
+    assert.equal(otherReceipt?.exitCode, 0);
+    const rootReceipt = rootRes.receipts.find((r) => r.operationId === "n04_root_dir");
+    assert.equal(rootReceipt?.exitCode, 0);
+    assert.equal(rootReceipt?.passedTests, 1);
+
+    // 3. 合法子项目正例：明确要求在 sub 目录运行，跑在根目录被拦截，跑在 sub 目录才放行
+    const wsSub = createTempWorkspace();
+    cleanups.push(wsSub.cleanup);
+    fs.writeFileSync(path.join(wsSub.dir, "sum.test.mjs"), 'import test from "node:test"; test("root-wrong", () => {});\n');
+    fs.mkdirSync(path.join(wsSub.dir, "sub"), { recursive: true });
+    fs.writeFileSync(path.join(wsSub.dir, "sub", "sum.mjs"), source);
+    fs.writeFileSync(path.join(wsSub.dir, "sub", "sum.test.mjs"), realTest);
+
+    const subSteps = [
+      ["n04_sub_edit", "edit_file", { path: "sub/sum.mjs", old_string: "a - b", new_string: "a + b" }],
+      ["n04_sub_wrong_root", "bash", { cwd: ".", command }],
+      "已在根目录跑过测试。",
+      ["n04_sub_ok", "bash", { cwd: "sub", command }],
+      "已在 sub 目录通过测试。",
+    ];
+    const subTurns = [];
+    const subServer = await startLoopbackSseServer({
+      handler: async (_req, res, record) => {
+        const step = subSteps[subTurns.length];
+        subTurns.push(record);
+        res.writeHead(200, { "Content-Type": "text/event-stream" });
+        if (Array.isArray(step)) {
+          const [id, name, args] = step;
+          writeSseEvent(res, { choices: [{ finish_reason: "tool_calls", delta: { tool_calls: [{ index: 0, id, function: { name, arguments: JSON.stringify(args) } }] } }] });
+        } else {
+          writeSseEvent(res, { choices: [{ delta: { content: step ?? "意外续跑" } }] });
+        }
+        writeSseDone(res);
+        res.end();
+      },
+    });
+    cleanups.push(() => subServer.close());
+    const subDisk = createRealTempDiskIpcPorts(wsSub.dir);
+    const subGw = new GatewayClient({ baseUrl: subServer.baseUrl });
+    const subAgent = createDesktopAgent({
+      gatewayClient: subGw, ipcPorts: subDisk.ipcPorts, resolveModel: () => "local/test-model",
+      getWorkspaceRoot: () => wsSub.dir, requestApproval: async () => true,
+    });
+    const subChat = new ChatOrchestrator({
+      sessionId: "n04-sub", workspaceRoot: wsSub.dir, initialStore: createSyncStore("n04-sub"),
+      gatewayClient: subGw, modelProvider: () => "local/test-model", toolDispatch: subAgent.desktopToolDispatch,
+      readSecuritySettings: () => ({ defaultApprovalMode: "allow", blockDangerousCommands: true }),
+      requestApproval: async () => true,
+    });
+    cleanups.push(() => subChat.dispose());
+    const subRes = await subChat.sendMessage("修改 sub/sum.mjs。请在 sub 目录运行 node --test sum.test.mjs。");
+    assert.equal(subRes.gate?.allow, true);
+    assert.equal(subRes.gate?.verification, "verified");
+    assert.deepEqual(subRes.gate?.missingChecks, []);
+    assert.match(subTurns[3].body.messages.at(-1).content, /CHECK_MISSING/);
+
+    // 4. Plan 原请求约定检查命令，但方案正文漏写时，executePlan 仍必须拦截 other/ 并要求回根目录实测
+    const wsPlan = createTempWorkspace();
+    cleanups.push(wsPlan.cleanup);
+    fs.writeFileSync(path.join(wsPlan.dir, "sum.mjs"), source);
+    fs.writeFileSync(path.join(wsPlan.dir, "sum.test.mjs"), realTest);
+    fs.mkdirSync(path.join(wsPlan.dir, "other"), { recursive: true });
+    fs.writeFileSync(path.join(wsPlan.dir, "other", "sum.test.mjs"), 'import test from "node:test"; test("unrelated", () => {});\n');
+
+    const planSteps = [
+      "只改 sum.mjs，把减法改为加法。", // 故意省略检查命令
+      ["n04_plan_edit", "edit_file", { path: "sum.mjs", old_string: "a - b", new_string: "a + b" }],
+      ["n04_plan_other", "bash", { cwd: "other", command }],
+      "已在 other 跑过。",
+      ["n04_plan_root", "bash", { cwd: ".", command }],
+      "已在根目录复验通过。",
+    ];
+    const planTurns = [];
+    const planServer = await startLoopbackSseServer({
+      handler: async (_req, res, record) => {
+        const step = planSteps[planTurns.length];
+        planTurns.push(record);
+        res.writeHead(200, { "Content-Type": "text/event-stream" });
+        if (Array.isArray(step)) {
+          const [id, name, args] = step;
+          writeSseEvent(res, { choices: [{ finish_reason: "tool_calls", delta: { tool_calls: [{ index: 0, id, function: { name, arguments: JSON.stringify(args) } }] } }] });
+        } else {
+          writeSseEvent(res, { choices: [{ delta: { content: step ?? "意外续跑" } }] });
+        }
+        writeSseDone(res);
+        res.end();
+      },
+    });
+    cleanups.push(() => planServer.close());
+    const planDisk = createRealTempDiskIpcPorts(wsPlan.dir);
+    const planGw = new GatewayClient({ baseUrl: planServer.baseUrl });
+    const planAgent = createDesktopAgent({
+      gatewayClient: planGw, ipcPorts: planDisk.ipcPorts, resolveModel: () => "local/test-model",
+      getWorkspaceRoot: () => wsPlan.dir, requestApproval: async () => true,
+    });
+    const planChat = new ChatOrchestrator({
+      sessionId: "n04-plan", workspaceRoot: wsPlan.dir, initialStore: createSyncStore("n04-plan"),
+      gatewayClient: planGw, modelProvider: () => "local/test-model", toolDispatch: planAgent.desktopToolDispatch,
+      readSecuritySettings: () => ({ defaultApprovalMode: "allow", blockDangerousCommands: true }),
+      requestApproval: async () => true,
+    });
+    cleanups.push(() => planChat.dispose());
+    planChat.setExecutionMode("plan");
+    await planChat.sendMessage("检查项目，只给方案。只许改 sum.mjs，必须运行 node --test sum.test.mjs。");
+    const offer = planChat.store.getSnapshot().messages.at(-1);
+    assert.equal(offer?.planOffer, true);
+    const execRes = await planChat.executePlan(offer.id, "n04-plan", offer.content);
+    assert.equal(execRes?.gate?.allow, true);
+    assert.equal(execRes?.gate?.verification, "verified");
+    assert.match(planTurns[4].body.messages.at(-1).content, /CHECK_MISSING/);
+  });
+
   test("4. subagent real loopback SSE call, depth/concurrency caps, approval queue, and abort/cancel isolation", async () => {
     const ws = createTempWorkspace();
     cleanups.push(ws.cleanup);

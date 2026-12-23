@@ -703,7 +703,8 @@ export async function runToolLoop(
           gate.status === "BUILD_FAILED" ||
           gate.status === "EMPTY_SUITE";
 
-        if (retryable && remediationCount < maxRemediationRetries && round + 1 < maxRounds) {
+        const stoppedAfterDenial = gate.changeRev === 0 && receipts.some(r => r.status === "denied" && r.attempted === false) && !receipts.some(r => r.mutated || (r.status === "executed" && r.exitCode !== undefined));
+        if (retryable && !stoppedAfterDenial && remediationCount < maxRemediationRetries && round + 1 < maxRounds) {
           remediationCount += 1;
           history.push({ role: "assistant", content: turn.text });
           history.push({
