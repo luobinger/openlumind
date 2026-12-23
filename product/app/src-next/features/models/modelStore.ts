@@ -74,14 +74,35 @@ export function isPlaceholderSecret(value: unknown): boolean {
 }
 
 /**
- * 生成稳定的凭据库引用键（仅包含安全字符）。
+ * 校验密钥库条目名称（严格对齐 `src-tauri/src/secret_vault.rs:155-170` 的 `valid_name`）。
+ */
+export function isValidVaultSecretName(name: string): boolean {
+  return /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(name);
+}
+
+function hashModelRef(raw: string): string {
+  let hash = 2166136261;
+  for (let i = 0; i < raw.length; i += 1) {
+    hash ^= raw.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
+/**
+ * 生成稳定的凭据库引用键：严格匹配 Rust `secret_vault::valid_name`
+ * （仅 `[A-Za-z0-9_]`、首字符字母或下划线、总长 `<= 64`），并用完整 modelId 的
+ * 8 位 FNV-1a 哈希避免 `a-b`/`a_b`/长 ID 截断碰撞。
  */
 export function buildCredentialRef(modelId: string): string {
-  const safeId = String(modelId || "")
-    .trim()
-    .replace(/[^a-zA-Z0-9._:-]+/g, "_")
-    .replace(/^_+|_+$/g, "");
-  return `ol_model_${safeId || "custom"}`;
+  const raw = String(modelId || "").trim();
+  const suffix = hashModelRef(raw || "custom");
+  const stripped = raw.replace(/^custom:/, "");
+  const cleaned = stripped
+    .replace(/[^A-Za-z0-9_]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 44);
+  return cleaned ? `ol_model_${cleaned}_${suffix}` : `ol_model_${suffix}`;
 }
 
 /**
@@ -130,7 +151,18 @@ export function createIpcModelVaultPort(security: SecurityDomainPort): ModelVaul
       });
     },
     async deleteSecret(credentialRef) {
-      await security.secretVault.secretVaultDelete({ name: credentialRef });
+      if (!isValidVaultSecretName(credentialRef)) {
+        return;
+      }
+      try {
+        await security.secretVault.secretVaultDelete({ name: credentialRef });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        if (message.includes("SECRET_VAULT_UNKNOWN")) {
+          return;
+        }
+        throw err;
+      }
     },
     async listSecretRefs() {
       const result = await security.secretVault.list();
@@ -435,7 +467,11 @@ export class ModelStore implements Disposable {
     }
 
     const existing = this.getModelById(id);
-    const credentialRef = input.credentialRef || existing?.credentialRef || buildCredentialRef(id);
+    const candidateRef = input.credentialRef || existing?.credentialRef;
+    const credentialRef =
+      candidateRef && isValidVaultSecretName(candidateRef)
+        ? candidateRef
+        : buildCredentialRef(id);
     const rawSecret = typeof input.apiKey === "string" ? input.apiKey.trim() : "";
     const hasNewPlaintextSecret = Boolean(rawSecret) && !isPlaceholderSecret(rawSecret);
 

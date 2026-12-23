@@ -28,9 +28,14 @@ const mount = (component, props = {}) => parse(render(h(component, props)));
 
 const { MemoryStorage } = await import("../src-next/core/storage/index.ts");
 const { setLocale } = await import("../src-next/shared/i18n/index.ts");
-const { ModelStore, MODEL_REGISTRY_STORAGE_KEY, createMemoryModelVaultPort } = await import(
-  "../src-next/features/models/modelStore.ts"
-);
+const {
+  ModelStore,
+  MODEL_REGISTRY_STORAGE_KEY,
+  buildCredentialRef,
+  createIpcModelVaultPort,
+  createMemoryModelVaultPort,
+  isValidVaultSecretName,
+} = await import("../src-next/features/models/modelStore.ts");
 const { saveCustomModelToGateway } = await import(
   "../src-next/features/models/modelApiSync.ts"
 );
@@ -279,6 +284,163 @@ describe("R01 Step 6: 网关优先保存（失败零幽灵条目）", () => {
       assert.equal(storage.getItem(MODEL_REGISTRY_STORAGE_KEY), null, "失败保存不应写入本地缓存");
     } finally {
       store.dispose();
+    }
+  });
+});
+
+describe("R01 真机缺陷修复: secret_vault 合法凭据名、幂等删除与新建回滚", () => {
+  test("buildCredentialRef 严格匹配 Rust valid_name（含中文/点号/连字符/超长 ID），且防碰撞", () => {
+    const cases = [
+      "custom:model-ab8ce220",
+      "custom:auto-deepseek-v4.1-flash",
+      "custom:中文模型名称",
+      `custom:${"very-long.model-id:".repeat(8)}tail`,
+      "",
+    ];
+    for (const id of cases) {
+      const ref = buildCredentialRef(id);
+      assert.equal(isValidVaultSecretName(ref), true, `非法凭据名: ${id} -> ${ref}`);
+      assert.match(ref, /^[A-Za-z_][A-Za-z0-9_]{0,63}$/);
+    }
+    assert.notEqual(buildCredentialRef("custom:a-b"), buildCredentialRef("custom:a_b"));
+    assert.equal(buildCredentialRef("custom:model-ab8ce220"), buildCredentialRef("custom:model-ab8ce220"));
+  });
+
+  test("createIpcModelVaultPort.deleteSecret 跳过非法旧名、幂等吞掉 UNKNOWN、保留其它错误", async () => {
+    const deleted = [];
+    let mode = "ok";
+    const port = createIpcModelVaultPort({
+      secretVault: {
+        set: async () => ({ ok: true }),
+        list: async () => [],
+        secretVaultDelete: async ({ name }) => {
+          deleted.push(name);
+          if (mode === "unknown") throw new Error("[IPC:secret_vault_delete] SECRET_VAULT_UNKNOWN: " + name);
+          if (mode === "io") throw new Error("DISK_FULL");
+          return { ok: true };
+        },
+      },
+    });
+    await port.deleteSecret("ol_model_custom:old");
+    assert.equal(deleted.length, 0, "非法旧名不得发必败 IPC");
+
+    mode = "unknown";
+    await port.deleteSecret("ol_model_valid_12345678");
+    assert.deepEqual(deleted, ["ol_model_valid_12345678"]);
+
+    mode = "io";
+    await assert.rejects(() => port.deleteSecret("ol_model_valid_12345678"), /DISK_FULL/);
+  });
+
+  test("ModelStore.saveCustomModel 在编辑带非法旧 credentialRef 的模型时自动迁移为合法名称", async () => {
+    const vault = createMemoryModelVaultPort();
+    const store = new ModelStore({
+      storage: new MemoryStorage(),
+      vaultPort: vault,
+      initialModels: [
+        {
+          id: "custom:legacy.model-1",
+          provider: "custom",
+          displayName: "Legacy",
+          baseUrl: "https://api.example.com/v1",
+          protocol: "openai",
+          credentialRef: "ol_model_custom:legacy.model-1",
+          hasSecret: true,
+          managed: false,
+          source: "custom",
+          isLocal: false,
+        },
+      ],
+    });
+    try {
+      const updated = await store.saveCustomModel({
+        id: "custom:legacy.model-1",
+        displayName: "Legacy",
+        baseUrl: "https://api.example.com/v1",
+        protocol: "openai",
+        apiKey: "sk-r01-dummy-check",
+      });
+      assert.equal(isValidVaultSecretName(updated.credentialRef), true);
+      assert.equal(vault.readSecretForTest(updated.credentialRef), "sk-r01-dummy-check");
+    } finally {
+      store.dispose();
+    }
+  });
+
+  test("saveCustomModelToGateway 在网关成功但凭据库失败时，仅对新建模型回滚网关并重抛原错", async () => {
+    const deletedIds = [];
+    const client = {
+      baseUrl: "http://127.0.0.1:8787",
+      async upsertCustomModel() {
+        return { ok: true };
+      },
+      async deleteCustomModel(modelId) {
+        deletedIds.push(modelId);
+        return { ok: true };
+      },
+    };
+    const failingVault = {
+      async setSecret() {
+        throw new Error("SECRET_VAULT_DENIED");
+      },
+      async deleteSecret() {},
+    };
+    const newStore = new ModelStore({ storage: new MemoryStorage(), vaultPort: failingVault });
+    const editStore = new ModelStore({
+      storage: new MemoryStorage(),
+      vaultPort: failingVault,
+      initialModels: [
+        {
+          id: "custom:existing-1",
+          provider: "custom",
+          displayName: "Existing",
+          baseUrl: "https://api.example.com/v1",
+          protocol: "openai",
+          hasSecret: false,
+          managed: false,
+          source: "custom",
+          isLocal: false,
+        },
+      ],
+    });
+    try {
+      await assert.rejects(
+        () =>
+          saveCustomModelToGateway({
+            client,
+            store: newStore,
+            input: {
+              id: "new-fail",
+              displayName: "New Fail",
+              baseUrl: "https://api.example.com/v1",
+              protocol: "openai",
+              apiKey: "sk-r01-dummy-check",
+            },
+          }),
+        /SECRET_VAULT_DENIED/,
+      );
+      assert.deepEqual(deletedIds, ["custom:new-fail"], "新建模型凭据库失败必须回滚网关");
+
+      deletedIds.length = 0;
+      await assert.rejects(
+        () =>
+          saveCustomModelToGateway({
+            client,
+            store: editStore,
+            input: {
+              id: "custom:existing-1",
+              displayName: "Existing",
+              baseUrl: "https://api.example.com/v1",
+              protocol: "openai",
+              apiKey: "sk-r01-dummy-check",
+            },
+          }),
+        /SECRET_VAULT_DENIED/,
+      );
+      assert.deepEqual(deletedIds, [], "编辑已有模型不得误删网关旧条目");
+    } finally {
+      newStore.dispose();
+      editStore.dispose();
     }
   });
 });

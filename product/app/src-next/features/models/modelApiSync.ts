@@ -298,7 +298,9 @@ export async function syncModelsFromGateway(params: {
  * 2. 网关确认成功后再通过 ModelStore -> ModelVaultPort（0600 凭据库）落库密钥并更新内存状态。
  */
 export async function saveCustomModelToGateway(params: {
-  readonly client: Pick<GatewayClient, "baseUrl" | "upsertCustomModel">;
+  readonly client: Pick<GatewayClient, "baseUrl" | "upsertCustomModel"> & {
+    readonly deleteCustomModel?: GatewayClient["deleteCustomModel"];
+  };
   readonly store: ModelStore;
   readonly input: ModelInput;
   readonly signal?: AbortSignal;
@@ -364,12 +366,24 @@ export async function saveCustomModelToGateway(params: {
     throw new Error(classified.message);
   }
 
-  const localSaved = await store.saveCustomModel({
-    ...input,
-    id,
-    baseUrl: normalizedBaseUrl,
-    upstreamBase: normalizedBaseUrl,
-  });
+  let localSaved: ModelDefinition;
+  try {
+    localSaved = await store.saveCustomModel({
+      ...input,
+      id,
+      baseUrl: normalizedBaseUrl,
+      upstreamBase: normalizedBaseUrl,
+    });
+  } catch (err) {
+    if (!existing && typeof client.deleteCustomModel === "function") {
+      try {
+        await client.deleteCustomModel(id, signal);
+      } catch {
+        // 最佳努力回滚网关；保留原始本地/凭据库错误继续上抛。
+      }
+    }
+    throw err;
+  }
 
   if (res.model) {
     const synced = normalizeCustomModelItem(
