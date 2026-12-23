@@ -14,4 +14,5 @@
 
 ## 在研草案（`status: draft`，待拍板落地）
 
+- [Vetta 与 OpenLumind 智能能力对照](vetta-capability-comparison.md)和[融合方案](vetta-integration-plan.md)记录两端的能力差异、插件实验、验证标准和宿主切换条件。
 - [OpenLumind 智能体开发手册](agent-runtime/README.md)：门控、协作、恢复与迁移的设计规格。按工单接手，先从正式聊天的行为基线开始。
