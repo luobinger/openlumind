@@ -1,6 +1,6 @@
 ---
 status: active
-verified_at: 2026-12-23
+verified_at: 2026-12-24
 source_of_truth: product/app/src-next/
 ---
 
@@ -8,7 +8,7 @@ source_of_truth: product/app/src-next/
 
 **下一位执行者先做 R00 和 R01。** 用日常正式版的同场景证据校准两种布局，优先走通对话布局下的智能体自定义模型。每完成一个界面，分别核对外观、操作和真实效果。所有保留的界面、设置项、快捷入口和隐藏状态均在范围内。新增设计、入口重排和工具扩展后置。
 
-本方案细化 [U0–U6 计划](ui-refactor-plan.md) 的基准、分工与验收。动态结果见[交接看板](../status/HANDOFF.md)、[机器状态](../status/current.json)和[实测记录](../status/session_log_2026-12-21_独立化收口_隔离包构建与扫描门禁全链对齐.md)。**当前没有全量原版对照证据，整机复刻未验收。** 接手时先查工作树，确认包含源码提交 `30c74251` 中的 ModelPages.tsx 和 customModels.css。
+本方案细化 [U0–U6 计划](ui-refactor-plan.md) 的基准、分工与验收。动态结果见[交接看板](../status/HANDOFF.md)、[机器状态](../status/current.json)和[实测记录](../status/session_log_2026-12-21_独立化收口_隔离包构建与扫描门禁全链对齐.md)。**当前没有全量原版对照证据，整机复刻未验收。** 接手时先查工作树与 `current.json`，以最新提交为准；R06 源码已提交于 `e9c255c1`。
 
 ## 1. 用哪一版作准
 
@@ -34,7 +34,19 @@ git show "$ref":product/scripts/prepare_dist.sh | grep -E 'theme|model|agentbar|
 
 ## 2. 本轮完成边界
 
-### 2026-12-23 交付快照
+### 2026-12-23 R06 源码与隔离包收口（2026-12-24 真实模型双布局 E2E 完成）
+
+R01 分组倍率及 R06 MCP、REA、SSH、Proxy 修复已提交于 `e9c255c1e0d0a0b58bd9c12b833b70ee407411b5`，完整差异表见 [R06 扩展、自动化与远程集成清点与验收表](r06-runtime-integrations-inventory.md)。本轮源码门禁为：`typecheck:next` 通过、IPC **559/559**、架构 **373 files / 0 violations**、完整 `npm test` **5408 项（5407 passed / 0 failed / 1 skipped）**、`build:next` 通过（`main-0QhEJTtn.js`）、源码独立性扫描 0 blocking、`src-tauri` **1087 passed / 0 failed / 27 ignored**、automation **95 passed / 0 failed / 13 ignored**、离线门禁 **1093/1093 ALL GREEN**。当前 stable toolchain 缺 `rustfmt`，未运行 `cargo fmt --check`。
+
+隔离包已从上述提交的干净副本全量重编，留存于 `product/app/target-next/parity-20261223-e9c255c1/OpenLumind Next.app`。包标识 `ai.openlumind.next`、scheme `openlumind-next`、版本 `1.2.0`、`79M`，`Authority=Lumind Local Signing` 且 deep strict 验签通过；四个可执行文件均为 arm64。包级独立性扫描在规则 `44b661ec…` 与既有 5 成员受控运行时清单 `4f0e8e86…` 下通过，0 blocking、87 non-blocking、6 exempted；旧包 `73c4aaa6` 与 `ffa4e6e8` 保持原路径。
+
+真实模型双布局 E2E 已于 2026-12-24 在隔离目录 `ROOT=/private/tmp/openlumind-next-r06-e2e-zzRxLX` 与临时工具目录 `/private/tmp/openlumind-next-r06-e2e-tools` 完成，使用 `auto/deepseek-v4.1-flash`。Desktop 与 IDE 各自以空密钥拉取、勾选、测试、保存并分别激活 `Desktop真实验收` / `IDE真实验收`；两布局 Ask 均返回 `5 / -1`，Plan 只读，Agent 拒绝审批零副作用，批准后仅 `sum.mjs` 改为 `a + b`，`sum.test.mjs` 与 `unrelated.txt` 的 SHA-256 和 mtime 不变，独立 `node --test` 均为 **3 pass / 0 fail**。Desktop 执行一次公开 `web_search`，持久化回执 `status=executed`、`__olReceipt=true`、含 `python.org` 来源，`call_409dd648ad4f4ab08b666230`，回执 SHA-256 `09004740d01046f196df3298404223af662d2b5374aa12cb5851d3db84728c5f`。
+
+冷重启 `compare.json` 为 `equal=true`、`files_equal=true`、`different_sections=[]`，重启前 9 个会话与 state 一致；UI 恢复 `IDE`、`sum-ide`、两模型与 9 个旧会话，重启后 Ask 仅新增唯一会话 `sess_0a34a660-8d5f-4499-8cf3-9b03a49d0fae` 并返回 `5 / -1`。`decrypted-state-evidence.json` 的 21/21 assertions 为 true、`overall_ok=true`；其 SHA-256 为 `79a53cd28f25a22ca331509538f1a5cbbadfab3418e4f808fb36aefe77b96234`，`compare.json` 为 `64e73f386c434e207d92cdaf7e8301cd368830b057152ee756345bcaa07beb8d`。最终 `stop` / `check-clean` 通过，端口为空，`real_home_unchanged=true`；首次停止时 macOS 原生文件面板创建的真实 HOME 偏好 plist 仅含 `NSNavPanel` / `NSWindow` / `WebPrivacy` 偏好，无业务数据，已归档到 `ROOT/evidence/real-home-native-panel-pref.plist` 并恢复，`real-home-restoration.json` SHA-256 `54e524ba2262cf39336086e555ca0d24374525a48d47dd9974fb2bc7c178da10`。`evidence-manifest.sha256` 覆盖 89 个常规证据文件及归档 plist，SHA-256 `c78a48a7ff8cd206f4d8ab97d8cb4fd0432de9f5e1824f6b0c00746c2d9c6e3f`。临时驱动曾遇 AX 定位与原生面板参数问题，均在工具侧解决，未发现源码缺陷。完整证据表见 [R06 清点与验收表](r06-runtime-integrations-inventory.md) 第 5.1 节。
+
+**当前边界**：真实模型双布局 E2E 已完成，但真实 MCP/扩展进程、SSH 主机、系统代理恢复和日常正式版外观对照仍未验收。`product/scripts/next_acceptance.txt` 仍为 `pending`。R01/R06 的源码与单包 E2E 通过不能替代全量外观、交互、外部集成和正式放行，也不能据此宣称整机复刻完成。
+
+### R01 交付快照（历史）
 
 本轮实测源码已本地提交为 `30c74251`，以下结果对应主程序 `73c4aaa6…`，测试时使用临时 HOME。留存副本在 `product/app/target-next/parity-20261223-73c4aaa6/OpenLumind Next.app`，已验证本机签名。**包内扫描仍有两项阻断，仅作问题复现与本轮实测留证。** 正式门禁保持 pending。完整摘要、失败记录和重现条件见实测记录第 13 节。
 
@@ -53,8 +65,9 @@ git show "$ref":product/scripts/prepare_dist.sh | grep -E 'theme|model|agentbar|
 | 中文模型选择器 | 已修源码并有回归。旧中文 ID 曾在 WebKit 创建 HTTP 头时抛 Type error，请求未到网关。新名称生成稳定 ASCII ID，旧 ID 原样留在请求体，非法控制字符仍拒绝 | 一条已有中文 ID、一条全新中文名称。查看实际选中、上游模型与工具结果 |
 | 本地无密钥发现 | 已实现 HTTP 接口通过本机网关拉取，保留已存凭据探测和 HTTPS 中继 | 使用本机空密钥连接，验证发现、测试、保存、设为当前、重启、重新调用 |
 | 自定义模型界面 | 部分实现。两栏、四页、我的中转、分组入口、勾选和手填、测试、编辑、删除确认、设置搜索定位已有源码 | 见 R01 缺项。视觉和全部分支仍未通过 |
+| R06 扩展与专项集成 | 源码与隔离包已收口：MCP CAS/原子写/并发重放、REA 统一锁序与事务回滚、SSH argv 白名单、Proxy 代次/停止回读/fail-closed 解析、模型分组倍率均进入新包；真实模型双布局 E2E 已完成并留证 | 继续关闭 MCP UI/无损往返、Skills、Extensions、Workflow、Replay 等剩余缺口，并验收真实 MCP/扩展、SSH 主机与系统代理恢复 |
 | U1–U5 其它页面 | 本分支已有实现和部分历史对照，缺全量逐控件结果 | 每项重新按原版入口核对，尤其是 Desktop、设置搜索、原生层和错误分支 |
-| 验收与发布 | 本轮应用实测按交接记录中的包摘要认领 | U6、全设置、16 组对照及正式放行未完成，保持 pending |
+| 验收与发布 | R06 新包扫描与真实模型双布局 E2E 均通过；历史 R01 结果只对应旧包 | U6、全设置、16 组对照、R06 外部集成实效、外观对照与正式放行未完成，保持 pending |
 
 ## 3. 任务如何拆给其他 Agent
 
@@ -228,4 +241,4 @@ cat product/scripts/next_acceptance.txt
 
 ### 集成人 · 合并与验收
 
-> 保持各任务的证据和版本一一对应，初次分发时包含 `30c74251` 及本方案所在的文档提交。先合并共同基准和公共样式，再合并独立功能页，最后处理共享入口、搜索索引和状态记录。任何共同样式改动都复测相关任务包。另行跟踪 73c4aaa6 的扫描阻断，不能把签名或模型通过替代包内扫描。第一批复核通过后按依赖分派 R03、R05–R07，最后统一执行 R08。报告已实现、已实测、失败、环境阻塞和未执行各项及证据。
+> 保持各任务的证据和版本一一对应，当前源码基线为 `e9c255c1`，隔离包为 `parity-20261223-e9c255c1/OpenLumind Next.app`。R06 真实模型双布局 E2E 已完成并核对，后续按依赖继续 R07–R08、剩余 R06 功能缺口与真实外部集成验收。任何共同样式或配置写链改动都复测相关任务包。历史包 `73c4aaa6` 的扫描阻断只作为旧包事实，不能归到新包；签名、扫描、单包 E2E 或模型单链通过都不能替代全量外观、交互和实效验收。报告已实现、已实测、失败、环境阻塞和未执行各项及证据。

@@ -4,12 +4,21 @@
 >
 > **完整历史快照已归档**（2026-12-23 瘦身）：[`HANDOFF_pre_slim_2026-12-23.md`](../archive/status_snapshots/HANDOFF_pre_slim_2026-12-23.md)、[`current_pre_slim_2026-12-23.json`](../archive/status_snapshots/current_pre_slim_2026-12-23.json)。日常接手无需阅读归档区。
 
-## 当前真相（2026-12-23，`feat/frontend-pure-source`）
+## 当前真相（2026-12-24，`feat/frontend-pure-source`）
 
-**本轮优先读 [原版复刻方案与执行交接](../frontend-next/original-app-parity.md)、[R00 静态基准与入口清点表](../frontend-next/r00-baseline-inventory.md)、[R02 窗口壳层与双布局对照清点表](../frontend-next/r02-window-layout-inventory.md)、[R03 对话与智能体清点与验收表](../frontend-next/r03-chat-agent-inventory.md)、[R04 全设置逐字段清点与消费者矩阵](../frontend-next/r04-settings-inventory.md) 与 [R05 编辑与工具面板清点与验收表](../frontend-next/r05-editor-tools-inventory.md)。** 基准为本机 main `6dc2a70e`（14 份 `ol_*` / `ol-theme.css` Blob SHA 已核对）。日常正式版（`83258131…`）在本机 `~/Applications/` 与 `/Applications/` 未检出，成对截图仍缺，整机 UI 未验收。
+**本轮优先读 [原版复刻方案与执行交接](../frontend-next/original-app-parity.md)、[R00 静态基准与入口清点表](../frontend-next/r00-baseline-inventory.md)、[R02 窗口壳层与双布局对照清点表](../frontend-next/r02-window-layout-inventory.md)、[R03 对话与智能体清点与验收表](../frontend-next/r03-chat-agent-inventory.md)、[R04 全设置逐字段清点与消费者矩阵](../frontend-next/r04-settings-inventory.md)、[R05 编辑与工具面板清点与验收表](../frontend-next/r05-editor-tools-inventory.md) 与 [R06 扩展、自动化与远程集成清点与验收表](../frontend-next/r06-runtime-integrations-inventory.md)。** 基准为本机 main `6dc2a70e`（14 份 `ol_*` / `ol-theme.css` Blob SHA 已核对）。日常正式版（`83258131…`）在本机 `~/Applications/` 与 `/Applications/` 未检出，成对截图仍缺，整机 UI 未验收。
 
-- **已完成（R00 清点 + R01 源码/实测/`cae72887` + R04 + R02 + R03 + R05 编辑与工具面板修复，未重编隔离包）**
-  - **R05 编辑与工具面板清点与 4 项修复（本轮，`5e9fdb57`）**：
+- **已完成（R00–R06 源码清点/修复；R06 新隔离包与真实模型双布局 E2E 均已完成）**
+  - **R06 扩展、自动化与远程集成源码、隔离包及真实模型 E2E 收口（本轮，`e9c255c1`）**：
+    - 产出 [`r06-runtime-integrations-inventory.md`](../frontend-next/r06-runtime-integrations-inventory.md)，覆盖 MCP、Skills、Extensions、Workflow、REA、Replay、`test_flow`、SSH、Proxy、Diagnostics 与 Memory；外观列统一保持「未执行（缺日常正式版对照）」。
+    - **MCP 配置完整性**：`mcp_user_config()` 以单次字节快照生成投影与 SHA-256 revision；`expectedRevision` 在密钥保护与写入前校验，冲突零文件/零钥匙串副作用，`force` 不能绕过显式 CAS；面板、REA 与 Agent `mcp_server` 工具冲突后有限重读重放；0600 UUID 临时文件、`sync_all`、失败清理；primary 与 `.bak` 恢复分别尝试并汇总错误；大小写重名与既有冲突精确隔离。
+    - **REA 事务完整性**：新增 `rea_module_set_enabled`、`rea_module_update_settings`，`rea_module_save_state` 禁止直接改 `enabled`；锁序统一为 `REA state → MCP config → REA Skill`；MCP primary/`.bak`、Skill 原目录和状态文件逆序补偿回滚；启动 reconcile 与退出 teardown 走同一事务路径；损坏 `mcp.json` 不覆盖并保留 dirty 重试。
+    - **SSH / Proxy**：SSH 结构化字段与兼容 `args` 全走严格 argv 白名单；Proxy 绑定运行代次、停止 IPC 报错后回读后端状态、macOS 主服务解析 fail-closed（退出码、空输出、精确唯一接口、停用/歧义/非法名称）、删除 `Wi-Fi` 静默回退、保留 5 秒超时与事务锁。
+    - **模型与 IPC**：R01 分组倍率兼容中继/网关/本地发现数组与映射及小数倍率；新增 REA 事务命令后 IPC 从 557 更新为 **559**。
+    - **最终源码门禁**：`typecheck:next` 通过；`verify:ipc` **559/559**；`verify:arch` **373 files / 0 violations**；完整 `npm test` **5408 项（5407 passed / 0 failed / 1 skipped）**；`build:next` 通过（`main-0QhEJTtn.js`）；源码独立性扫描 **0 blocking**；`src-tauri` **1087/0/27 ignored**；automation **95/0/13 ignored**；`run_offline.sh` **1093/1093 ALL GREEN**。stable toolchain 缺 `rustfmt`，未运行 `cargo fmt --check`。
+    - **新隔离包**：从 `e9c255c1` 干净副本全量重编至 `product/app/target-next/parity-20261223-e9c255c1/OpenLumind Next.app`；`ai.openlumind.next`、`openlumind-next`、`1.2.0`、`79M`、`Authority=Lumind Local Signing`，deep strict 验签与四 arm64 可执行文件检查通过；包级独立性扫描 **PASS / 0 blocking**（87 non-blocking、6 exempted；规则 `44b661ec…` 未改，受控清单 5 个精确成员重新核对全部匹配）。旧包 `73c4aaa6` 与 `ffa4e6e8` 保留。
+    - **真实模型双布局 E2E**：2026-12-24 使用 `auto/deepseek-v4.1-flash` 在隔离目录 `ROOT=/private/tmp/openlumind-next-r06-e2e-zzRxLX` 与临时工具目录 `/private/tmp/openlumind-next-r06-e2e-tools` 完成。Desktop / IDE 各自以空密钥拉取、勾选、测试、保存并分别激活 `Desktop真实验收` / `IDE真实验收`；两布局 Ask 均得 `5 / -1`，Plan 只读，Agent 拒绝零副作用、批准后仅将 `sum.mjs` 改为 `a + b`，`sum.test.mjs` 与 `unrelated.txt` 的 SHA-256/mtime 不变，独立 `node --test` 均为 **3 pass / 0 fail**。Desktop 执行一次公开 `web_search`，持久化回执 `status=executed`、`__olReceipt=true`、含 `python.org` 来源，`call_409dd648ad4f4ab08b666230`，回执 SHA-256 `09004740d01046f196df3298404223af662d2b5374aa12cb5851d3db84728c5f`。冷重启 `compare.json` 为 `equal=true`、`files_equal=true`、`different_sections=[]`，重启前 9 会话与 state 一致，UI 恢复 `IDE`、`sum-ide`、两模型与 9 个旧会话，重启后 Ask 仅新增 `sess_0a34a660-8d5f-4499-8cf3-9b03a49d0fae` 并得 `5 / -1`；`decrypted-state-evidence.json` **21/21** 断言为真、`overall_ok=true`（SHA-256 `79a53cd28f25a22ca331509538f1a5cbbadfab3418e4f808fb36aefe77b96234`），`compare.json` SHA-256 `64e73f386c434e207d92cdaf7e8301cd368830b057152ee756345bcaa07beb8d`。最终 `stop` / `check-clean` 通过、端口为空、`real_home_unchanged=true`；首次停止时 macOS 原生文件面板创建的 `~/Library/Preferences/ai.openlumind.next.plist` 仅含 `NSNavPanel` / `NSWindow` / `WebPrivacy` 偏好，无业务数据，已归档到 `ROOT/evidence/real-home-native-panel-pref.plist` 并恢复真实 HOME 无该 plist（`real-home-restoration.json` SHA-256 `54e524ba2262cf39336086e555ca0d24374525a48d47dd9974fb2bc7c178da10`）。`ROOT/evidence/evidence-manifest.sha256` 覆盖 89 个常规证据文件及归档 plist，SHA-256 `c78a48a7ff8cd206f4d8ab97d8cb4fd0432de9f5e1824f6b0c00746c2d9c6e3f`。临时工具曾遇 AX 定位与原生面板参数问题，均在工具侧解决，未发现源码缺陷；详见 [R06 验收表](../frontend-next/r06-runtime-integrations-inventory.md) 第 5.1 节。
+  - **R05 编辑与工具面板清点与 4 项修复（前轮，`5e9fdb57`）**：
     - 产出 [`r05-editor-tools-inventory.md`](../frontend-next/r05-editor-tools-inventory.md)（覆盖 `workspace`/`editor`/`search`/`git`/`terminal`/`debug`/`database`/`browser` 八大模块与 S02/S06/S09/S10/S11/S12；诚实登记 `DebugPanel` 无图形行号槽断点、外观列统一标「未执行」）。
     - **编辑器标签与路径联动**：拆出 `features/editor/EditorTabBar.tsx`（`EditorPanel.tsx` 降至 1141 行，`App.tsx` 1198 行未变动），补齐 HTML5 拖拽重排、`Alt+Shift+←/→` 键盘重排与中键关闭（脏文件仍弹窗）；`editorStore.ts` 新增 `reorderTab`、`syncPathRenamed`（保脏/防覆盖）、`syncPathDeleted`（仅关干净标签、严格保脏）与 `reloadCleanTabs`，经 `WorkspaceStore`/`SearchStore` 可选回调在 `bootstrap.ts` 接入。
     - **盘活终端死按钮与 IME 保护**：`TerminalPanel.tsx` 抽内部 `TerminalViewport`，盘活 `#termSplitBtn`（左右双栏分屏，单会话自动新建 PTY，关闭一侧退单栏不毁后台会话）与 `#termMaxBtn`（最大化/还原面板）；不劫持终端 `Escape`；统一在 `FileTreePanel.tsx`、`TerminalPanel.tsx`、`GitPanel.tsx`、`WorkbenchCanvas.tsx` 补齐 `isImeComposing` 守卫。
@@ -27,9 +36,9 @@
   - **R00 静态清单**：已产出 [`r00-baseline-inventory.md`](../frontend-next/r00-baseline-inventory.md)（14 份参照文件 Blob SHA、44 条菜单动作、20 个设置入口与 M01–M09 实测状态）。
   - **R01 隔离包 `ffa4e6e8`（由 `eb64ae5e` 构建，留存于 `product/app/target-next/parity-20261223-ffa4e6e8/OpenLumind Next.app`）**：`Authority=Lumind Local Signing` 严格验签通过，Brotli 资产 5/5 命中 R01 标记；隔离 `TEST_HOME` 实测通过冒烟（`managed=true`、`tools=92`、`chunks=510`、未授权 `401`）、顶栏显隐/返回/「还没添加」徽章、独立版直连提示、空密钥拉取与真实「测试调用」通过、整家倍率 `1.5` 写入与清空、网关 400 拒绝零幽灵、整组删除内联确认与激活模型自动回退、Desktop 三格（Ask/Plan 只读 + Agent 拒绝零副作用后批准修复，独立 `node --test` **3/3**）、IDE 三格（独立中文名 `custom:model-4ac11017`，Ask/Plan 只读 + Agent 批准修复，独立 `node --test` **3/3**）、冷重启恢复无重放且已删分组未复活。
   - **真机捕获缺陷并源码修复（`cae72887`，遵照用户要求未二次重编）**：`ffa4e6e8` 实测带虚拟密钥保存时触发 `[IPC:secret_vault_set] SECRET_VAULT_BAD_NAME: ol_model_custom:model-ab8ce220`（`buildCredentialRef` 允许 `:`, `.`, `-` 且未限长 64 字节）。`cae72887` 已对齐 Rust `secret_vault.rs:155-170` 新增 `isValidVaultSecretName` 与 `ol_model_<cleaned>_<8hex>`、`deleteSecret` 非法旧名跳过与 `SECRET_VAULT_UNKNOWN` 幂等、编辑旧非法名自动迁移、新建模型凭据库失败回滚网关；定向 5 文件 **58/58** 与 2 项隔离变异 **2/2** 捕获转红。
-- **未完成**　日常正式版成对截图、全设置逐字段实效、`/api/byo/price-table` 价目表与抽屉、官方订阅与网关七页决策、将 **`cae72887` + R04 + R02（`2311a802`）+ R03（`b4835c05`）+ R05（`5e9fdb57`）** 共 5 批源码修复纳入下次集中打包后统一真机复验（带密钥保存/跨源清密钥、多窗口同步、跨工作区标签清理、拒绝写审批防骚扰、标签拖拽/路径联动、终端分屏与最大化）；此前 `ffa4e6e8` 观察到的两项体验问题（「切换工作区后编辑器保留上一项目标签」与「Desktop 拒绝写审批后模型继续尝试 4 次审批才停」）均已在源码层修复并待新包真机复验。
-- **阻断**　`ffa4e6e8`（与此前 `73c4aaa6`）本机签名通过，`--phase source` 此前 0 阻断 PASS，`--phase bundle` 退出 1（24 阻断 = 22 项既有 PyInstaller 运行时 + 2 项 `lumind-ide` `@0x1afc68` ARM64 `bl 944f646d` 小端 `6d644f` 误报碰撞）；R03 轮次在主仓跑 `--phase source` 报 76 blocking（70 项既有 `automation-framework/target/debug/` 构建产物 + 6 项 `active`，本次未改规则文件、未逐条展开 `--json`）。另 `ffa4e6e8` 不含 `cae72887`、R04、R02、R03 与 R05 修复。保留门禁，详见[里程碑第 14–18 节](session_log_2026-12-21_独立化收口_隔离包构建与扫描门禁全链对齐.md)。
-- **回归（本轮 `5e9fdb57` 实跑）**　15 文件定向回归（含 `next-r05-editor-tools-parity` 8、`editor-lsp-dap`、`workspace-store`、`search-workflow-tools`、`terminal-runtime`、`desktop-terminal-toggle`、`git-browser-bridge`、`db-workbench-*`、`p5-database`、`p4-lsp-git`、`ui-p2-fixes`、`next-ui-phase3`、`next-lazy-chunks`、`ui7d-workbench`）**127/127 通过**；隔离变异 **3/3 捕获转红**（前轮 R03 165/165 与 3/3 变异、R04+R02 21/21 与 3/3 变异、R01+`secret_vault` 58/58 与 5/5 变异）；`typecheck:next` **0 错误**、`verify:ipc` **557/557**、`verify:arch` **371 文件 0 违规**、`build:next`（`1.09s`，`main-DmZF8B4d.js`、`EditorPanel-CMbYPpOd.js`、`TerminalPanel-C2x7GBq7.js`、`GitPanel-Cb67LvQm.js`、`ModelDialog-C8z0Nnbl.js`）+ `verify-next-build` **OK**；全量 `npm test` **375 文件 / 5365 项 / 163 suites：5364 通过 / 0 失败 / 1 预期跳过（55.9s）**；离线门禁 **105 文件 / 1074 Python + 19 Node = 1093/1093 ALL GREEN**；`test_doc_links` **3/3**、`test_status_consistency` **2/2**、`test_repo_hygiene` **3/3**；`build_next_app.sh --dry-run` 通过；`next_acceptance.txt` 仍为 `pending`。
+- **未完成**　日常正式版成对截图、全设置逐字段实效、`/api/byo/price-table` 价目表与抽屉、官方订阅与网关七页决策，以及 MCP 无损往返/打开重置、Skills 运行语义、Extensions Worker、Workflow/`test_flow`、Replay 附件等 R06 剩余缺口仍未完成。
+- **阻断**　新包 `e9c255c1` 的签名、资源、包级独立性扫描和真实模型双布局 E2E 均已通过，当前阻断为日常正式版外观对照缺失、`next_acceptance.txt=pending` 与 R06 剩余功能缺口。旧包 `ffa4e6e8` 的 24 项扫描阻断、`73c4aaa6` 的 2 项阻断只属于历史包，不归到新包。真实 MCP/扩展进程、SSH 主机与系统代理恢复也尚未验收。
+- **回归（本轮 `e9c255c1` 实跑）**　`typecheck:next` **0 错误**；`verify:ipc` **559/559**；`verify:arch` **373 文件 0 违规**；`build:next` **通过**（`main-0QhEJTtn.js`）；完整 `npm test` **376 文件 / 5408 项 / 167 suites：5407 通过 / 0 失败 / 1 预期跳过**；`src-tauri` **1087 passed / 0 failed / 27 ignored**；automation **95 passed / 0 failed / 13 ignored**；离线门禁 **105 文件 / 1074 Python + 19 Node = 1093/1093 ALL GREEN**；源码独立性扫描 **PASS / 0 blocking**；包级独立性扫描 **PASS / 0 blocking**；`next_acceptance.txt` 仍为 `pending`。
 
 ### 此前快照（默认路径旧包，以下记录不包含本轮改动）
 
@@ -46,10 +55,10 @@
 
 | 维度 | 当前真相 | 说明 |
 | :--- | :--- | :--- |
-| **分支与远端** | `feat/frontend-pure-source` 本地已提交源码 `eb64ae5e`、`cae72887`、`8fefcd29`、`d76c74d2`、`2311a802`、`c5be491c`、`b4835c05`、`1e9bdf10` 及本轮 `5e9fdb57` 与交接文档；跟踪引用仍为 `bb9be30c`，未推送 | 分支交付按 [07 分支提交与交付流程](../development/07_分支提交与交付流程.md) 执行 |
+| **分支与远端** | `feat/frontend-pure-source` @ `e9c255c1e0d0a0b58bd9c12b833b70ee407411b5`，本地领先远端且未推送；R06 源码提交已落盘，本轮收口文档已更新但未提交 | 分支交付按 [07 分支提交与交付流程](../development/07_分支提交与交付流程.md) 执行 |
 | **正式已装包** | 记录值 `83258131…`（2026-12-23 本机 `~/Applications/` 未检出） | 严禁未经用户明确指令执行 `install_app.sh install` |
-| **隔离验证包** | 本轮未重编；留存 `ffa4e6e8`（源自 `eb64ae5e`），此前 `73c4aaa6`，默认旧包 `b6752198` | 分开保留；`ffa4e6e8` 不含 `cae72887`、R04、R02、R03 与 R05 修复，包扫描未通过，仅用临时 HOME |
-| **验收门禁** | `product/scripts/next_acceptance.txt` = **`pending`**（正式入口拒绝 `rc=6`） | 真机 U5/U6 闭环与用户确认完成前严禁放行 |
+| **隔离验证包** | 新包 `product/app/target-next/parity-20261223-e9c255c1/OpenLumind Next.app`（源自 `e9c255c1`，`79M`，deep strict 验签与包级扫描 0 阻断）；旧包 `73c4aaa6`、`ffa4e6e8` 保留 | 2026-12-24 真实模型双布局 E2E 已通过；证据位于 `ROOT=/private/tmp/openlumind-next-r06-e2e-zzRxLX`，清单 SHA-256 `c78a48a7…`；所有试驾继续使用临时 HOME |
+| **验收门禁** | `product/scripts/next_acceptance.txt` = **`pending`**（正式入口拒绝 `rc=6`） | 全量外观、剩余 R06 外部/功能验收与用户确认完成前严禁放行 |
 | **本地保留文件** | `reverse-engineering/`、`.zcode-site.json`、`website/tutorial/*` 等保持原状 | 禁止纳入 git 提交、删除或覆盖 |
 
 ## 2. 新 Agent 接手标准动作（3 步）
@@ -60,9 +69,9 @@
 
 ## 3. 未销账与待用户决策项（严禁虚报已完成）
 
-1. **人工/外部环境原生桌面 U5/U6 验收**：系统原生文件选择器点击、OS 拖放、通知中心授权弹窗、TCC 系统设置跳转、SSH 真实主机/钥匙串、OAuth 浏览器回调、在线扩展市场、mitmproxy（本机未装）、gopls（本机未装）、子 WKWebView 真机视觉遮挡与 WKWebView 跨进程锁；以及 `src-tauri` `cargo test --locked --lib`（主仓旧正式侧车新鲜度守卫拦截，需隔离副本跑）。
+1. **人工/外部环境原生桌面 U5/U6 验收**：系统原生文件选择器点击、OS 拖放、通知中心授权弹窗、TCC 系统设置跳转、SSH 真实主机/钥匙串、OAuth 浏览器回调、在线扩展市场、mitmproxy（本机未装）、gopls（本机未装）、子 WKWebView 真机视觉遮挡与 WKWebView 跨进程锁。`src-tauri` 与 automation Cargo 单测本轮已通过，真实模型双布局 E2E 也已完成，但上述真实外部链路仍未验收。
 2. **工具契约与 P0-3 产品决策**：仍有 **23 部分 / 44 缺失**（`loadable=0`；下一批候选需注意 `openlumind_compat.rs` 里的 `capture_*` 为 stub 严禁接入，可评估 `find_symbol`、`package_source`、`view_image`、`sessions`、`visualize`、`app`）；`task_create.scope` 待产品语义拍板（当前 fail-closed 拒绝）。
-3. **Trusted Runtime Manifest 持久化（可选）**：三项 fail-closed 扫描增强（`4c6353f3`）与 `build_next_app.sh` 接入（`304fee95`）已完成并达成包内 0 阻断（规范见 [`independence-bundle-audit-enhancement.md`](../frontend-next/independence-bundle-audit-enhancement.md)）；如需常规 `build_next_app.sh` 直接产出 `--phase bundle` `rc=0`，可将 5 个 PyInstaller 成员 SHA-256 清单及 `.sha256` sidecar 落到受控非源码路径并通过 `OPENLUMIND_TRUSTED_RUNTIME_MANIFEST` 传入。
+3. **Trusted Runtime Manifest 持久化（可选）**：新包构建已通过既有受控清单 `/private/tmp/lumind-trusted-runtime-manifest-130ec439.json`（SHA-256 `4f0e8e86…`）实现包级 0 阻断，5 个精确成员从新 sidecar 重新核对全部匹配；未修改规则文件或放宽扫描。后续可将清单与 `.sha256` sidecar 固化到受控非源码路径。
 4. **干净副本 `rc=0` 打包细节（可选）**：含 `git.worktree` 的隔离包 `bc127c50` 已完成重编与冒烟；后续如需在 `/tmp` 副本里让 `build_next_app.sh` 自身直接 `rc=0`，需改用离线 `pnpm install`（避免 `cp -Rc` 软链触发 `symlink-outside-deps`）。
 5. **待拍板与历史可选项**：`P1-2 permissionMode` 四档、`task_acceptance` 开关、`devices` 单机 4 项、`P1-5 assembly*/doc_reconcile`、`P2-1`、`P2-3`、记忆 M5/M6、[`doc_coverage_baseline.md`](doc_coverage_baseline.md)。
 

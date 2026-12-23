@@ -444,3 +444,39 @@ xcrun objdump --disassemble --start-address=0x1001afc5c --stop-address=0x1001afc
   - `typecheck:next` **0 错误**、`verify:ipc` **557/557**、`verify:arch` **371 文件 0 违规**、`build:next`（`1.09s`，`main-DmZF8B4d.js`、`EditorPanel-CMbYPpOd.js`、`TerminalPanel-C2x7GBq7.js`、`GitPanel-Cb67LvQm.js`、`ModelDialog-C8z0Nnbl.js`）+ `verify-next-build` **OK**。
   - 全量 `npm test`：**375 文件 / 5365 项 / 163 suites：5364 通过 / 0 失败 / 1 预期跳过（55.9s）**。
   - 离线门禁 `run_offline.sh`：**105 文件 / 1074 Python + 19 Node = 1093/1093 ALL GREEN**；`test_doc_links` **3/3**、`test_status_consistency` **2/2**、`test_repo_hygiene` **3/3**；`build_next_app.sh --dry-run` 通过；`next_acceptance.txt` 保持 `pending`；`git diff --check` 零错误。
+
+
+## 19. 2026-12-23–24 R06 扩展、自动化与远程集成源码、隔离包及真实模型双布局 E2E 收口
+
+- **源码提交与范围**：`feat/frontend-pure-source` 本地提交为 `e9c255c1e0d0a0b58bd9c12b833b70ee407411b5`（`e9c255c1`），未推送。本轮完成 R01 模型分组倍率与 R06 MCP、REA、SSH、Proxy 完整性修复，差异表和待验收边界见 [R06 扩展、自动化与远程集成清点与验收表](../frontend-next/r06-runtime-integrations-inventory.md) 与 [原版复刻方案](../frontend-next/original-app-parity.md)。
+  - **R01 模型分组倍率**：`extractGroupRatios()` 兼容中继、网关和本地发现响应，支持 `groups` / `data.groups` 的数组与映射形式，保留 `0.335` 等有效小数倍率及空模型列表中的有效值。输入框使用 `step="any"`，建议按钮写回 `provider.ratio`，来源变化时清除旧建议，设置搜索可定位到对应页。
+  - **MCP 完整性**：`mcp_user_config()` 使用单次字节快照同时生成投影与 SHA-256 revision。`expectedRevision` 在密钥保护和文件写入前校验，冲突保持零文件与零钥匙串副作用，`force` 不能绕过显式 CAS。配置写锁覆盖全部整份写入入口，面板、REA 与 Agent `mcp_server` 工具在冲突后重读并有限重放。临时文件使用 UUID、0600、`sync_all` 与失败清理，primary 和 `.bak` 恢复分别尝试并汇总错误。新配置拒绝仅大小写不同的重名，既有 `global` / `Global` 冲突按精确名称隔离。删除、禁用和断开无条件清理后端会话，迟到连接结果不得复活已删或已禁用项，日志读取失败进入明确错误态。
+  - **REA 事务完整性**：新增 `rea_module_set_enabled` 与 `rea_module_update_settings`，`rea_module_save_state` 禁止直接修改 `enabled`。锁序统一为 `REA state → MCP config → REA Skill`，MCP primary / `.bak`、Skill 原目录与状态文件按逆序补偿回滚，原 Skill 不误删。启动 reconcile 与退出 teardown 复用同一事务路径。损坏的 `mcp.json` 在启用前被识别并阻止覆盖，禁用或更新策略时保留坏文件、给出警告并保留 `active_session_dirty` 供修复后重试。
+  - **SSH 与 Proxy**：SSH 的结构化字段和兼容 `args` 均经过严格 argv 白名单，拒绝控制字符、前导短横线和危险 OpenSSH 选项，并校验主机、IPv4、IPv6、`ProxyJump`、端口、用户名与私钥路径，`probe` 复用主机与端口校验。Proxy 绑定运行代次，停止、取消启动与空闲停止均尝试恢复系统代理，停止 IPC 报错后回读后端状态，只有回读失败才进入错误态。前端停止成功后不再二次关闭系统代理。开启事务在任一步失败时回滚，无备份关闭保持幂等。macOS 主服务解析采用 fail-closed，检查 `route` 与 `networksetup` 的退出码、stderr、空输出、精确唯一接口、停用项、歧义项和非法服务名，删除静默回退 `Wi-Fi`，解析失败前不创建备份或写入系统代理，并保留 5 秒命令超时与事务锁。
+  - **IPC 契约**：REA 新增事务命令后，IPC 生成契约从 557 更新为 **559**，相关测试数量断言同步，生成契约 0 drift。
+- **源码全量门禁（`e9c255c1` 实跑）**：
+  - `typecheck:next`：**0 errors**。
+  - `verify:ipc`：**559/559**，77 模块，0 cycles，0 drift。
+  - `verify:arch`：**373 files / 0 violations**。
+  - 完整 `npm test`：**376 文件 / 5408 项 / 167 suites：5407 passed / 0 failed / 1 skipped**。
+  - `build:next`：通过，产物入口 `main-0QhEJTtn.js`，`verify-next-build` OK。
+  - 源码独立性扫描：**PASS / 0 blocking**，规则文件 SHA-256 `44b661ec18941c456903f89205f9cd429f3fb8425ae2fb041929b6366d9e756f` 未改。
+  - `src-tauri cargo test --locked --lib`：**1087 passed / 0 failed / 27 ignored**。
+  - `automation-framework cargo test --locked --lib`：**95 passed / 0 failed / 13 ignored**。
+  - `bash product/recon/run_offline.sh`：**105 files / 1074 Python + 19 Node = 1093/1093 ALL GREEN**。
+  - 当前 stable toolchain 未安装 `rustfmt`，因此未运行 `cargo fmt --check`。代码已通过编译、测试与 `git diff --check`。
+- **新隔离验证包**：已从 `e9c255c1` 的干净副本全量重编，产物留存于 `product/app/target-next/parity-20261223-e9c255c1/OpenLumind Next.app`。
+  - 包元数据：bundle `ai.openlumind.next`，scheme `openlumind-next`，版本 `1.2.0`，大小 `79M`，四个 arm64 可执行文件。签名 `Authority=Lumind Local Signing`，`codesign --verify --deep --strict` 通过。
+  - `lumind-ide`：`686653aa2ea7fa7eb7ca8c608940d60fccebaa25504e46fda768afd09331da07`
+  - `automation-server`：`618ef22513d9b9b3fb39cddc9e917f6ad4edbcbbc299d4fa71c7eca9c3a752e6`
+  - `openlumind-brain`：`51a1d66a705469d5df94c7a263e7d01ca75c7a2788f64fcfdbb5e68b60b70e58`
+  - `openlumind-browser-host`：`ebc04c8b2757facc752726ca7dcb1cb14a96e6675015fa1928625c094baa7ebc`
+  - 随包资源：`track=next`，`files=1458`，`tools=92`，`skills=116`，`chunks=510`，`resource_version=465f2e8f80ca5a4e1e2884f544981531f63b7a4ade3c992946a10f8d9adfd787`。
+  - 包级独立性扫描：**PASS / 0 blocking**，87 non-blocking，6 exempted。规则 SHA-256 `44b661ec18941c456903f89205f9cd429f3fb8425ae2fb041929b6366d9e756f` 未改。既有受控运行时清单 `/private/tmp/lumind-trusted-runtime-manifest-130ec439.json`（SHA-256 `4f0e8e863064b7399691060aa8ae3bcd866801c3d5dd6a94647cb9ab40f271bf`）中的 5 个精确成员已从新 sidecar 重新核对，全部匹配，未放宽规则。
+- **留存、门禁与真机边界**：
+  - 旧包 `73c4aaa6` 与 `ffa4e6e8` 保留原路径。旧包的扫描阻断只作为历史事实，不归到新包 `e9c255c1`。
+  - 正式已装包记录保持 `lumind-ide` SHA-256 `8325813198a5f13af40cc05024e4cf5b9c4ec0e56d51bca19e25bcbcdaddee4f`（短值 `83258131…`）不变，本轮未重装或修改正式应用。
+  - `product/scripts/next_acceptance.txt` 保持 `pending`，正式入口继续拒绝放行。日常正式版应用截图仍缺，外观对照未验收。
+  - **真实模型双布局 E2E 已完成**：2026-12-24 使用模型 `auto/deepseek-v4.1-flash`，在隔离目录 `ROOT=/private/tmp/openlumind-next-r06-e2e-zzRxLX` 与临时工具目录 `/private/tmp/openlumind-next-r06-e2e-tools` 对新包完成验收。Desktop 与 IDE 各自以空密钥拉取、勾选、测试、保存并分别激活 `Desktop真实验收` / `IDE真实验收`；两布局 Ask 均返回 `5 / -1`，Plan 保持只读，Agent 拒绝审批零副作用、批准后仅将 `sum.mjs` 改为 `a + b`，`sum.test.mjs` 与 `unrelated.txt` 的 SHA-256 和 mtime 均不变，独立 `node --test` 均为 **3 pass / 0 fail**。Desktop 执行一次公开 `web_search`，持久化回执 `status=executed`、`__olReceipt=true`、含 `python.org` 来源，`call_409dd648ad4f4ab08b666230`，回执 SHA-256 `09004740d01046f196df3298404223af662d2b5374aa12cb5851d3db84728c5f`。
+  - **冷重启、清理与证据**：`compare.json` 为 `equal=true`、`files_equal=true`、`different_sections=[]`；重启前 9 个会话与 state 一致，UI 恢复 `IDE`、`sum-ide`、两模型与 9 个旧会话，重启后 Ask 仅新增 `sess_0a34a660-8d5f-4499-8cf3-9b03a49d0fae` 并返回 `5 / -1`。`decrypted-state-evidence.json` **21/21** 断言为真、`overall_ok=true`，SHA-256 `79a53cd28f25a22ca331509538f1a5cbbadfab3418e4f808fb36aefe77b96234`；`compare.json` SHA-256 `64e73f386c434e207d92cdaf7e8301cd368830b057152ee756345bcaa07beb8d`。最终 `stop` / `check-clean` 通过、端口为空、`real_home_unchanged=true`。首次停止时 macOS 原生文件面板创建 `~/Library/Preferences/ai.openlumind.next.plist`，仅含 `NSNavPanel` / `NSWindow` / `WebPrivacy` 偏好，无业务数据；已归档到 `ROOT/evidence/real-home-native-panel-pref.plist` 并删除恢复，`real-home-restoration.json` SHA-256 `54e524ba2262cf39336086e555ca0d24374525a48d47dd9974fb2bc7c178da10`。`ROOT/evidence/evidence-manifest.sha256` 覆盖 89 个常规证据文件及归档 plist，SHA-256 `c78a48a7ff8cd206f4d8ab97d8cb4fd0432de9f5e1824f6b0c00746c2d9c6e3f`。临时驱动曾遇 AX 定位与原生面板参数问题，均在工具侧解决，未发现源码缺陷；详见 [R06 扩展、自动化与远程集成清点与验收表](../frontend-next/r06-runtime-integrations-inventory.md) 第 5.1 节。
+  - **残余边界**：真实模型双布局 E2E 通过不替代真实 MCP/扩展进程、真实 SSH 主机、系统代理恢复或整机复刻验收。剩余 R06 缺口包括 MCP 无损往返与错误操作 UI、Skills 运行语义、Extensions Worker 宿主、Workflow / `test_flow` 生产分发与审批、Replay 附件合并，以及真实外部集成和系统恢复验收。CAS 与配置写锁为进程内机制，跨进程并发、写入失败后的钥匙串映射和绕过 `ExitRequested` 的极端退出仍为残余边界；后续原生文件面板验收仍需保留真实 HOME 前后对照并清理偏好。
