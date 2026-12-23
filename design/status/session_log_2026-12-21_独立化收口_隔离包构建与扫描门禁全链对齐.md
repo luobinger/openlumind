@@ -427,3 +427,20 @@ xcrun objdump --disassemble --start-address=0x1001afc5c --stop-address=0x1001afc
   - 主仓 `verify:independence --phase source`（只读 `rules-v3.json` `44b661ec…`）返回 76 blocking（70 项既有 `automation-framework/target/debug/` 构建产物 + 6 项 `active`，未改规则文件，未逐条展开 `--json`）。
   - 全量 `npm test`：**374 文件 / 5357 项 / 162 suites：5356 通过 / 0 失败 / 1 预期跳过（56.8s）**。
   - 离线门禁 `run_offline.sh`：**105 文件 / 1074 Python + 19 Node = 1093/1093 ALL GREEN**；`test_doc_links` **3/3**、`test_status_consistency` **2/2**、`test_repo_hygiene` **3/3**；`build_next_app.sh --dry-run` 通过；`next_acceptance.txt` 保持 `pending`；`git diff --check` 零错误。
+
+## 18. 2026-12-23 R05 编辑与工具面板清点及 4 项修复（未重编隔离包）
+
+代码与测试已提交于 `feat/frontend-pure-source` @ `5e9fdb57`（`5e9fdb57f66b425114dfce3712c810b82e4cb538`）。遵照用户“不要频繁的重构打包”要求，**未重编隔离包**（现有留存包仍为 `ffa4e6e8`，源自 `eb64ae5e`）。
+
+- **清点文档**：新增 [`design/frontend-next/r05-editor-tools-inventory.md`](../frontend-next/r05-editor-tools-inventory.md)，覆盖 `workspace`/`editor`/`search`/`git`/`terminal`/`debug`/`database`/`browser` 八大模块与 S02/S06/S09/S10/S11/S12 验收记录（缺日常正式版原图，外观列统一标「未执行」；诚实登记 `DebugPanel` 为协议级 DAP 控制台、无图形行号槽断点 UI）。
+- **4 项真实缺陷修复（`App.tsx` 保持 1198 行零改动）**：
+  1. **编辑器标签拖拽/键盘重排与中键关闭**：拆出 `features/editor/EditorTabBar.tsx`（184 行，`EditorPanel.tsx` 从 1186 降至 **1141 行**），支持 HTML5 拖拽、`Alt+Shift+ArrowLeft/Right` 键盘重排与鼠标中键关闭（脏文件仍弹窗）；`editorStore.ts` 新增 `reorderTab`；`styles/workbench/ide.css` 补纯语义变量拖拽提示。
+  2. **工作区与全局替换联动 `editorStore`**：`editorStore.ts` 新增 `syncPathRenamed`（单文件/目录同步迁移、保脏状态、防覆盖冲突）、`syncPathDeleted`（仅关干净标签、严格保脏）与 `reloadCleanTabs`（单文件读错不中断）；经 `WorkspaceStore`（`onPathRenamed`/`onPathDeleted`）与 `SearchStore`（`onFilesReplaced`）可选回调在 `bootstrap.ts` 接入。
+  3. **盘活终端两个死按钮**：`features/terminal/TerminalPanel.tsx` 抽内部 `TerminalViewport`，盘活 `#termSplitBtn`（左右双栏分屏，单会话自动新建 PTY，关闭一侧退回单栏不销毁后台会话）与 `#termMaxBtn`（最大化/还原面板，不劫持终端 `Escape`），`styles/workbench/workspace.css` 补纯语义样式。
+  4. **补齐 4 处面板 IME 保护**：`FileTreePanel.tsx`（重命名/新建输入）、`TerminalPanel.tsx`（标签重命名输入）、`GitPanel.tsx`（新建分支/Worktree 输入）、`WorkbenchCanvas.tsx`（问题弹层 `Escape`）统一接入 `isImeComposing`。
+- **测试、变异与门禁实跑（未重编隔离包）**：
+  - 新增 `product/app/test/next-r05-editor-tools-parity.test.mjs`（8 项）。15 文件定向回归 **127/127 通过**。
+  - `/tmp` 隔离副本变异校验 **3/3 全部捕获转红**（禁用 `reorderTab`、移除 `syncPathDeleted` `!tab.dirty` 保护、禁用 `workspaceStore.ts` `onPathRenamed`）。
+  - `typecheck:next` **0 错误**、`verify:ipc` **557/557**、`verify:arch` **371 文件 0 违规**、`build:next`（`1.09s`，`main-DmZF8B4d.js`、`EditorPanel-CMbYPpOd.js`、`TerminalPanel-C2x7GBq7.js`、`GitPanel-Cb67LvQm.js`、`ModelDialog-C8z0Nnbl.js`）+ `verify-next-build` **OK**。
+  - 全量 `npm test`：**375 文件 / 5365 项 / 163 suites：5364 通过 / 0 失败 / 1 预期跳过（55.9s）**。
+  - 离线门禁 `run_offline.sh`：**105 文件 / 1074 Python + 19 Node = 1093/1093 ALL GREEN**；`test_doc_links` **3/3**、`test_status_consistency` **2/2**、`test_repo_hygiene` **3/3**；`build_next_app.sh --dry-run` 通过；`next_acceptance.txt` 保持 `pending`；`git diff --check` 零错误。

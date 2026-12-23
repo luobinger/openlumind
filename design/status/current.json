@@ -22,16 +22,16 @@
   "data_backup_dir": "~/openlumind-backups/pre-cutover-20261219-075448",
   "rollback_backup": "~/Applications/OpenLumind.app.bak-20261219-080104",
   "latest_session_log": "design/status/session_log_2026-12-21_独立化收口_隔离包构建与扫描门禁全链对齐.md",
-  "latest_session_title": "2026-12-23 R03 对话与智能体清点及 4 项修复（单轮审批拒绝防骚扰守卫/JPEG 垫白底/IME Esc/中文拒绝提示）",
+  "latest_session_title": "2026-12-23 R05 编辑与工具面板清点及 4 项修复（标签拖拽/路径联动/终端分屏与最大化/全面板 IME）",
   "source_branch": "feat/frontend-pure-source",
   "active_worktree_branch": "feat/frontend-pure-source",
   "active_worktree_base_commit": "bb9be30c",
   "source_base_commit": "802732af",
-  "latest_code_commit": "b4835c05ca7d5fc8813ded24cfe7340feba5ec3c",
-  "status_closeout_commit": "R03 对话与智能体清点与 4 项修复提交于 feat/frontend-pure-source（b4835c05），未推送、未重编隔离包。",
+  "latest_code_commit": "5e9fdb57f66b425114dfce3712c810b82e4cb538",
+  "status_closeout_commit": "R05 编辑与工具面板清点与 4 项修复提交于 feat/frontend-pure-source（5e9fdb57），未推送、未重编隔离包。",
   "head_policy": "当前开发主线为 feat/frontend-pure-source（备份推送至 origin/feat/frontend-pure-source）；dev/origin/dev 维持 b46392ec，main/origin/main 维持冻结 6dc2a70e；正式验收标记 product/scripts/next_acceptance.txt 维持 pending（rc=6）。",
   "source_delivery": "本轮自定义模型与双布局实测见 original_app_parity，原版对照未验收。此前记录如下。已完成纯源码 Next 前端切链、UI U1–U5、审核 P1–P3、N04、U0 两批对照及修复、会话自动恢复、list_dir(\".\") 修复、补测续跑分段（7adcf740）、状态文档归档瘦身（8dd9f317）、git(action=\"worktree\")（cc96f8f1）、独立性扫描三项 fail-closed 增强（4c6353f3/304fee95）、terminal.keys 与 browser 18 项新增动作（41b676a8/5598c6e0/2eac6307）、search glob/context（954a2ccb）、worktree/probe_env/download_file（0bab4b7e）、QuickOpenDialog/Sidebar aria-modal（4d58970c/811af5e0）、隔离包 3203f9dd 与全面测试，以及 extraCatalogTools 6 项高频工具接通（92=23/19/50）；未重装正式版。",
-  "source_vs_installed": "最新代码含 cae72887（SECRET_VAULT_BAD_NAME 修复）、R04 多窗口同步与细节收口、R02 跨工作区编辑器防串位修复（2311a802）及 R03 单轮审批拒绝防骚扰守卫/透明图 JPEG 垫白底/IME Esc/中文提示（b4835c05），未重编隔离包。现有留存隔离包 ffa4e6e8 源自 eb64ae5e，不含 cae72887、R04、R02 与 R03，包内扫描仍有 24 阻断（22 PyInstaller + 2 @0x1afc68 ARM64 指令碰撞）。默认路径 b6752198 与历史 73c4aaa6 未覆盖。正式包 83258131 本机常用路径未检出。正式门禁 pending。",
+  "source_vs_installed": "最新代码含 cae72887（SECRET_VAULT_BAD_NAME 修复）、R04 多窗口同步与细节收口、R02 跨工作区编辑器防串位修复（2311a802）、R03 单轮审批拒绝防骚扰/JPEG 垫白底/IME Esc/中文提示（b4835c05）及 R05 编辑器标签拖拽与路径联动/终端分屏与最大化/全面板 IME（5e9fdb57），未重编隔离包。现有留存隔离包 ffa4e6e8 源自 eb64ae5e，不含上述 5 批修复，包内扫描仍有 24 阻断（22 PyInstaller + 2 @0x1afc68 ARM64 指令碰撞）。默认路径 b6752198 与历史 73c4aaa6 未覆盖。正式包 83258131 本机常用路径未检出。正式门禁 pending。",
   "branch_freeze": {
     "since": "2026-12-15",
     "scope": [
@@ -75,13 +75,13 @@
   "archived_handoff_snapshot": "design/archive/status_snapshots/HANDOFF_pre_slim_2026-12-23.md",
   "latest_verified_measurements": {
     "verified_at": "2026-12-23",
-    "commit": "b4835c05 (R03 chat/agent inventory & 4 fixes incl. approvalDenialGuard; ffa4e6e8 bundle NOT rebuilt per user instruction)",
-    "targeted_contract_tests": "11 files (next-r03-chat-agent-parity 8 + agent-approval-policy + audit-AW63-search-tools + audit-E2-tool-contract + p3-loopback-e2e + memory-subagent + plan-mode-next + chat-attachments + next-ui-phase2/5/audit-fixes): 165/165 passed; 3/3 isolated R03 mutations caught (prior R04+R02: 21/21 & 3/3; R01+vault: 58/58 & 5/5)",
-    "npm_test": "5357 tests / 162 suites / 5356 passed / 0 failed / 1 skipped (56.8s, requires explicit A-track fixture)",
+    "commit": "5e9fdb57 (R05 editor/tools inventory & 4 fixes incl. EditorTabBar drag/path sync & terminal split/max; ffa4e6e8 bundle NOT rebuilt per user instruction)",
+    "targeted_contract_tests": "15 files (next-r05-editor-tools-parity 8 + editor-lsp-dap + workspace-store + search-workflow-tools + terminal-runtime + desktop-terminal-toggle + git-browser-bridge + db-workbench-* + p5-database + p4-lsp-git + ui-p2-fixes + next-ui-phase3 + next-lazy-chunks + ui7d-workbench): 127/127 passed; 3/3 isolated R05 mutations caught (prior R03: 165/165 & 3/3; R04+R02: 21/21 & 3/3; R01+vault: 58/58 & 5/5)",
+    "npm_test": "5365 tests / 163 suites / 5364 passed / 0 failed / 1 skipped (55.9s, requires explicit A-track fixture)",
     "typecheck_next": "0 errors",
     "verify_ipc": "557/557 (77 modules, 0 cycles, 0 drift)",
-    "verify_arch": "370 files / 0 violations (toolLoop.ts 864 lines)",
-    "build_next": "OK 1.10s main-CYSJR-Yu.js, AgentTab-Bwb925JY.js, SecurityTab-CRlZ-B-a.js, GeneralTab-BVsI1Lhv.js, EditorTab-D-ecSmhn.js, AppearanceTab-BD_BkLEs.js, ModelDialog-CKzGdy-S.js (verify-next-build OK). ffa4e6e8 bundle still built from eb64ae5e; cae72887, R04, R02 and R03 not yet rebuilt per user instruction.",
+    "verify_arch": "371 files / 0 violations (EditorPanel.tsx 1141 lines, App.tsx 1198 lines unchanged)",
+    "build_next": "OK 1.09s main-DmZF8B4d.js, EditorPanel-CMbYPpOd.js, TerminalPanel-C2x7GBq7.js, GitPanel-Cb67LvQm.js, ModelDialog-C8z0Nnbl.js (verify-next-build OK). ffa4e6e8 bundle still built from eb64ae5e; cae72887, R04, R02, R03 and R05 not yet rebuilt per user instruction.",
     "isolated_bundle_ffa4e6e8": {
       "built_from_commit": "eb64ae5e6bcc9f8808315ef722fd833acad74418",
       "bundle_path": "product/app/target-next/parity-20261223-ffa4e6e8/OpenLumind Next.app",
@@ -980,7 +980,7 @@
   "original_app_parity": {
     "plan": "design/frontend-next/original-app-parity.md",
     "as_of": "2026-12-23",
-    "source_head": "b4835c05ca7d5fc8813ded24cfe7340feba5ec3c",
+    "source_head": "5e9fdb57f66b425114dfce3712c810b82e4cb538",
     "uncommitted": false,
     "reference_local_main": "6dc2a70e8ca07cc82ccf044cbe9f8b25e1e6aa42",
     "remote_main_model_dialog_blob": "86957ace069225565644af02d126eb9ce8f6dda6",
@@ -1011,11 +1011,45 @@
     "instance_closed": true,
     "release_gate": "pending",
     "next": [
-      "拍板集中重编一次隔离包统一真机复验 cae72887（带密钥保存/跨源清密钥）、R04 多窗口同步、R02 跨工作区标签清理与 R03 拒绝防骚扰，或先推进 R05 编辑器与工具面板",
+      "拍板集中重编一次隔离包统一真机复验 5 批修复（cae72887 / R04 / R02 / R03 / R05），或先继续推进 R06 扩展与专项界面",
       "R00 同场景原版采集及双向清点（需日常正式版）",
       "复核包内扫描，保留现有门禁",
-      "R05–R08 其余界面逐屏复刻"
+      "R06–R08 其余界面逐屏复刻"
     ],
+    "r05_editor_tools": {
+      "doc": "design/frontend-next/r05-editor-tools-inventory.md",
+      "test": "product/app/test/next-r05-editor-tools-parity.test.mjs",
+      "test_cases": 8,
+      "modules_covered": [
+        "workspace",
+        "editor",
+        "search",
+        "git",
+        "terminal",
+        "debug",
+        "database",
+        "browser"
+      ],
+      "scenarios_covered": [
+        "S02",
+        "S06",
+        "S09",
+        "S10",
+        "S11",
+        "S12"
+      ],
+      "fixed_defects": [
+        "Split EditorTabBar.tsx (EditorPanel.tsx 1186 -> 1141 lines) with HTML5 drag reorder, Alt+Shift+Arrow reorder, middle-click close (dirty prompt preserved) and editorStore.reorderTab",
+        "Added editorStore syncPathRenamed (dirty preserved, collision skipped), syncPathDeleted (clean tabs only) and reloadCleanTabs, wired via WorkspaceStore/SearchStore optional callbacks in bootstrap.ts (App.tsx untouched)",
+        "Extracted TerminalViewport in TerminalPanel.tsx and wired dead buttons #termSplitBtn (2-pane split grid, auto-spawn 2nd PTY, non-destructive exit) and #termMaxBtn (maximize/restore, no Escape hijack)",
+        "Added isImeComposing guards in FileTreePanel.tsx (rename/create), TerminalPanel.tsx (tab rename), GitPanel.tsx (branch/worktree) and WorkbenchCanvas.tsx (problems popover Escape)"
+      ],
+      "known_boundaries": [
+        "DebugPanel is a protocol-level DAP console without graphical gutter breakpoints UI"
+      ],
+      "visual_parity": "not_run (missing installed official app screenshots)",
+      "bundle_rebuilt": false
+    },
     "r03_chat_agent": {
       "doc": "design/frontend-next/r03-chat-agent-inventory.md",
       "test": "product/app/test/next-r03-chat-agent-parity.test.mjs",
