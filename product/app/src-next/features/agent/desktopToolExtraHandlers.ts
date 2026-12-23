@@ -6,6 +6,7 @@
 import type { JsonValue, createIpcClient } from "../../core/ipc";
 import type { AgentToolCall, ArtifactProbeFile, ArtifactProbeReply } from "./evidenceLedger";
 import { makeInvalidArgumentsReceipt, type ToolReceipt } from "./receipts";
+import { BROWSER_DOM_ACTIONS, handleBrowserDomAction } from "./browserDomActions";
 import {
   BROWSER_TOOL_NAMES,
   MCP_TOOL_NAMES,
@@ -422,6 +423,18 @@ export async function handleBrowserTool(
             : '(() => { location.reload(); return { action: "reload", triggered: true }; })()';
       const res = await browser.eval({ script, on });
       return h.ok(stringifyResult(res), { mutated: true, raw: { command: `browser_${rawAction}`, result: res } });
+    }
+    case "hover":
+    case "focus":
+    case "blur":
+    case "clear":
+    case "select":
+    case "read":
+    case "find":
+    case "assert": {
+      if (!browser.eval) return missingMethod("eval");
+      if (!BROWSER_DOM_ACTIONS.has(rawAction)) return missingMethod("eval");
+      return await handleBrowserDomAction(rawAction, (args) => browser.eval!(args as { script: string; on?: JsonValue | null }), on, h);
     }
     case "close": {
       if (!browser.close) return missingMethod("close");

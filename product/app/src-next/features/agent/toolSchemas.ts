@@ -30,14 +30,14 @@ function object(properties: Fields, required: string[]) {
 
 function browserFields(plan: boolean): Fields {
   const reads = {
-    ...strings("selector", "pick"),
-    ...fields("integer", "ms"),
+    ...strings("selector", "pick", "text", "pattern"),
+    ...fields("integer", "ms", "offset", "max_chars", "limit"),
     ...fields("boolean", "problemsOnly", "errorsOnly"),
   };
   if (plan) return reads;
   return {
     ...reads,
-    ...strings("app", "url", "target", "text", "key", "script", "pattern", "body", "bodyPath",
+    ...strings("app", "url", "target", "key", "script", "body", "bodyPath",
       "contentType", "timezone", "locale", "userAgent"),
     ...fields("integer", "port", "pid", "amount", "status", "index"),
     ...fields("boolean", "includeValues", "block", "clear", "reset"),
@@ -123,8 +123,8 @@ export function staticToolSchema(name: string, actions: readonly string[] | unde
   switch (name) {
     case "browser":
       return actionSchema(plan
-        ? "Observe the current page. Use selector or ms for wait, pick or problemsOnly for network, errorsOnly for console."
-        : "Control the browser. Use url to navigate, selector for click/type/upload, paths for upload, text for type, key for press, script for eval/check, tabOp and index for tab, and back/forward/reload to navigate history.",
+        ? "Observe or verify the current page. Use read (offset/max_chars), find (text/pattern/limit), assert (selector/text/pattern), selector or ms for wait, pick or problemsOnly for network, errorsOnly for console."
+        : "Control the browser. Use url to navigate, selector for click/type/hover/focus/clear/select/upload, paths for upload, text for type/select/find/assert, pattern for find/assert, key for press, script for eval/check, tabOp and index for tab, and back/forward/reload to navigate history.",
       browserFields(plan));
     case "git":
       return actionSchema(plan

@@ -557,6 +557,9 @@ function nominalCall(name, action) {
   }
   if (name === "terminal") Object.assign(call, { id: 7, text: "echo fixture", path: "logs/a.log" });
   if (name === "browser" && action === "upload") Object.assign(call, { selector: "input[type=file]", paths: ["a.ts"] });
+  if (name === "browser" && (action === "hover" || action === "focus" || action === "clear")) Object.assign(call, { selector: "#target" });
+  if (name === "browser" && action === "select") Object.assign(call, { selector: "#sel", text: "opt1" });
+  if (name === "browser" && (action === "find" || action === "assert")) Object.assign(call, { text: "ok" });
   if (name === "read_file" || name === "write_file") {
     Object.assign(call, { path: "a.ts", content: "fixture" });
   }
@@ -688,12 +691,14 @@ test("R gateway declarations: Next real requests yield the same wired tool contr
     assert.deepEqual(sorted(agent.browser.parameters.properties.action.enum), sorted([
       "navigate", "attach", "observe", "click", "type", "press", "eval", "scroll", "wait",
       "screenshot", "cookies", "storage", "console", "network", "route", "downloads",
-      "emulate", "tab", "upload", "back", "forward", "reload", "close", "check",
+      "emulate", "tab", "upload", "back", "forward", "reload",
+      "hover", "focus", "blur", "clear", "select", "read", "find", "assert",
+      "close", "check",
     ]));
     assert.deepEqual(sorted(plan.git.parameters.properties.action.enum),
       sorted(["status", "diff", "show", "log", "branch", "blame", "stash_list", "conflicts", "worktree"]));
     assert.deepEqual(sorted(plan.browser.parameters.properties.action.enum),
-      sorted(["observe", "wait", "screenshot", "console", "network"]));
+      sorted(["observe", "wait", "screenshot", "console", "network", "read", "find", "assert"]));
     assert.deepEqual(sorted(plan.lsp.parameters.properties.action.enum),
       sorted(["diagnostics", "definition", "references", "hover", "symbols"]));
     assert.deepEqual(sorted(plan.machine.parameters.properties.action.enum),

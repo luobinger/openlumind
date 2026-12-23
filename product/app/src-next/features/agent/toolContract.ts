@@ -17,6 +17,7 @@
  */
 
 import { skillReadDenial } from "../../core/security/skillReadPolicy";
+import { BROWSER_DOM_ACTIONS, validateBrowserDomArgs } from "./browserDomActions";
 import { MACHINE_PROBE_ACTIONS } from "./machineTool";
 import { staticToolSchema } from "./toolSchemas";
 import { validateAgentTaskArgs } from "./agentTaskStore";
@@ -89,6 +90,14 @@ const BROWSER_CATALOG_ACTIONS = Object.freeze([
   "back",
   "forward",
   "reload",
+  "hover",
+  "focus",
+  "blur",
+  "clear",
+  "select",
+  "read",
+  "find",
+  "assert",
   "close",
   "check",
 ] as const);
@@ -124,8 +133,8 @@ export const WIRED_TOOL_CONTRACTS: Readonly<Record<string, ToolContractEntry>> =
     actions: BROWSER_CATALOG_ACTIONS,
     planReadOnly: true,
     gaps: [
-      "目录 action 枚举中仅 navigate/attach/observe/click/type/press/scroll/wait/eval/screenshot/network/console/emulate/route/downloads/cookies/storage/tab/upload/back/forward/reload/close/check 已接通",
-      "dblclick/rightclick/longpress/clear/append/autofill/fill/login/hover/drag/slide/swipe/wheel/toggle/uncheck/select/focus/blur/design/init_script/inspect/nodes/read/find/assert/batch/task/probe/rpc/extensions/game 等未接通",
+      "目录 action 枚举中仅 navigate/attach/observe/click/type/press/scroll/wait/eval/screenshot/network/console/emulate/route/downloads/cookies/storage/tab/upload/back/forward/reload/hover/focus/blur/clear/select/read/find/assert/close/check 已接通",
+      "dblclick/rightclick/longpress/append/autofill/fill/login/drag/slide/swipe/wheel/toggle/uncheck/design/init_script/inspect/nodes/batch/task/probe/rpc/extensions/game 等未接通",
     ],
   },
   enter_plan_mode: { name: "enter_plan_mode", status: "complete", gaps: [] },
@@ -833,6 +842,10 @@ function checkBrowser(raw: Record<string, unknown>, type: string): ToolCapabilit
     if (!Array.isArray(raw.paths) || raw.paths.length === 0 || raw.paths.some((item) => typeof item !== "string" || !item.trim())) {
       return deny("INVALID_TOOL_ARGUMENTS", "browser upload 需要非空字符串数组 paths。未执行。");
     }
+  }
+  if (BROWSER_DOM_ACTIONS.has(action)) {
+    const valid = validateBrowserDomArgs(action, raw);
+    if (!valid.ok) return deny(valid.code, valid.message);
   }
   return ALLOWED;
 }

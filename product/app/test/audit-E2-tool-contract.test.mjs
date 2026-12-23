@@ -1666,3 +1666,77 @@ test("browser upload and history nav: resolve workspace paths, enforce Plan/work
   assert.equal(escReceipt?.attempted, false);
   assert.equal(uploads.length, 1, "越权上传不得调用 uploadFile");
 });
+
+test("browser DOM actions: read/find/assert Plan-safe, hover/focus/blur/clear/select mutated, JSON-escaped args, honest assert fail", async () => {
+  const { isPlanReadOnlyToolCall } = await import("../src-next/app/chatOrchestratorPlan.ts");
+  for (const act of ["read", "find", "assert"]) {
+    assert.equal(isPlanReadOnlyToolCall({ type: "browser", action: act, text: "hello" }), true, `${act} 应属于 Plan 只读`);
+    assert.equal(isPlanReadOnlyToolCall({ type: "browser", action: act, script: "alert(1)" }), false, `${act} 带 script 不得放行`);
+    assert.equal(
+      checkToolCapability({ type: "browser", action: act, text: "hello", script: "alert(1)" }, { gatewayMode: "plan" }).code,
+      "UNSUPPORTED_TOOL_ARGUMENT",
+    );
+  }
+  for (const act of ["hover", "focus", "blur", "clear", "select"]) {
+    assert.equal(isPlanReadOnlyToolCall({ type: "browser", action: act, selector: "#x" }), false, `${act} 不应属于 Plan 只读`);
+  }
+  assert.equal(checkToolCapability({ type: "browser", action: "hover" }, { gatewayMode: "agent" }).code, "INVALID_TOOL_ARGUMENTS");
+  assert.equal(checkToolCapability({ type: "browser", action: "select", selector: "#s" }, { gatewayMode: "agent" }).code, "INVALID_TOOL_ARGUMENTS");
+  assert.equal(checkToolCapability({ type: "browser", action: "find" }, { gatewayMode: "agent" }).code, "INVALID_TOOL_ARGUMENTS");
+  assert.equal(checkToolCapability({ type: "browser", action: "assert" }, { gatewayMode: "agent" }).code, "INVALID_TOOL_ARGUMENTS");
+  assert.equal(checkToolCapability({ type: "browser", action: "read", max_chars: 99999 }, { gatewayMode: "agent" }).code, "INVALID_TOOL_ARGUMENTS");
+  assert.equal(checkToolCapability({ type: "browser", action: "find", text: "a", limit: 100 }, { gatewayMode: "agent" }).code, "INVALID_TOOL_ARGUMENTS");
+
+  const fixture = createPorts();
+  const scripts = [];
+  fixture.ports.browser = {
+    ...fixture.ports.browser,
+    eval: async ({ script }) => {
+      scripts.push(script);
+      if (script.includes("text_not_found") && script.includes('"MISSING"')) {
+        return { result: JSON.stringify({ passed: false, reason: "text_not_found", expected: "MISSING" }) };
+      }
+      if (script.includes("element_not_found") && script.includes('"#gone"')) {
+        return { result: JSON.stringify({ ok: false, error: "element_not_found", selector: "#gone" }) };
+      }
+      return { result: JSON.stringify({ ok: true, passed: true }) };
+    },
+  };
+  const dispatch = createDesktopToolDispatch({
+    getWorkspaceRoot: () => "/ws/fixture",
+    ipcPorts: fixture.ports,
+  });
+  const signal = new AbortController().signal;
+
+  // 参数必须经 JSON.stringify 转义，防止引号注入
+  const evil = 'a"); window.__pwned = 1; ("';
+  const found = await dispatch({ type: "browser", action: "find", text: evil }, signal);
+  assert.equal(found.ok, true);
+  assert.equal(Boolean(found.mutated), false);
+  assert.ok(scripts.at(-1).includes(JSON.stringify(evil)), "find 参数必须 JSON 转义");
+
+  for (const [act, extra] of [
+    ["hover", { selector: "#btn" }],
+    ["focus", { selector: "#input" }],
+    ["blur", {}],
+    ["clear", { selector: "#input" }],
+    ["select", { selector: "#sel", text: "Option A" }],
+  ]) {
+    const res = await dispatch({ type: "browser", action: act, ...extra }, signal);
+    assert.equal(res.ok, true, `${act} 应成功`);
+    assert.equal(res.mutated, true, `${act} 应标记 mutated`);
+  }
+
+  const readRes = await dispatch({ type: "browser", action: "read", offset: 10, max_chars: 200 }, signal);
+  assert.equal(readRes.ok, true);
+  assert.equal(Boolean(readRes.mutated), false);
+
+  // assert 失败与 DOM 报错必须诚实 fail
+  const assertFail = await dispatch({ type: "browser", action: "assert", text: "MISSING" }, signal);
+  assert.equal(assertFail.ok, false);
+  assert.equal(assertFail.failure.code, "BROWSER_ASSERT_FAILED");
+
+  const domFail = await dispatch({ type: "browser", action: "hover", selector: "#gone" }, signal);
+  assert.equal(domFail.ok, false);
+  assert.equal(domFail.failure.code, "BROWSER_DOM_ERROR");
+});

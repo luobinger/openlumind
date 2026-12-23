@@ -29,7 +29,7 @@ const READ_TOOLS = new Set([
 // browser.check / peek 接受任意脚本。即便名称像查询，也不能按前缀或后缀放行。
 const BROWSER_READS = new Set([
   "observe", "snapshot", "extract_ui", "screenshot", "network", "console",
-  "wait", "resolve_ref", "user_tabs", "pane_tabs",
+  "wait", "read", "find", "assert", "resolve_ref", "user_tabs", "pane_tabs",
 ]);
 const GIT_READS = new Set(["status", "diff", "show", "log", "blame", "stash_list", "conflicts"]);
 const LSP_READS = new Set(["diagnostics", "definition", "references", "hover", "symbols"]);
