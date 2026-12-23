@@ -123,6 +123,7 @@ function QuickOpenDialogContent({
     <Dialog open={isOpen} onOpenChange={handleOpenChange}>
       <DialogContent
         data-testid="quick-open-dialog"
+        aria-modal="true"
         className="flex translate-y-0 flex-col overflow-hidden p-0"
       >
         <DialogTitle className="sr-only">快速打开文件</DialogTitle>
