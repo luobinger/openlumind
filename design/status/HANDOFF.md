@@ -6,15 +6,16 @@
 
 ## 当前真相（2026-12-23，`feat/frontend-pure-source`）
 
-**本轮优先读 [原版复刻方案与执行交接](../frontend-next/original-app-parity.md) 与 [R00 静态基准与入口清点表](../frontend-next/r00-baseline-inventory.md)。** 基准为本机 main `6dc2a70e`（14 份 `ol_*` / `ol-theme.css` Blob SHA 已核对）。日常正式版（`83258131…`）在本机 `~/Applications/` 与 `/Applications/` 未检出，成对截图仍缺，整机 UI 未验收。
+**本轮优先读 [原版复刻方案与执行交接](../frontend-next/original-app-parity.md)、[R00 静态基准与入口清点表](../frontend-next/r00-baseline-inventory.md) 与 [R04 全设置逐字段清点与消费者矩阵](../frontend-next/r04-settings-inventory.md)。** 基准为本机 main `6dc2a70e`（14 份 `ol_*` / `ol-theme.css` Blob SHA 已核对）。日常正式版（`83258131…`）在本机 `~/Applications/` 与 `/Applications/` 未检出，成对截图仍缺，整机 UI 未验收。
 
-- **已完成（R00 清点 + R01 源码提交 `eb64ae5e` + `ffa4e6e8` 隔离包实测 + `SECRET_VAULT_BAD_NAME` 源码修复 `cae72887`）**
+- **已完成（R00 清点 + R01 源码/实测/`cae72887` 修复 + R04 全设置逐字段清点与多窗口同步修复，未重编隔离包）**
+  - **R04 全设置逐字段清点与多窗口同步修复（本轮）**：已产出 [`r04-settings-inventory.md`](../frontend-next/r04-settings-inventory.md)，完整清点全部 **20 个已注册设置页签** + `QuickSettings.tsx`（含 46 处诚实只读缺口、6 项隐藏保留项、3 项历史遗留未消费代理字段、`voiceStyle` 3/4 档差异与 `general.reset.detail` 文案差异，全页零可见会员入口）。修复两处真实同步缺陷：`generalPreferences.ts` 补齐 `openlumind.general.v1`/`openlumind.ui-zoom` 跨窗口 `storage` 监听（零回写、`dispose()` 解绑）；`settingsPrefs.ts` 新增 `subscribeSecuritySettings` 并接入 `AgentTab.tsx`/`SecurityTab.tsx` 实现同窗口与跨窗口同步且 `AgentTab` 补齐 `securityPort?.onChange?.(next)`。新增 `product/app/test/next-r04-settings-parity.test.mjs`，定向 7 文件 **68/68** 通过，隔离副本 3/3 变异捕获转红；**遵照用户要求未重编隔离包**（现有留存包仍为 `ffa4e6e8`，待后续集中重编复验 `cae72887` + R04）。
   - **R00 静态清单**：已产出 [`r00-baseline-inventory.md`](../frontend-next/r00-baseline-inventory.md)（14 份参照文件 Blob SHA、44 条菜单动作、20 个设置入口与 M01–M09 实测状态）。
   - **R01 隔离包 `ffa4e6e8`（由 `eb64ae5e` 构建，留存于 `product/app/target-next/parity-20261223-ffa4e6e8/OpenLumind Next.app`）**：`Authority=Lumind Local Signing` 严格验签通过，Brotli 资产 5/5 命中 R01 标记；隔离 `TEST_HOME` 实测通过冒烟（`managed=true`、`tools=92`、`chunks=510`、未授权 `401`）、顶栏显隐/返回/「还没添加」徽章、独立版直连提示、空密钥拉取与真实「测试调用」通过、整家倍率 `1.5` 写入与清空、网关 400 拒绝零幽灵、整组删除内联确认与激活模型自动回退、Desktop 三格（Ask/Plan 只读 + Agent 拒绝零副作用后批准修复，独立 `node --test` **3/3**）、IDE 三格（独立中文名 `custom:model-4ac11017`，Ask/Plan 只读 + Agent 批准修复，独立 `node --test` **3/3**）、冷重启恢复无重放且已删分组未复活。
   - **真机捕获缺陷并源码修复（`cae72887`，遵照用户要求未二次重编）**：`ffa4e6e8` 实测带虚拟密钥保存时触发 `[IPC:secret_vault_set] SECRET_VAULT_BAD_NAME: ol_model_custom:model-ab8ce220`（`buildCredentialRef` 允许 `:`, `.`, `-` 且未限长 64 字节）。`cae72887` 已对齐 Rust `secret_vault.rs:155-170` 新增 `isValidVaultSecretName` 与 `ol_model_<cleaned>_<8hex>`、`deleteSecret` 非法旧名跳过与 `SECRET_VAULT_UNKNOWN` 幂等、编辑旧非法名自动迁移、新建模型凭据库失败回滚网关；定向 5 文件 **58/58** 与 2 项隔离变异 **2/2** 捕获转红。
 - **未完成**　日常正式版成对截图、全设置逐字段实效、`/api/byo/price-table` 价目表与抽屉、官方订阅与网关七页决策、将 `cae72887` 纳入下次集中打包后真机复验带密钥保存与跨源清密钥；另有两项实测体验观察（Desktop 拒绝写审批后模型继续尝试 4 次审批才停、切换工作区后编辑器保留上一项目 `sum-desktop/sum.mjs` 标签）。
 - **阻断**　`ffa4e6e8`（与此前 `73c4aaa6`）本机签名通过，`--phase source` **0 阻断 PASS**，`--phase bundle` 退出 1（24 阻断 = 22 项既有 PyInstaller 运行时 + 2 项 `lumind-ide` `@0x1afc68` ARM64 `bl 944f646d` 小端 `6d644f` 误报碰撞）；另 `ffa4e6e8` 不含 `cae72887` 的凭据名修复。保留门禁，详见[里程碑第 14 节](session_log_2026-12-21_独立化收口_隔离包构建与扫描门禁全链对齐.md)。
-- **回归（本轮实跑）**　`cae72887` 下定向 5 文件 **58/58 通过**；隔离变异 2/2（另前轮 R01 变异 3/3）均捕获转红；`typecheck:next` **0 错误**、`verify:ipc` **557/557**、`verify:arch` **368 文件 0 违规**、`build:next`（`main-BI845UMk.js`、`ModelDialog-aEj5CGu-.js`、`main-CPzptfiU.css`）+ `verify-next-build` **OK**；全量 `npm test` **5328 项 / 152 suites：5327 通过 / 0 失败 / 1 预期跳过（55.2s）**；离线门禁 **105 文件 / 1074 Python + 19 Node = 1093/1093 ALL GREEN**；`build_next_app.sh --dry-run` 通过；`next_acceptance.txt` 仍为 `pending`。
+- **回归（本轮 R04 实跑）**　定向 7 文件 **68/68 通过**；隔离变异 **3/3 捕获转红**（另前轮 R01+`secret_vault` 变异 5/5）；`typecheck:next` **0 错误**、`verify:ipc` **557/557**、`verify:arch` **368 文件 0 违规**、`build:next`（`main-DrhMwrX9.js`、`AgentTab-DWpjlg_K.js`、`SecurityTab-xDskl7oq.js`、`GeneralTab-DCVZS7Y-.js`、`ModelDialog-D7rA2F1n.js`）+ `verify-next-build` **OK**；全量 `npm test` **5337 项 / 157 suites：5336 通过 / 0 失败 / 1 预期跳过（55.5s；首次并发跑时 `ui7-interaction` 1 项 4s 抖动，单文件复跑 11/11 与无并发全量均绿）**；离线门禁 **105 文件 / 1074 Python + 19 Node = 1093/1093 ALL GREEN**；`test_doc_links` **3/3**、`test_status_consistency` **2/2**、`test_repo_hygiene` **3/3**；`build_next_app.sh --dry-run` 通过；`next_acceptance.txt` 仍为 `pending`。
 
 ### 此前快照（默认路径旧包，以下记录不包含本轮改动）
 
@@ -31,9 +32,9 @@
 
 | 维度 | 当前真相 | 说明 |
 | :--- | :--- | :--- |
-| **分支与远端** | `feat/frontend-pure-source` 本地已提交源码 `eb64ae5e`、`cae72887` 及交接文档；跟踪引用仍为 `bb9be30c`，未推送 | 分支交付按 [07 分支提交与交付流程](../development/07_分支提交与交付流程.md) 执行 |
+| **分支与远端** | `feat/frontend-pure-source` 本地已提交源码 `eb64ae5e`、`cae72887` 及 R04 同步修复与清点文档；跟踪引用仍为 `bb9be30c`，未推送 | 分支交付按 [07 分支提交与交付流程](../development/07_分支提交与交付流程.md) 执行 |
 | **正式已装包** | 记录值 `83258131…`（2026-12-23 本机 `~/Applications/` 未检出） | 严禁未经用户明确指令执行 `install_app.sh install` |
-| **隔离验证包** | 本轮实测 `ffa4e6e8`（源自 `eb64ae5e`），此前 `73c4aaa6`，默认旧包 `b6752198` | 分开保留；`ffa4e6e8` 不含 `cae72887`，包扫描未通过，仅用临时 HOME |
+| **隔离验证包** | 本轮未重编；留存 `ffa4e6e8`（源自 `eb64ae5e`），此前 `73c4aaa6`，默认旧包 `b6752198` | 分开保留；`ffa4e6e8` 不含 `cae72887` 与 R04 同步修复，包扫描未通过，仅用临时 HOME |
 | **验收门禁** | `product/scripts/next_acceptance.txt` = **`pending`**（正式入口拒绝 `rc=6`） | 真机 U5/U6 闭环与用户确认完成前严禁放行 |
 | **本地保留文件** | `reverse-engineering/`、`.zcode-site.json`、`website/tutorial/*` 等保持原状 | 禁止纳入 git 提交、删除或覆盖 |
 

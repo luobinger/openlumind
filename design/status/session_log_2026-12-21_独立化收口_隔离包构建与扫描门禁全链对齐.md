@@ -377,3 +377,16 @@ xcrun objdump --disassemble --start-address=0x1001afc5c --stop-address=0x1001afc
 - **修复**：新增 `isValidVaultSecretName`，重写 `buildCredentialRef` 为 `ol_model_<cleaned>_<8hex>`（防碰撞且 `<= 62` 字节）；`createIpcModelVaultPort.deleteSecret` 跳过非法旧名并幂等吞掉 `SECRET_VAULT_UNKNOWN`；编辑非法旧引用自动迁移；`saveCustomModelToGateway` 在网关成功但凭据库失败时仅对新建模型调用 `deleteCustomModel` 回滚。
 - **验证**：`typecheck:next` **0 错误**、`verify:ipc` **557/557**、`verify:arch` **368 文件 0 违规**、`build:next`（`main-BI845UMk.js`、`ModelDialog-aEj5CGu-.js`、`main-CPzptfiU.css`）+ `verify-next-build` **OK**；定向 5 文件 **58/58 通过**；隔离变异 2/2（`V1_allow_colon_in_ref`、`V2_remove_unknown_idempotent`）捕获转红。
 - **最终串行验证**：全量 `npm test` **5328 项 / 152 suites：5327 通过 / 0 失败 / 1 预期跳过（55.2s）**；离线门禁 `bash product/recon/run_offline.sh` **105 文件 / 1074 Python + 19 Node = 1093/1093 ALL GREEN**；`build_next_app.sh --dry-run` 通过；`next_acceptance.txt` 保持 `pending`；`git diff --check` 零错误。带密钥保存与跨源清密钥待下次集中打包时真机复验。
+
+## 15. 2026-12-23 R04 全设置逐字段清点与多窗口/跨页同步修复（未重编隔离包）
+
+- **清点文档**：新增 [`design/frontend-next/r04-settings-inventory.md`](../frontend-next/r04-settings-inventory.md)，覆盖全部 **20 个注册设置页签**（10 静态页 `SETTINGS_SEARCH_INDEX` + 10 宿主装配页 `SETTINGS_ITEM_INDEX`）与 `QuickSettings.tsx`。核实：全页零可见会员/付费入口；46 处只读缺口均诚实标为「未接入」；6 项隐藏保留项（其中 `notificationsEnabled`、`editor.terminalFontSize`、`editor.terminalLineHeight` 仍在消费）；3 项历史遗留未消费代理字段（`openlumind.general.v1.proxyEnabled/proxyUrl/proxyPort`，均已排除出桌面 mirror）；外观对照列统一保持「未执行」（缺日常正式版原图）。
+- **观察项登记（待原图核对）**：`voiceStyle`（`AgentTab` 3 档 vs `ChatComposer` 4 档 vs `chatOrchestrator.ts:443`）、`general.reset.detail` 未明列对话分区 3 项重置与冷启动 `system` vs 重置 `light`、`openlumind.locale` 跨窗口未挂全局监听。
+- **已修复缺陷（纯前端局部改动）**：
+  1. `generalPreferences.ts` 补齐 `openlumind.general.v1` / `openlumind.ui-zoom` 跨窗口 `storage` 监听（`windowTarget` 可注入，仅更新内存与 DOM 缩放、绝不回写 `storage` 或 `desktop.set`，`dispose()` 清理）。
+  2. `settingsPrefs.ts` 新增并导出 `subscribeSecuritySettings`，由 `writeSecuritySettings` 通知同 storage 同窗口订阅者并监听跨窗口 `storage` 事件；`AgentTab.tsx` 与 `SecurityTab.tsx` 均接入订阅，`AgentTab` 补齐 `securityPort?.onChange?.(next)`。
+- **新增测试与变异校验**：`product/app/test/next-r04-settings-parity.test.mjs`（9 项测试）覆盖 20 页分区与零会员边界、通用/编辑器 17 项/阅读与主题消费闭环、非法输入归一化、零明文脱敏与桌面 mirror 排除、`generalPreferences` 与 `subscribeSecuritySettings` 多窗口/同窗口同步、快捷键冲突抢占。定向 7 文件 **68/68 通过**；隔离副本 3/3 变异（禁用 `generalPreferences` `storage` 监听、禁用 `writeSecuritySettings` 通知、`maskSecretVaultItems` 泄漏 `value`）全部捕获转红。
+- **全量门禁实跑（无重编隔离包）**：
+  - `typecheck:next` **0 错误**、`verify:ipc` **557/557**、`verify:arch` **368 文件 0 违规**、`build:next`（`main-DrhMwrX9.js`、`AgentTab-DWpjlg_K.js`、`SecurityTab-xDskl7oq.js`、`GeneralTab-DCVZS7Y-.js`、`ModelDialog-D7rA2F1n.js`）+ `verify-next-build` **OK**。
+  - 全量 `npm test`：**5337 项 / 157 suites：5336 通过 / 0 失败 / 1 预期跳过（55.5s）**（注：首次与离线门禁并发运行时 `ui7-interaction.test.mjs` 出现 1 次 4s `.wb-quick` 超时抖动；单独复跑 `11/11` 通过，无并发重跑全量全绿）。
+  - 离线门禁 `run_offline.sh`：**105 文件 / 1074 Python + 19 Node = 1093/1093 ALL GREEN**；`test_doc_links` **3/3**、`test_status_consistency` **2/2**、`test_repo_hygiene` **3/3**；`build_next_app.sh --dry-run` 通过；`next_acceptance.txt` 保持 `pending`。

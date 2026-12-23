@@ -22,16 +22,16 @@
   "data_backup_dir": "~/openlumind-backups/pre-cutover-20261219-075448",
   "rollback_backup": "~/Applications/OpenLumind.app.bak-20261219-080104",
   "latest_session_log": "design/status/session_log_2026-12-21_独立化收口_隔离包构建与扫描门禁全链对齐.md",
-  "latest_session_title": "2026-12-23 R00 静态清点、ffa4e6e8 隔离包实测与 SECRET_VAULT_BAD_NAME 修复（cae72887）",
+  "latest_session_title": "2026-12-23 R04 全设置逐字段清点（20 页 + QuickSettings）与多窗口/跨页同步修复",
   "source_branch": "feat/frontend-pure-source",
   "active_worktree_branch": "feat/frontend-pure-source",
   "active_worktree_base_commit": "bb9be30c",
   "source_base_commit": "802732af",
   "latest_code_commit": "cae728872b08e14f01d4d9109a09012cd1737248",
-  "status_closeout_commit": "R00/R01 交接与 ffa4e6e8 实测记录随 cae72887 后的文档提交保存。仅本地提交，未推送。",
+  "status_closeout_commit": "R04 全设置清点文档与多窗口/跨页同步修复提交于 feat/frontend-pure-source，未推送、未重编隔离包。",
   "head_policy": "当前开发主线为 feat/frontend-pure-source（备份推送至 origin/feat/frontend-pure-source）；dev/origin/dev 维持 b46392ec，main/origin/main 维持冻结 6dc2a70e；正式验收标记 product/scripts/next_acceptance.txt 维持 pending（rc=6）。",
   "source_delivery": "本轮自定义模型与双布局实测见 original_app_parity，原版对照未验收。此前记录如下。已完成纯源码 Next 前端切链、UI U1–U5、审核 P1–P3、N04、U0 两批对照及修复、会话自动恢复、list_dir(\".\") 修复、补测续跑分段（7adcf740）、状态文档归档瘦身（8dd9f317）、git(action=\"worktree\")（cc96f8f1）、独立性扫描三项 fail-closed 增强（4c6353f3/304fee95）、terminal.keys 与 browser 18 项新增动作（41b676a8/5598c6e0/2eac6307）、search glob/context（954a2ccb）、worktree/probe_env/download_file（0bab4b7e）、QuickOpenDialog/Sidebar aria-modal（4d58970c/811af5e0）、隔离包 3203f9dd 与全面测试，以及 extraCatalogTools 6 项高频工具接通（92=23/19/50）；未重装正式版。",
-  "source_vs_installed": "最新代码已提交为 cae72887（前序 eb64ae5e）。本轮实测隔离包 ffa4e6e8 源自 eb64ae5e，不含 cae72887，包内扫描仍有 24 阻断（22 PyInstaller + 2 @0x1afc68 ARM64 指令碰撞）。默认路径 b6752198 与历史 73c4aaa6 未覆盖。正式包 83258131 本机常用路径未检出。正式门禁 pending。",
+  "source_vs_installed": "最新代码含 cae72887（SECRET_VAULT_BAD_NAME 修复）与本轮 R04 多窗口/跨页同步修复，未重编隔离包。现有留存隔离包 ffa4e6e8 源自 eb64ae5e，不含 cae72887 与 R04，包内扫描仍有 24 阻断（22 PyInstaller + 2 @0x1afc68 ARM64 指令碰撞）。默认路径 b6752198 与历史 73c4aaa6 未覆盖。正式包 83258131 本机常用路径未检出。正式门禁 pending。",
   "branch_freeze": {
     "since": "2026-12-15",
     "scope": [
@@ -75,13 +75,13 @@
   "archived_handoff_snapshot": "design/archive/status_snapshots/HANDOFF_pre_slim_2026-12-23.md",
   "latest_verified_measurements": {
     "verified_at": "2026-12-23",
-    "commit": "cae72887 (frontend & tests; ffa4e6e8 isolated bundle verified from eb64ae5e without rebuild)",
-    "targeted_contract_tests": "next-r01-model-parity + next-ui-phase4 + models-runtime-sync + models-agentbar + next-component-lifecycle: 58/58 passed; 5/5 isolated mutations caught (3 R01 + 2 secret_vault); prior Rust/contract results retained",
-    "npm_test": "5328 tests / 152 suites / 5327 passed / 0 failed / 1 skipped (55.2s, requires explicit A-track fixture)",
+    "commit": "R04 settings sync & inventory (on top of 68815eed / cae72887; ffa4e6e8 bundle NOT rebuilt per user instruction)",
+    "targeted_contract_tests": "next-r04-settings-parity + settings-page + settings-search-next + settings-item-search + security-approval-settings + preferences-storage + desktop-ecosystem: 68/68 passed; 3/3 isolated R04 mutations caught (prior R01+vault: 58/58 & 5/5 mutations)",
+    "npm_test": "5337 tests / 157 suites / 5336 passed / 0 failed / 1 skipped (55.5s, requires explicit A-track fixture; first concurrent run hit 1x 4s .wb-quick flake in ui7-interaction, standalone 11/11 and clean full run both green)",
     "typecheck_next": "0 errors",
     "verify_ipc": "557/557 (77 modules, 0 cycles, 0 drift)",
     "verify_arch": "368 files / 0 violations",
-    "build_next": "OK main-BI845UMk.js, ModelDialog-aEj5CGu-.js, main-CPzptfiU.css (verify-next-build OK). ffa4e6e8 bundle built from eb64ae5e (main-DyhKUClM.js, ModelDialog-DvpFilQu.js, main-CPzptfiU.css); cae72887 not yet rebuilt per user instruction.",
+    "build_next": "OK main-DrhMwrX9.js, AgentTab-DWpjlg_K.js, SecurityTab-xDskl7oq.js, GeneralTab-DCVZS7Y-.js, ModelDialog-D7rA2F1n.js (verify-next-build OK). ffa4e6e8 bundle still built from eb64ae5e; cae72887 and R04 not yet rebuilt per user instruction.",
     "isolated_bundle_ffa4e6e8": {
       "built_from_commit": "eb64ae5e6bcc9f8808315ef722fd833acad74418",
       "bundle_path": "product/app/target-next/parity-20261223-ffa4e6e8/OpenLumind Next.app",
@@ -1011,10 +1011,29 @@
     "instance_closed": true,
     "release_gate": "pending",
     "next": [
-      "R00 同场景原版采集及双向清点",
-      "R01 M01–M09 补差",
+      "集中重编隔离包复验 cae72887（带密钥保存/跨源清密钥）与 R04 多窗口同步修复",
+      "R00 同场景原版采集及双向清点（需日常正式版）",
       "复核包内扫描，保留现有门禁",
-      "R02–R08 含 20 个 Next 设置入口及原版独有项"
-    ]
+      "R02–R08 其余界面逐屏复刻"
+    ],
+    "r04_settings_inventory": {
+      "doc": "design/frontend-next/r04-settings-inventory.md",
+      "test": "product/app/test/next-r04-settings-parity.test.mjs",
+      "pages_covered": 20,
+      "quick_settings_covered": true,
+      "readonly_gaps": 46,
+      "hidden_preserved": 6,
+      "legacy_unconsumed_fields": [
+        "openlumind.general.v1.proxyEnabled",
+        "openlumind.general.v1.proxyUrl",
+        "openlumind.general.v1.proxyPort"
+      ],
+      "fixed_defects": [
+        "generalPreferences.ts cross-window storage listener (GENERAL_SETTINGS_KEY / UI_ZOOM_KEY, no echo writes, dispose cleanup)",
+        "settingsPrefs.ts subscribeSecuritySettings + AgentTab/SecurityTab same-window & cross-window sync + AgentTab securityPort?.onChange?.(next)"
+      ],
+      "visual_parity": "not_run (missing installed official app screenshots)",
+      "bundle_rebuilt": false
+    }
   }
 }

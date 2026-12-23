@@ -8,7 +8,7 @@ source_of_truth: product/app/src-next/
 
 本专区是 OpenLumind 前端纯源码化重构（`product/app/src-next/`，分支 `feat/frontend-pure-source`）的独立权威文档集，配套决策记录见 [ADR-009](../decisions/ADR-009_pure-source-frontend-microkernel.md)。
 
-**当前复刻任务**　先读[原版界面复刻方案与执行交接](original-app-parity.md)与[R00 静态基准与入口清点表](r00-baseline-inventory.md)，按 R00–R08 分工。当前已完成 R00 静态清点与 R01 自定义模型六项已知差异补差，缺日常正式版实机截图，整机像素对照仍未验收。
+**当前复刻任务**　先读[原版界面复刻方案与执行交接](original-app-parity.md)、[R00 静态基准与入口清点表](r00-baseline-inventory.md)与[R04 全设置逐字段清点与消费者矩阵](r04-settings-inventory.md)，按 R00–R08 分工。当前已完成 R00 静态清点、R01 自定义模型六项补差（含 `cae72887` 凭据名修复）以及 R04 全 20 个设置页 + `QuickSettings` 逐字段清点与多窗口/跨页同步修复，缺日常正式版实机截图，整机像素对照仍未验收。
 
 **隔离桌面版需求与规划**　先读[隔离桌面版需求与验收](next-requirements.md)，再按[开发计划](next-development-plan.md)核对候选包，用同一份求和项目记录从聊天到文件、测试与重启的实际结果。下方各批次记录只描述对应时点。
 
