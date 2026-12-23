@@ -139,7 +139,7 @@
 }
 .wb-brand-mark::before { flex:none; }
 .wb-brand-mark span { overflow-wrap:anywhere; }
-.wb-welcome p { max-width:min(100%,34ch); font:400 14px/1.7 var(--ol-ui); margin:0 auto 24px; }
+.wb-welcome p { max-width:min(100%,42ch); font:400 14px/1.7 var(--ol-ui); margin:0 auto 24px; text-wrap:balance; }
 .wb-welcome-actions { display:flex; align-items:center; justify-content:center; gap:10px; margin-top:8px; flex-wrap:wrap; }
 .wb-welcome-actions button { height:40px; gap:6px; padding:8px 18px; font:500 13px/18.57px var(--ol-ui); border-radius:8px; }
 .wb-welcome-actions .wb-primary { border:1px solid transparent; background:var(--wb-send-bg); color:var(--wb-send-fg); box-shadow:var(--ol-shadow); }
@@ -307,3 +307,11 @@
 .wb-tool-body, .wb-preview { overflow-wrap:anywhere; }
 .wb-tool-body > *, .wb-preview [data-testid=workflow-panel] { min-width:0; }
 [data-testid=workflow-panel] :is(select,textarea,pre) { max-width:100%; }
+.wb-model-options > button { display:flex; align-items:center; gap:6px; width:100%; white-space:nowrap; }
+.wb-model-options > button .ol-solar-icon, .wb-model-options > button svg { flex:none; }
+.wb-model-options .wb-model-note { font-size:12px; line-height:1.4; color:var(--ol-muted); overflow-wrap:anywhere; }
+.wb-model-options .wb-model-note button { display:inline; color:var(--ol-ink); text-decoration:underline; text-underline-offset:2px; white-space:nowrap; }
+.wb-git-diff-head { display:flex; flex-direction:column; gap:4px; min-width:0; }
+.wb-git-diff-title { display:flex; align-items:center; justify-content:space-between; gap:6px; min-width:0; font-size:11px; color:var(--ol-muted); font-family:var(--ol-mono); }
+.wb-git-diff-title > span:first-child { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.wb-git-diff-actions { display:flex; flex-wrap:wrap; align-items:center; gap:3px; }

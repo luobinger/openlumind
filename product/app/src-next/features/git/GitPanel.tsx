@@ -635,19 +635,22 @@ function GitPanelContent({ store: externalStore, root, onCloned, onOpenFile }: G
       {snap.selectedDiff && (
         <>
           <Separator />
-          <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "6px" }}>
-              <div style={{ fontSize: "11px", color: "var(--ol-muted)", fontFamily: "var(--ol-mono)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                Diff: {snap.selectedDiff.rel} ({snap.selectedDiff.staged ? "Staged" : "Working"})
+          <div style={{ display: "flex", flexDirection: "column", gap: "5px", minWidth: 0 }}>
+            <div className="wb-git-diff-head">
+              <div className="wb-git-diff-title" title={`Diff: ${snap.selectedDiff.rel} (${snap.selectedDiff.staged ? "Staged" : "Working"})`}>
+                <span>Diff: {snap.selectedDiff.rel}</span>
+                <span style={{ flexShrink: 0, opacity: 0.85 }}>
+                  {snap.selectedDiff.staged ? "Staged" : "Working"}
+                </span>
               </div>
-              <div style={{ display: "flex", gap: "4px", flexShrink: 0 }}>
+              <div className="wb-git-diff-actions">
                 {onOpenFile && (
                   <Button
                     type="button"
                     size="sm"
                     variant="ghost"
                     onClick={() => onOpenFile(snap.selectedDiff!.rel)}
-                    style={{ fontSize: "10px", padding: "1px 5px", height: "auto" }}
+                    style={{ fontSize: "10.5px", padding: "1px 6px", height: "auto" }}
                   >
                     在编辑器打开
                   </Button>
@@ -657,7 +660,7 @@ function GitPanelContent({ store: externalStore, root, onCloned, onOpenFile }: G
                   size="sm"
                   variant="ghost"
                   onClick={() => void store.loadFileHistory(snap.selectedDiff!.rel).catch(() => {})}
-                  style={{ fontSize: "10px", padding: "1px 5px", height: "auto" }}
+                  style={{ fontSize: "10.5px", padding: "1px 6px", height: "auto" }}
                 >
                   历史
                 </Button>
@@ -666,7 +669,7 @@ function GitPanelContent({ store: externalStore, root, onCloned, onOpenFile }: G
                   size="sm"
                   variant="ghost"
                   onClick={() => void store.loadBlame(snap.selectedDiff!.rel).catch(() => {})}
-                  style={{ fontSize: "10px", padding: "1px 5px", height: "auto" }}
+                  style={{ fontSize: "10.5px", padding: "1px 6px", height: "auto" }}
                 >
                   Blame
                 </Button>
@@ -676,7 +679,7 @@ function GitPanelContent({ store: externalStore, root, onCloned, onOpenFile }: G
                   variant="ghost"
                   aria-label="关闭差异"
                   onClick={() => store.clearDiff()}
-                  style={{ fontSize: "10px", padding: "1px 5px", height: "auto" }}
+                  style={{ fontSize: "10.5px", padding: "1px 6px", height: "auto" }}
                 >
                   关闭
                 </Button>
@@ -690,10 +693,11 @@ function GitPanelContent({ store: externalStore, root, onCloned, onOpenFile }: G
                 border: "1px solid var(--ol-line)",
                 background: "var(--ol-card)",
                 fontFamily: "var(--ol-mono)",
-                fontSize: "11px",
+                fontSize: "10.5px",
                 lineHeight: 1.5,
                 maxHeight: "220px",
                 overflow: "auto",
+                whiteSpace: "pre",
               }}
             >
               {snap.diffLoading ? (

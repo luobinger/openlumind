@@ -381,12 +381,15 @@ function EditorPanelInner({
         monacoRef.current = monaco;
 
         const monacoTheme = themeRef.current === "dark" ? "vs-dark" : "vs";
+        const initPrefs = preferencesRef.current;
+        const initWidth = containerRef.current.clientWidth;
         const instance = monaco.editor.create(containerRef.current, {
           value: "",
           language: "plaintext",
           theme: monacoTheme,
           automaticLayout: true,
-          ...monacoOptions(preferencesRef.current),
+          ...monacoOptions(initPrefs),
+          minimap: { enabled: initPrefs.minimap && (initWidth === 0 || initWidth >= 760) },
           lineNumbers: "on",
           scrollBeyondLastLine: false,
         });
@@ -620,6 +623,8 @@ function EditorPanelInner({
         if (typeof ResizeObserver !== "undefined" && containerRef.current) {
           resizeObserver = new ResizeObserver(() => {
             instance.layout();
+            const w = containerRef.current?.clientWidth ?? 0;
+            instance.updateOptions({ minimap: { enabled: preferencesRef.current.minimap && (w === 0 || w >= 760) } });
           });
           resizeObserver.observe(containerRef.current);
         }
@@ -672,7 +677,8 @@ function EditorPanelInner({
   useEffect(() => {
     if (phase !== "monaco") return;
     const instance = editorRef.current;
-    instance?.updateOptions(monacoOptions(preferences));
+    const w = containerRef.current?.clientWidth ?? 0;
+    instance?.updateOptions({ ...monacoOptions(preferences), minimap: { enabled: preferences.minimap && (w === 0 || w >= 760) } });
     instance?.getModel()?.updateOptions({ tabSize: preferences.tabSize });
   }, [phase, preferences]);
 
