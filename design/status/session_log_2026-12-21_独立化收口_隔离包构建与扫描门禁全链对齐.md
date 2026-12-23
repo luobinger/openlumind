@@ -95,3 +95,68 @@ source_of_truth: design/status/current.json
   1. 使用独立临时 `TEST_HOME` 启动隔离包 `OpenLumind Next.app` 执行真机试驾与逐项验收清单核对（严禁污染 `~/.openlumind/` 与 `~/Library/Application Support/ai.openlumind`）。
   2. 如需将 `--phase bundle` 收敛至 `rc=0`，单开独立审计增强单（Brotli 压缩资产解压扫描 + RFC 7932 静态词典精确块 SHA-256 识别），无需改动业务源码或重编。
   3. 由用户拍板 `task_create.scope` 产品语义与后续工具面排期；在所有真机验收项与用户确认完成前，保持 `next_acceptance.txt = pending` 与正式版 `83258131…` 不动。
+
+## 8. N01 / N02 第一批开发与验收（2026-12-21，工作树）
+
+以下记录补充第 1–7 节的历史快照。基线为 `feat/frontend-pure-source` 的 `b804f34e`。进场时已有计划、需求、前端文档索引和未跟踪的 `product/app/target-next/`。原包保留，临时验证目录位于 `product/app/target/next-n01.Z3jMnx/`。使用 macOS 27.3 arm64、独立 HOME、回环 SSE 上游，无真实模型或外部凭据。
+
+### N01 候选核对
+
+原包为第 5 节路径，标识 `ai.openlumind.next`，协议 `openlumind-next`，四项均为 arm64。深度严格验签通过，签名为 Lumind Local Signing。侧车清单未提供源码提交，原包版本待核。
+
+| 原包 Contents/MacOS | SHA-256 |
+|---|---|
+| lumind-ide | `cb3f7f90061767d4c1dc8d0a65351cc0c410b2d5a8c895cc0bce3f940243eb9e` |
+| automation-server | `bafac45ef3d5cdde656e6404ed7f85534aa539097a143781f982e28ae2dc45b8` |
+| openlumind-brain | `dbf90bdcc6b223ae4b166722b681262a9b269d768dc59e361b9c557e5b8cfa86` |
+| openlumind-browser-host | `c7a9c6fb1033a163822ae3965cd44ad6260bb286eefbcebe47aa0e141559b8d7` |
+
+- `target-next/binaries` 的三项均匹配构建回执，资源核验通过（1,458 文件、92 工具、116 技能、510 知识片段）。默认目录三项哈希均不同。传入原包、隔离侧车、目标目录、扩展目录、第 4 节规则及原始构建时间后，扫描退出 1，27 阻断，缺失与部分覆盖均为 0。人工归因见第 4 节，未增加豁免。
+- 两套不同侧车的夹具原来预检返回 0。修复后完整打包与预检对不匹配目录返回 2，单独构建或验侧车仍支持自定义目录。扫描显式接收打包目录。预检搭配 `--build-sidecars` 不再执行构建。
+- 主进程 29805 的 HOME 为临时目录下的 `.openlumind-next`，AppData 位于其 `Library/Application Support/ai.openlumind.next`。网关进程链 29805 → 29813 → 29814，`18787/health` 返回托管状态与 PID 29814。浏览器桥环境配置 18630，未启动桥。关窗 1 → 0，网关保留。按 PID 发 Reopen 后窗口恢复至 1。菜单退出后上述进程与监听均消失。
+- 自有监听 31141 占用 18787 时，第二次启动 31147 弹出端口占用说明。确认后应用退出，31141 仍在，8787 无监听。测试随后释放 31141。
+
+### N02 求和对照
+
+按[需求第 2 节](../frontend-next/next-requirements.md)准备 `sum-case/`。初始 `node --test sum.test.mjs` 发现 1、失败 1，差值为 −1，期望 5。以下文件摘要均为 SHA-256 前 12 位。测试 `6324b50a9a86`，无关文件 `1cd263f11026`，初始函数 `a463f33bed76`。
+
+原包通过原生选择器打开项目。回环夹具初次误用 Chat Completions 格式响应 Responses 请求导致 502。夹具改为对不支持的协议返回 404 后，新会话 Ask 实收 0 工具，显示减法原因。Plan 实收 17 工具，`n02-read` 在 PreToolUse 失败，仍显示执行方案入口。三文件未变。原包不计入修复后通过项。
+
+[求和回归](../../product/app/test/p3-loopback-e2e.test.mjs)中会话 `n02-sum` 接入实际 Code Map 引擎后，旧实现报 `unknown code-map turn`。编排器只调用 prepare 和 bind，工具携带的 turnId 从未在宿主登记。现在通过 run 登记并结束每轮，携带 host-v1，避免网关重复注入。实测 5 个独立轮次、1 次 SessionStart。Ask 零工具，Plan 的 `sum_read` 只读，跨会话确认被拒，`sum_reject` 未派发。批准后 `sum_edit` → CHECK_MISSING → `sum_test`，再改 `sum_again` → CHECK_STALE → `sum_retest`。两次均在项目根跑指定命令，发现 1、通过 1、失败 0，最终 verified。测试和无关文件未变。
+
+**R04 失败，转 N04**　已显式登记根目录和命令的账本能拦截空跑、全跳过、失败报告配退出码 0 和异目录结果。聊天入口未登记同一约束。在求和回归隔离副本中，拒绝后新增 `other/sum.test.mjs`，只含一项无关的通过测试。仅把 bash 的 cwd 从 `.` 改成 `other`，保持原提示和命令，首轮批准后竟得到 `allow=true, verification=verified, missingChecks=[]`。复验须证明该场景被阻止，回到指定目录实测后才放行，同时保留合法子项目的显式目录。
+
+### 修复后桌面复验与交接
+
+临时副本 `check/` 从当前工作树复制受版本控制的产品文件，沿用核过回执的三项隔离侧车并放入副本的 Tauri 默认目录。构建前补取 Cargo.lock 锁定依赖，离线编译。临时包 `build/release/bundle/macos/OpenLumind Next.app` 为 ad-hoc 签名，深度严格验签通过。主程序 SHA-256 为 `965f33a8536d1f505b89122fa7bd5ec53c9f903ee3fb3e151666d1d0ed05b7ca`，编排器源码与当前文件均为 `0ed95a47e4d25fdd166784df5da969c64bd2784ccba0bc5b515fb7bba7d59c82`。打包脚本最后的扫描仍退出 1（88 命中、27 阻断），未判定通过。该包仅作隔离复验，保留原包不动。
+
+| 序号 | 原生窗口与受控上游，进程 76672，会话前缀 `sess_edd48ee5` | 判定 |
+|---|---|---|
+| 01 | 原生选择器打开 sum-case，Ask 为 0 工具，Plan 为 17 工具，`n02-read` 显示 executed，能查看原函数与执行方案按钮。键入提示中的双短横线在界面显示为长横线，方案和实际命令仍为双短横线。 | 读取通过，输入标点待核 |
+| 02 | 选择执行方案后 Agent 收到 31 工具，独立弹出写审批。拒绝 `n02-reject-edit` 后显示 denied，三项摘要未变。 | 通过 |
+| 03 | 再次发送，批准 `n02-edit` 后函数摘要变为 `2e9b70b5f689`。模型先报完成，下一请求出现 CHECK_MISSING。批准 `n02-test`，根目录执行 `node --test sum.test.mjs`，回执 pass 1、fail 0。 | 通过 |
+| 04 | 批准 `n02-again` 后摘要为 `af3d5c8c2aa8`。旧结果触发 CHECK_STALE，`n02-retest` 同目录同命令，再次 pass 1、fail 0。界面保留“上次已经通过。已复验。”，两次中间态是否明确提示待验证尚未取证。 | 复验通过，展示待核 |
+| 05 | 菜单退出再启动 77242。项目与 N02 模型恢复，默认选中新会话。手选原会话能查看读、拒绝、写和测试结果。上游仍为 13 请求，Pre/Post 各 5 次，三个文件修改时间不变。菜单退出后 18787 释放，测试上游已结束。 | R05 自动恢复失败，手动回读通过 |
+
+`verify:next` 退出 0，相关 Node 测试 119/119，侧车 Python 9/9。离线首轮临时路径含 target 被文档扫描器忽略，改用项目内独立临时路径后 105 文件、1092/1092。全量 npm test 退出 1，5231 项中 5187 通过、8 项因缺独立 Chromium 失败、36 跳过。未实测真实模型和布局切换，正式标记 pending。临时编译缓存、隔离 HOME 与验证包留在本节临时目录，未纳入版本控制。
+
+## 9. Next 第一阶段界面重构（2026-12-23，工作树）
+
+基线为 `feat/frontend-pure-source` @ `b804f34e`，本节改动尚未提交。范围对照[界面重构计划](../frontend-next/ui-refactor-plan.md)与[Next 需求](../frontend-next/next-requirements.md)，优先处理设置、编辑器模式和智能体模式的可操作链路。
+
+### 设置、编辑器与智能体
+
+- 设置核心页补齐真实控件与持久化：常规语言/区域/时间线等偏好；外观主题、阅读、布局、缩放；编辑器字体与显示、自动处理；智能体语气、审批、风险预审、实时跟随、Git、署名、连接权限、工作流、工作树与提醒；隐私与安全审批模式和高危命令拦截。设置搜索索引按实际渲染行和分组顺序排列，并过滤隐藏项。
+- 编辑器设置项已接到 Monaco/终端消费者：自动保存、关键字拼写修正、中文标识符翻译、灰字补全与终端回滚行数均从真实偏好读取；模型补全与翻译经当前网关的辅助调用端口，未配置模型时静默不执行。
+- 智能体运行链路读取真实偏好：审批与风险预审进入编排器；Git 档位与提交署名进入工具分发；MCP 逐服务策略与宿主 `readOnlyHint` 进入门禁；动态工作流提示指向真实 `run_subagent.tasks`（单次最多 4 项，可多轮派发），并在智能体团队关闭时禁用；工作树、断流草稿、定时槽与每日提醒卡从真实端口读取。
+
+### 产品边界与隐藏保留
+
+- Next 不引入会员系统。静态检索 `product/app/src-next/` 未见可见账户、会员、套餐、余额、充值、账单、账户用量或广告模式入口；后续若发现越界内容先隐藏并保留源码，不物理删除。对话输入区的上下文 token 用量指示器保留。
+- 智能体页「新任务」策略由 `SHOW_UNWIRED_NEW_TASK_POLICY=false` 暂时隐藏，偏好字段、类型、持久化和原界面源码保留；编辑器额外终端字号/行高由 `SHOW_NEXT_ONLY_TERMINAL_ROWS=false` 隐藏并保留消费；常规页后台系统通知、关闭窗口隐藏到后台和导入本机偏好隐藏并保留源码。相应搜索索引同步过滤，避免从搜索重新露出未接线入口。
+
+### 验证
+
+- 相关 Node 定向回归 74/74，拆分后的守卫回归 38/38；`npm run typecheck:next` 0 错误；`verify:ipc` 557/557；`verify:arch` 346 文件 0 违规；`verify-next-build` 通过。`verify:independence` 因当前环境未设置外部规则文件 `OPENLUMIND_INDEPENDENCE_RULES` 阻塞。
+- `npm test` 共 5245 项：5202 通过、8 项因缺独立 Chromium 可执行文件失败、35 跳过、0 项其它失败。`bash product/recon/run_offline.sh` 为 105 文件、1073 Python + 19 Node = 1092/1092 ALL GREEN。
+- 真实桌面端、真实模型与视觉逐项复验仍未执行；8 项浏览器交互待补独立 Chromium 后复跑。正式安装、`next_acceptance.txt`、`dev`/`main` 与远端均未改动。
