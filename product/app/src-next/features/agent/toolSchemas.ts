@@ -5,6 +5,7 @@
  */
 import { skillReadDenial } from "../../core/security/skillReadPolicy";
 import { LIST_DIR_MAX_DEPTH } from "./listDirTool";
+import { EXTRA_CATALOG_TOOL_NAMES, extraCatalogToolSchema } from "./extraCatalogTools";
 import { BROWSER_READ_ACTIONS, isGitReadCall, isWorktreeReadCall } from "./toolClassification";
 import { DEFAULT_PAGE_LINES, MAX_READ_OFFSET, WHOLE_FILE_LINES } from "./readFilePage";
 import { SEARCH_DEFAULT_HEAD, SEARCH_MAX_CONTEXT, SEARCH_MAX_HEAD, SEARCH_OUTPUT_MODES } from "./projectSearch";
@@ -103,6 +104,7 @@ function subagentFields(): Fields {
 }
 
 export function staticToolSchema(name: string, actions: readonly string[] | undefined, gatewayMode: string) {
+  if (EXTRA_CATALOG_TOOL_NAMES.has(name)) return extraCatalogToolSchema(name, gatewayMode);
   const plan = gatewayMode === "plan";
   const schema = (description: string, properties: Fields, required: string[] = [], constraints: Schema = {}) => ({
     type: "function",

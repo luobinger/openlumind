@@ -18,6 +18,7 @@
 
 import { skillReadDenial } from "../../core/security/skillReadPolicy";
 import { BROWSER_DOM_ACTIONS, validateBrowserDomArgs } from "./browserDomActions";
+import { EXTRA_CATALOG_CONTRACTS, EXTRA_CATALOG_TOOL_NAMES, checkExtraCatalogTool } from "./extraCatalogTools";
 import { MACHINE_PROBE_ACTIONS } from "./machineTool";
 import { staticToolSchema } from "./toolSchemas";
 import { validateAgentTaskArgs } from "./agentTaskStore";
@@ -114,6 +115,7 @@ const BROWSER_CATALOG_ACTIONS = Object.freeze([
  * 不在表里的目录项按「缺失」处理，不下发、能力门禁拒绝。
  */
 export const WIRED_TOOL_CONTRACTS: Readonly<Record<string, ToolContractEntry>> = Object.freeze({
+  ...EXTRA_CATALOG_CONTRACTS,
   advisor: {
     name: "advisor",
     status: "complete",
@@ -648,7 +650,7 @@ const IMPLEMENTED_TOOL_NAMES: ReadonlySet<string> = new Set([
   "create_directory", "create_project_dir",
   // 命令 / 网络 / 子代理 / 机器探针
   "cmd", "bash", "pwsh", "run_cmd", "run_command", "shell", "exec_command", "task_run_capture",
-  "web_search", "web_fetch", "download_file", "run_subagent", "subagent", "machine", "probe_env", "worktree",
+  "web_search", "web_fetch", "download_file", "run_subagent", "subagent", "machine", "probe_env", "worktree", ...EXTRA_CATALOG_TOOL_NAMES,
   "agent_artifact_probe", "search_tools",
   // 新增优先接通项
   "terminal", "fs", "mcp_server", "git", "lsp", "update_plan", "enter_plan_mode", "exit_plan_mode",
@@ -1141,6 +1143,7 @@ export function checkToolCapability(
   if (type === "worktree") return checkWorktree(normalized, context);
   if (type === "probe_env") return checkProbeEnv(normalized, context);
   if (type === "download_file") return checkDownloadFile(normalized, context);
+  if (EXTRA_CATALOG_TOOL_NAMES.has(type)) return checkExtraCatalogTool(type, normalized, context.gatewayMode);
   if (type === "lsp") return checkLsp(normalized);
   if (type === "enter_plan_mode" || type === "exit_plan_mode") {
     const exit = type === "exit_plan_mode";

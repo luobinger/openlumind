@@ -314,6 +314,10 @@ export const READ_ONLY_TOOL_TYPES = new Set([
   "knowledge_search",
   "web_search",
   "web_fetch",
+  "package_search",
+  "developer_community_search",
+  "repo",
+  "lookup",
   "read_archive_entry",
   "read_table_file",
   "tabular",
@@ -760,7 +764,7 @@ export function hasLocalSideEffect(
   if (AGENT_TASK_TOOL_NAMES.has(normalized)) {
     return !AGENT_TASK_READ_TOOL_NAMES.has(normalized);
   }
-  if (normalized === "fs" || normalized === "download_file") return true;
+  if (normalized === "fs" || normalized === "download_file" || normalized === "create_project" || normalized === "notebook_edit") return true;
   if (normalized === "worktree") return !isWorktreeReadCall(call);
   if (normalized === "mcp_server") return !isMcpServerReadCall(call);
   if (EXTRA_WRITE_TOOL_TYPES.has(normalized)) {
@@ -805,7 +809,7 @@ export function hasLocalWriteFlag(
   if (AGENT_TASK_TOOL_NAMES.has(normalized)) {
     return !AGENT_TASK_READ_TOOL_NAMES.has(normalized);
   }
-  if (normalized === "fs" || normalized === "download_file") return true;
+  if (normalized === "fs" || normalized === "download_file" || normalized === "create_project" || normalized === "notebook_edit") return true;
   if (normalized === "worktree") return !isWorktreeReadCall(call);
   if (normalized === "mcp_server") return !isMcpServerReadCall(call);
   if (EXTRA_WRITE_TOOL_TYPES.has(normalized)) {

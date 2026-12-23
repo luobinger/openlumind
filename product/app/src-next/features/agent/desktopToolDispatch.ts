@@ -49,6 +49,7 @@ import { createDefaultAgentTaskStoragePort, type AgentTaskStoragePort } from "./
 import { handleAgentTaskTool } from "./taskToolHandlers";
 import { handleReadFile } from "./readFilePage";
 import { resolveDynamicMcpCall } from "./toolContract";
+import { EXTRA_CATALOG_TOOL_NAMES, handleExtraCatalogTool, type DesktopKnowledgeIpcPort } from "./extraCatalogTools";
 import { handleProjectSearch } from "./projectSearch";
 import {
   buildAskUserAnswers,
@@ -90,6 +91,7 @@ export interface DesktopToolIpcPorts {
     Partial<Pick<FullIpcClient["tasks"], "list" | "taskCancelCapture" | "taskCancelStaleCaptures">>;
   readonly ai: Pick<FullIpcClient["ai"], "webSearch" | "webFetch">;
   readonly net?: Partial<Pick<FullIpcClient["net"], "downloadFile">>;
+  readonly knowledge?: DesktopKnowledgeIpcPort;
   readonly machine: Pick<FullIpcClient["machine"], "probeCommand">;
   readonly envProbe?: Partial<Pick<FullIpcClient["envProbe"], "probeEnv">>;
   readonly coreZone?: Pick<FullIpcClient["coreZone"], "realpath">;
@@ -136,6 +138,7 @@ export function createDefaultDesktopToolIpcPorts(): DesktopToolIpcPorts {
     tasks: ipc.tasks,
     ai: ipc.ai,
     net: ipc.net,
+    knowledge: ipc.knowledge,
     machine: ipc.machine,
     envProbe: ipc.envProbe,
     coreZone: ipc.coreZone,
@@ -1102,6 +1105,9 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
         }
 
         default: {
+          if (EXTRA_CATALOG_TOOL_NAMES.has(toolName)) {
+            return await handleExtraCatalogTool({ knowledge: options.ipcPorts.knowledge, files: options.ipcPorts.files }, { operationId, toolName, call, raw, resolvePath: (p) => resolveWorkspacePath(p, workspaceRoot), ok: (c, o) => makeSuccessReceipt(operationId, toolName, call, c, o), fail: (code, msg, o) => makeFailedReceipt(operationId, toolName, call, code, msg, o) });
+          }
           const helpers = {
             operationId,
             toolName,

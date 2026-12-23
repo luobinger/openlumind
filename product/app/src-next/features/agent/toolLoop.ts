@@ -185,7 +185,7 @@ function toAgentToolCall(
 // 参数和分发器执行的不是同一个。终端动作/别名与增删清单在 toolClassification 统一维护，
 // 字段顺序按 handler 的 pick 优先级排列（见 toolClassification.TERMINAL_*_KEYS）。
 const TARGET_ALIAS_KEYS = [
-  "path", "file_path", "filePath", "target_file", "root", "dir", "directory", "target_dir",
+  "path", "file_path", "filePath", "notebook_path", "target_file", "root", "dir", "directory", "target_dir",
   "search_directory", "search_path", "archivePath", "archive_path", "dest", "destination",
   "outDir", "out_dir", "bodyPath", "body_path", "cwd",
 ] as const;
@@ -198,7 +198,7 @@ const URL_KEY_EXACT = new Set([
   "targeturl", "apiurl", "serverurl", "remote", "remoteurl", "sourceurl", "downloadurl", "uploadurl",
 ]);
 const PATH_KEY_EXACT = new Set([
-  "path", "paths", "file", "files", "filename", "filepath", "filepaths", "sourcefile", "destfile",
+  "path", "paths", "notebookpath", "file", "files", "filename", "filepath", "filepaths", "sourcefile", "destfile",
   "root", "dir", "directory", "cwd", "dest", "destination", "outdir", "out", "source", "src", "dst",
   "folder", "foldername", "workdir", "workingdir", "basedir", "basepath", "projectdir",
   "searchdirectory", "searchpath", "targetdir", "targetfile", "archivepath", "bodypath", "entrypath",

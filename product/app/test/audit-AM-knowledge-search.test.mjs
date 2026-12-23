@@ -231,10 +231,10 @@ test("AM contract: knowledge_search is partial/read-only, advertised only in age
   );
   assert.equal(report.partial.includes("knowledge_search"), true);
   assert.equal(report.missing.includes("knowledge_search"), false);
-  // 本地语料查询不等于 lookup，不能借工具检索加载缺失项。
-  assert.equal(report.missing.includes("lookup"), true);
+  // lookup 已单独接通 17 个免密钥公共只读源（partial），与本地 knowledge_search 各自独立。
+  assert.equal(report.partial.includes("lookup"), true);
   assert.equal(report.partial.includes("search_tools"), true);
-  assert.equal(WIRED_TOOL_CONTRACTS.lookup, undefined);
+  assert.equal(WIRED_TOOL_CONTRACTS.lookup.status, "partial");
   assert.equal(WIRED_TOOL_CONTRACTS.search_tools.requires, "loadable");
 
   const agentPlan = buildToolRequestPlan({ gatewayMode: "agent" });

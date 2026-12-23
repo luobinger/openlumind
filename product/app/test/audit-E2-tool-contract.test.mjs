@@ -652,9 +652,9 @@ test("BC63: an Agent MCP snapshot cannot grant dynamic tools to Plan, Ask or sub
 test("E2 contract: plan/ask modes and settings narrow the advertised tool set", () => {
   const plan = buildToolRequestPlan({ gatewayMode: "plan" });
   assert.deepEqual(plan.staticTools, [
-    "browser", "exit_plan_mode", "find_files", "git", "knowledge_search", "list_dir", "load_guide",
-    "lsp", "machine", "probe_env", "read_file", "read_skill", "search", "task_get", "task_list", "update_plan",
-    "web_fetch", "web_search", "worktree",
+    "browser", "developer_community_search", "exit_plan_mode", "find_files", "git", "knowledge_search",
+    "list_dir", "load_guide", "lookup", "lsp", "machine", "package_search", "probe_env", "read_file",
+    "read_skill", "repo", "search", "task_get", "task_list", "update_plan", "web_fetch", "web_search", "worktree",
   ]);
   for (const blocked of ["terminal", "fs", "mcp_server", "write_file", "edit_file", "bash", "save_skill", "advisor", "run_subagent", "task_create", "task_update"]) {
     assert.equal(plan.staticTools.includes(blocked), false, `Plan 不应下发 ${blocked}`);
@@ -1859,4 +1859,65 @@ test("download_file: partial contract rejects unpack/Plan/Ask/non-http, enforces
   assert.equal(escReceipt?.status, "denied");
   assert.equal(escReceipt?.attempted, false);
   assert.equal(downloads.length, 1);
+});
+
+test("extraCatalogTools: package_search, developer_community_search, repo, lookup, create_project, notebook_edit", async () => {
+  const { isPlanReadOnlyToolCall } = await import("../src-next/app/chatOrchestratorPlan.ts");
+  const { hasLocalWriteFlag } = await import("../src-next/features/agent/toolClassification.ts");
+
+  for (const [call, okPlan] of [
+    [{ type: "package_search", query: "react" }, true],
+    [{ type: "developer_community_search", query: "tauri" }, true],
+    [{ type: "repo", action: "info", owner: "o", repo: "r" }, true],
+    [{ type: "lookup", source: "cve", query: "openssl" }, true],
+    [{ type: "create_project", name: "my-app" }, false],
+    [{ type: "notebook_edit", notebook_path: "a.ipynb", cell_index: 0, new_source: "x" }, false],
+  ]) {
+    assert.equal(isPlanReadOnlyToolCall(call), okPlan, call.type);
+    assert.equal(hasLocalWriteFlag(call, call.type, call), !okPlan, call.type);
+  }
+  assert.equal(checkToolCapability({ type: "lookup", source: "osv", query: "pkg" }, { gatewayMode: "agent" }).code, "UNSUPPORTED_TOOL_ARGUMENT");
+  assert.equal(checkToolCapability({ type: "create_project", name: "../bad" }, { gatewayMode: "agent" }).code, "INVALID_TOOL_ARGUMENTS");
+  assert.equal(checkToolCapability({ type: "notebook_edit", notebook_path: "a.txt", cell_index: 0, new_source: "x" }, { gatewayMode: "agent" }).code, "INVALID_TOOL_ARGUMENTS");
+  assert.equal(checkToolCapability({ type: "create_project", name: "ok" }, { gatewayMode: "plan" }).code, "PLAN_MODE_READ_ONLY");
+
+  const calls = [];
+  let nbDoc = JSON.stringify({ nbformat: 4, nbformat_minor: 5, metadata: {}, cells: [{ id: "c1", cell_type: "code", metadata: {}, source: ["a = 1\n"], execution_count: null, outputs: [] }] });
+  const fixture = createPorts();
+  fixture.ports.knowledge = {
+    packageSearch: async (args) => { calls.push(["pkg", args]); return "ok-pkg"; },
+    developerCommunitySearch: async (args) => { calls.push(["comm", args]); return "ok-comm"; },
+    githubSearch: async (args) => { calls.push(["ghs", args]); return "ok-ghs"; },
+    gitlabRepo: async (args) => { calls.push(["glr", args]); return "ok-glr"; },
+    cveSearch: async (args) => { calls.push(["cve", args]); return "ok-cve"; },
+  };
+  fixture.ports.files = {
+    ...fixture.ports.files,
+    createProjectDir: async (args) => { calls.push(["mkproj", args]); return "/ws/demo-app"; },
+    readTextFile: async () => nbDoc,
+    writeTextFileIfUnchangedHashed: async ({ content }) => { nbDoc = content; return "newhash"; },
+  };
+  const dispatch = createDesktopToolDispatch({ getWorkspaceRoot: () => "/ws/fixture", ipcPorts: fixture.ports });
+  const signal = new AbortController().signal;
+
+  assert.equal((await dispatch({ type: "package_search", query: "react", ecosystem: "npm", max_results: 3 }, signal)).ok, true);
+  assert.equal((await dispatch({ type: "developer_community_search", query: "rust", scope: "forums", max_per_source: 2 }, signal)).ok, true);
+  assert.equal((await dispatch({ type: "repo", action: "search", query: "tauri" }, signal)).ok, true);
+  assert.equal((await dispatch({ type: "repo", action: "info", host: "gitlab", owner: "o", repo: "r" }, signal)).ok, true);
+  assert.equal((await dispatch({ type: "lookup", source: "cve", query: "openssl" }, signal)).ok, true);
+  assert.equal((await dispatch({ type: "create_project", name: "demo-app" }, signal)).mutated, true);
+
+  const editRes = await dispatch({ type: "notebook_edit", notebook_path: "demo.ipynb", cell_id: "c1", new_source: "a = 2\nprint(a)" }, signal);
+  assert.equal(editRes.ok, true);
+  assert.equal(editRes.mutated, true);
+  assert.deepEqual(JSON.parse(nbDoc).cells[0].source, ["a = 2\n", "print(a)"]);
+
+  const insRes = await dispatch({ type: "notebook_edit", notebook_path: "demo.ipynb", edit_mode: "insert", cell_index: 1, cell_type: "markdown", new_source: "# title" }, signal);
+  assert.equal(insRes.ok, true);
+  assert.equal(JSON.parse(nbDoc).cells.length, 2);
+
+  const delRes = await dispatch({ type: "notebook_edit", notebook_path: "demo.ipynb", edit_mode: "delete", cell_id: "c1" }, signal);
+  assert.equal(delRes.ok, true);
+  assert.equal(JSON.parse(nbDoc).cells.length, 1);
+  assert.equal(calls.length, 6);
 });

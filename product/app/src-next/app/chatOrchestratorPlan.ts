@@ -18,7 +18,7 @@ const READ_TOOLS = new Set([
   "read_file", "read_text_file", "read", "view_file", "list_dir", "read_dir",
   "list_project_files", "list_files", "find_by_name", "find_files", "find_files_scan",
   "search", "search_in_project", "grep_search", "semantic_search", "knowledge_search",
-  "web_search", "web_fetch", "read_archive_entry", "read_table_file", "tabular",
+  "web_search", "web_fetch", "package_search", "developer_community_search", "repo", "lookup", "read_archive_entry", "read_table_file", "tabular",
   "read_document", "read_file_bytes", "read_log_tail", "current_time", "think", "probe_env",
   // search_tools 会变更后续调用窗口，不能沿用 Agent 的候选清单作为 Plan 的只读查询。
   "load_guide", "read_skill", "guide", "update_plan", "plan", "exit_plan_mode",
@@ -54,6 +54,7 @@ export function isPlanReadOnlyToolCall(call: AgentToolCall | null | undefined): 
     return typeof action === "string" && GIT_READS.has(action);
   }
   if (type === "worktree") return action === "list" && !call.name && !call.path;
+  if (type === "repo") return action == null || ["search", "info", "tree", "file", "issues", "releases", "commits"].includes(action);
   if (type === "lsp") return typeof action === "string" && LSP_READS.has(action);
   if (type === "browser") return typeof action === "string" && BROWSER_READS.has(action);
   if (action != null) return false;

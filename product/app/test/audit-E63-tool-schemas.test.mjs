@@ -175,8 +175,8 @@ for (const wire of ["chat", "responses", "anthropic"]) {
       assert.equal("advisor" in actual, key === "on");
       assert.equal(result[key][wire + "_auto"], key === "on", key);
     }
-    assert.equal(Object.keys(agent).length, 32);
-    assert.equal(Object.keys(plan).length, 19);
+    assert.equal(Object.keys(agent).length, 38);
+    assert.equal(Object.keys(plan).length, 23);
     for (const [name, allowed, denied] of [
       ["enter_plan_mode", agent, plan], ["exit_plan_mode", plan, agent],
     ]) {
@@ -190,7 +190,7 @@ for (const wire of ["chat", "responses", "anthropic"]) {
   for (const [mode, tools] of [["agent", agent], ["plan", plan]]) {
     test(wire + " " + mode + " action enums and descriptions agree with dispatch and Plan", () => {
       for (const { name, parameters } of catalog) {
-        if (!tools[name] || !parameters.properties.action) continue;
+        if (!tools[name] || !parameters.properties.action?.enum) continue;
         const supported = WIRED_TOOL_CONTRACTS[name].actions;
         const expected = parameters.properties.action.enum.filter(action =>
           supported.includes(action) && (mode !== "plan" || isPlanReadOnlyToolCall({ type: name, action })));
@@ -277,11 +277,16 @@ for (const wire of ["chat", "responses", "anthropic"]) {
           const original = parameters.properties[key];
           assert.ok(original, name + "." + key);
           assert.equal(value.type, original.type, name + "." + key);
-          if (original.enum && key !== "action" && key !== "mode") {
+          if (original.enum && key !== "action" && key !== "mode" && !(name === "lookup" && key === "source")) {
             assert.deepEqual(value.enum, original.enum, name + "." + key);
           }
         }
       }
+      assert.deepEqual(props("lookup").source.enum, [
+        "cve", "wiki", "stackoverflow", "hackernews", "pubmed", "arxiv", "crossref",
+        "openalex", "pubchem", "clinical_trials", "mdn", "bundlephobia", "steam",
+        "iconify", "codrops", "smashingmag", "awwwards",
+      ]);
       assert.deepEqual(props("search").mode.enum, ["literal", "regex"]);
       assert.deepEqual(props("search").output_mode.enum, ["files_with_matches", "content", "count"]);
       assert.equal(props("search").head_limit.minimum, 1);

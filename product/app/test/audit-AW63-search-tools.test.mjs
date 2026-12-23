@@ -213,7 +213,7 @@ test("AW63 三协议真实装配：首包只见名称，第二轮受限 schema �
       const declared = new Set([...req.headers["x-ide-tools"].split(",").filter(Boolean), ...names(req)]);
       const tools = wireTools(result[wire]);
       assert.deepEqual([...tools.keys()].sort(), [...declared].sort(), wire);
-      assert.ok(!tools.has("lookup") && !tools.has("gh") && !tools.has("advisor"));
+      assert.ok(!tools.has("docker_compose_up") && !tools.has("gh") && !tools.has("advisor"));
       if (i < 2) {
         assert.deepEqual(tools.get("search_tools").parameters, schema(req, "search_tools").parameters);
         assert.equal(tools.get("search_tools").description, schema(req, "search_tools").description);
