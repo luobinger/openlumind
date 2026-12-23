@@ -38,6 +38,7 @@ product/app/dist-release-source/
 product/app/dist-official-bundle/
 *.openlumind-bak-*
 product/app/target/
+product/app/target-next/
 product/app/automation-framework/target/
 product/recon/frontend_extract/out*/
 product/runtime/local_brain/custom-models.json
