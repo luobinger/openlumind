@@ -557,8 +557,9 @@ function nominalCall(name, action) {
   }
   if (name === "terminal") Object.assign(call, { id: 7, text: "echo fixture", path: "logs/a.log" });
   if (name === "browser" && action === "upload") Object.assign(call, { selector: "input[type=file]", paths: ["a.ts"] });
-  if (name === "browser" && (action === "hover" || action === "focus" || action === "clear")) Object.assign(call, { selector: "#target" });
-  if (name === "browser" && action === "select") Object.assign(call, { selector: "#sel", text: "opt1" });
+  if (name === "browser" && (action === "hover" || action === "focus" || action === "clear" || action === "dblclick" || action === "rightclick" || action === "toggle" || action === "uncheck")) Object.assign(call, { selector: "#target" });
+  if (name === "browser" && (action === "select" || action === "append")) Object.assign(call, { selector: "#sel", text: "opt1" });
+  if (name === "browser" && action === "wheel") Object.assign(call, { amount: 120 });
   if (name === "browser" && (action === "find" || action === "assert")) Object.assign(call, { text: "ok" });
   if (name === "read_file" || name === "write_file") {
     Object.assign(call, { path: "a.ts", content: "fixture" });
@@ -692,7 +693,9 @@ test("R gateway declarations: Next real requests yield the same wired tool contr
       "navigate", "attach", "observe", "click", "type", "press", "eval", "scroll", "wait",
       "screenshot", "cookies", "storage", "console", "network", "route", "downloads",
       "emulate", "tab", "upload", "back", "forward", "reload",
-      "hover", "focus", "blur", "clear", "select", "read", "find", "assert",
+      "hover", "focus", "blur", "clear", "select",
+      "dblclick", "rightclick", "append", "toggle", "uncheck", "wheel",
+      "read", "find", "assert",
       "close", "check",
     ]));
     assert.deepEqual(sorted(plan.git.parameters.properties.action.enum),

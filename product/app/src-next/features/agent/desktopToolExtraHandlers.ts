@@ -429,6 +429,12 @@ export async function handleBrowserTool(
     case "blur":
     case "clear":
     case "select":
+    case "dblclick":
+    case "rightclick":
+    case "append":
+    case "toggle":
+    case "uncheck":
+    case "wheel":
     case "read":
     case "find":
     case "assert": {

@@ -124,7 +124,7 @@ export function staticToolSchema(name: string, actions: readonly string[] | unde
     case "browser":
       return actionSchema(plan
         ? "Observe or verify the current page. Use read (offset/max_chars), find (text/pattern/limit), assert (selector/text/pattern), selector or ms for wait, pick or problemsOnly for network, errorsOnly for console."
-        : "Control the browser. Use url to navigate, selector for click/type/hover/focus/clear/select/upload, paths for upload, text for type/select/find/assert, pattern for find/assert, key for press, script for eval/check, tabOp and index for tab, and back/forward/reload to navigate history.",
+        : "Control the browser. Use url to navigate, selector for click/dblclick/rightclick/type/append/hover/focus/clear/select/toggle/uncheck/upload, paths for upload, text for type/append/select/find/assert, pattern for find/assert, amount for scroll/wheel, key for press, script for eval/check, tabOp and index for tab, and back/forward/reload to navigate history.",
       browserFields(plan));
     case "git":
       return actionSchema(plan

@@ -942,7 +942,7 @@ test("E2 capability gate: unsupported tools/actions/args deny before approval wi
     ["bad_lsp_rename", "lsp", { action: "rename", path: "a.ts", line: 1, symbol: "x" }],
     ["bad_lsp_line", "lsp", { action: "definition", path: "a.ts" }],
     ["bad_unknown_dynamic", "mcp__fixture__ping", { msg: "x" }],
-    ["bad_browser", "browser", { action: "dblclick", selector: "body" }],
+    ["bad_browser", "browser", { action: "game", selector: "body" }],
     ["bad_unknown", "totally_fake_tool", {}],
     ["ok_read", "read_file", { path: "a.ts" }],
   ];
@@ -1667,7 +1667,7 @@ test("browser upload and history nav: resolve workspace paths, enforce Plan/work
   assert.equal(uploads.length, 1, "越权上传不得调用 uploadFile");
 });
 
-test("browser DOM actions: read/find/assert Plan-safe, hover/focus/blur/clear/select mutated, JSON-escaped args, honest assert fail", async () => {
+test("browser DOM actions: read/find/assert Plan-safe, interaction actions mutated, JSON-escaped args, honest assert fail", async () => {
   const { isPlanReadOnlyToolCall } = await import("../src-next/app/chatOrchestratorPlan.ts");
   for (const act of ["read", "find", "assert"]) {
     assert.equal(isPlanReadOnlyToolCall({ type: "browser", action: act, text: "hello" }), true, `${act} 应属于 Plan 只读`);
@@ -1677,11 +1677,18 @@ test("browser DOM actions: read/find/assert Plan-safe, hover/focus/blur/clear/se
       "UNSUPPORTED_TOOL_ARGUMENT",
     );
   }
-  for (const act of ["hover", "focus", "blur", "clear", "select"]) {
+  for (const act of ["hover", "focus", "blur", "clear", "select", "dblclick", "rightclick", "append", "toggle", "uncheck", "wheel"]) {
     assert.equal(isPlanReadOnlyToolCall({ type: "browser", action: act, selector: "#x" }), false, `${act} 不应属于 Plan 只读`);
   }
   assert.equal(checkToolCapability({ type: "browser", action: "hover" }, { gatewayMode: "agent" }).code, "INVALID_TOOL_ARGUMENTS");
   assert.equal(checkToolCapability({ type: "browser", action: "select", selector: "#s" }, { gatewayMode: "agent" }).code, "INVALID_TOOL_ARGUMENTS");
+  assert.equal(checkToolCapability({ type: "browser", action: "dblclick" }, { gatewayMode: "agent" }).code, "INVALID_TOOL_ARGUMENTS");
+  assert.equal(checkToolCapability({ type: "browser", action: "rightclick" }, { gatewayMode: "agent" }).code, "INVALID_TOOL_ARGUMENTS");
+  assert.equal(checkToolCapability({ type: "browser", action: "append", selector: "#i" }, { gatewayMode: "agent" }).code, "INVALID_TOOL_ARGUMENTS");
+  assert.equal(checkToolCapability({ type: "browser", action: "toggle" }, { gatewayMode: "agent" }).code, "INVALID_TOOL_ARGUMENTS");
+  assert.equal(checkToolCapability({ type: "browser", action: "uncheck" }, { gatewayMode: "agent" }).code, "INVALID_TOOL_ARGUMENTS");
+  assert.equal(checkToolCapability({ type: "browser", action: "wheel", amount: "bad" }, { gatewayMode: "agent" }).code, "INVALID_TOOL_ARGUMENTS");
+  assert.equal(checkToolCapability({ type: "browser", action: "wheel", amount: Infinity }, { gatewayMode: "agent" }).code, "INVALID_TOOL_ARGUMENTS");
   assert.equal(checkToolCapability({ type: "browser", action: "find" }, { gatewayMode: "agent" }).code, "INVALID_TOOL_ARGUMENTS");
   assert.equal(checkToolCapability({ type: "browser", action: "assert" }, { gatewayMode: "agent" }).code, "INVALID_TOOL_ARGUMENTS");
   assert.equal(checkToolCapability({ type: "browser", action: "read", max_chars: 99999 }, { gatewayMode: "agent" }).code, "INVALID_TOOL_ARGUMENTS");
@@ -1721,10 +1728,22 @@ test("browser DOM actions: read/find/assert Plan-safe, hover/focus/blur/clear/se
     ["blur", {}],
     ["clear", { selector: "#input" }],
     ["select", { selector: "#sel", text: "Option A" }],
+    ["dblclick", { selector: "#card" }],
+    ["rightclick", { selector: "#row" }],
+    ["append", { selector: "#input", text: evil }],
+    ["toggle", { selector: "#chk" }],
+    ["uncheck", { selector: "#chk" }],
+    ["wheel", { amount: 240 }],
   ]) {
     const res = await dispatch({ type: "browser", action: act, ...extra }, signal);
     assert.equal(res.ok, true, `${act} 应成功`);
     assert.equal(res.mutated, true, `${act} 应标记 mutated`);
+    if (act === "append") {
+      assert.ok(scripts.at(-1).includes(JSON.stringify(evil)), "append 参数必须 JSON 转义");
+    }
+    if (act === "wheel") {
+      assert.ok(scripts.at(-1).includes("const deltaY = 240;"), "wheel deltaY 应准确嵌入");
+    }
   }
 
   const readRes = await dispatch({ type: "browser", action: "read", offset: 10, max_chars: 200 }, signal);
