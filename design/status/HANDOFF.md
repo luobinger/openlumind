@@ -34,7 +34,7 @@
 ## 3. 未销账与待用户决策项（严禁虚报已完成）
 
 1. **人工/外部环境原生桌面 U5/U6 验收**：系统原生文件选择器点击、OS 拖放、通知中心授权弹窗、TCC 系统设置跳转、SSH 真实主机/钥匙串、OAuth 浏览器回调、在线扩展市场、mitmproxy（本机未装）、gopls（本机未装）、子 WKWebView 真机视觉遮挡与 WKWebView 跨进程锁；以及 `src-tauri` `cargo test --locked --lib`（主仓旧正式侧车新鲜度守卫拦截，需隔离副本跑）。
-2. **工具契约与 P0-3 产品决策**：仍有 **18 部分 / 56 缺失**（`loadable=0`）；`Sidebar.tsx:913` 历史弹窗（`.session-dialog`）可按需补 `aria-modal="true"`；`task_create.scope` 待产品语义拍板（当前 fail-closed 拒绝）。
+2. **工具契约与 P0-3 产品决策**：仍有 **18 部分 / 56 缺失**（`loadable=0`）；`Sidebar.tsx:913` 历史弹窗已补 `aria-modal="true"`（待下次合包）；`task_create.scope` 待产品语义拍板（当前 fail-closed 拒绝）。
 3. **Trusted Runtime Manifest 持久化（可选）**：三项 fail-closed 扫描增强（`4c6353f3`）与 `build_next_app.sh` 接入（`304fee95`）已完成并达成包内 0 阻断（规范见 [`independence-bundle-audit-enhancement.md`](../frontend-next/independence-bundle-audit-enhancement.md)）；如需常规 `build_next_app.sh` 直接产出 `--phase bundle` `rc=0`，可将 5 个 PyInstaller 成员 SHA-256 清单及 `.sha256` sidecar 落到受控非源码路径并通过 `OPENLUMIND_TRUSTED_RUNTIME_MANIFEST` 传入。
 4. **干净副本 `rc=0` 打包细节（可选）**：含 `git.worktree` 的隔离包 `bc127c50` 已完成重编与冒烟；后续如需在 `/tmp` 副本里让 `build_next_app.sh` 自身直接 `rc=0`，需改用离线 `pnpm install`（避免 `cp -Rc` 软链触发 `symlink-outside-deps`）。
 5. **待拍板与历史可选项**：`P1-2 permissionMode` 四档、`task_acceptance` 开关、`devices` 单机 4 项、`P1-5 assembly*/doc_reconcile`、`P2-1`、`P2-3`、记忆 M5/M6、[`doc_coverage_baseline.md`](doc_coverage_baseline.md)。

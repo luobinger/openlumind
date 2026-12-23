@@ -910,7 +910,7 @@ function SidebarContent({
                 }
               }}
             >
-              <section role="dialog" aria-label={t("sidebar.history.heading")} className="session-dialog">
+              <section role="dialog" aria-modal="true" aria-label={t("sidebar.history.heading")} className="session-dialog">
                 <div className="session-dialog__head">
                   <div>
                     <h2>{t("sidebar.history.heading")}</h2>

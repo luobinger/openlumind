@@ -110,7 +110,7 @@
       "u6_matrix_16": "16/16 OK (light/dark x ide/desktop x 4 palettes @ 1440x900, overflowX=false, err=0)",
       "u6_viewports_3_tiers": "6/6 OK (1440x900, 1180x760, 880x560 x light/ide & dark/desktop, overflowX=false, err=0)",
       "u5_keyboard_modals": "Meta+Shift+p command palette aria-modal=true + Esc closed OK; mode menu open/Esc OK; Meta+p quick open aria-modal=true + Esc closed OK (fixed in 4d58970c)",
-      "findings": ["Sidebar.tsx:913 history dialog (.session-dialog) also lacks aria-modal=\"true\" (optional follow-up)"],
+      "findings": ["Sidebar.tsx:913 history dialog (.session-dialog) fixed with aria-modal=\"true\" in source (not yet rebuilt into 3203f9dd)"],
       "blocked_requiring_human_or_external": ["native file picker click", "OS drag-and-drop", "TCC/notification permission prompt", "real child WKWebView occlusion & cross-process locks", "macOS vibrancy material", "real SSH/keychain", "OAuth callback", "online extension marketplace", "real paid model", "mitmproxy", "gopls"]
     },
     "isolated_bundle_9e0988a6": {

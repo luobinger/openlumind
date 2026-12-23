@@ -449,8 +449,10 @@ describe("U5 文件选择器失败返回路径", () => {
     }
   });
 
-  test("QuickOpenDialog 声明 aria-modal=\"true\" 以便原生子网页避让与无障碍聚焦", () => {
+  test("QuickOpenDialog 与 Sidebar 历史弹窗均声明 aria-modal=\"true\" 以便原生子网页避让与无障碍聚焦", () => {
     const quickOpen = stripComments(readSource("features/search/QuickOpenDialog.tsx"));
     assert.match(quickOpen, /data-testid="quick-open-dialog"[\s\S]*?aria-modal="true"/);
+    const sidebar = stripComments(readSource("features/sidebar/Sidebar.tsx"));
+    assert.match(sidebar, /role="dialog"\s+aria-modal="true"\s+aria-label=\{t\("sidebar\.history\.heading"\)\}/);
   });
 });
