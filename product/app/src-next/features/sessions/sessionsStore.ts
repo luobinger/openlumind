@@ -161,16 +161,22 @@ function buildNewSessionPayload(
 function mergeSessionIntoSnapshot(
   existingSnapshot: JsonValue | null | undefined,
   sessionPayload: JsonObject,
+  initialSession = false,
 ): JsonObject {
   const base: JsonObject = isJsonObject(existingSnapshot) ? { ...existingSnapshot } : {};
   const targetId = String(sessionPayload.id ?? "");
-  const isClosed = sessionPayload.closedAt !== undefined && sessionPayload.closedAt !== null;
 
   const currentSessions = Array.isArray(base.sessions) ? [...base.sessions] : [];
   const currentClosed = Array.isArray(base.closedSessions) ? [...base.closedSessions] : [];
 
+  // Rust 会把已追加转录、尚未写入快照的 ID 回填到 closedSessions。
+  // 只允许本次启动生成的 ID 在首次命名时移回开放列表，普通改名不改变所在列表。
+  const matches = (item: JsonValue) => isJsonObject(item) && item.id === targetId;
+  const isClosed = sessionPayload.closedAt != null ||
+    (!initialSession && !currentSessions.some(matches) && currentClosed.some(matches));
+
   const upsertInList = (list: JsonValue[], entry: JsonObject): JsonValue[] => {
-    const idx = list.findIndex((item) => isJsonObject(item) && item.id === targetId);
+    const idx = list.findIndex(matches);
     if (idx >= 0) {
       const next = [...list];
       next[idx] = entry;
@@ -181,11 +187,11 @@ function mergeSessionIntoSnapshot(
 
   if (isClosed) {
     base.closedSessions = upsertInList(currentClosed, sessionPayload);
-    base.sessions = currentSessions;
+    base.sessions = currentSessions.filter(item => !matches(item));
   } else {
     base.sessions = upsertInList(currentSessions, sessionPayload);
     if (Array.isArray(base.closedSessions)) {
-      base.closedSessions = currentClosed;
+      base.closedSessions = currentClosed.filter(item => !matches(item));
     }
   }
 
@@ -548,7 +554,7 @@ export class SessionsStore {
   /**
    * 重命名会话并真实持久化到 SQLite，保持旧会话其余字段完整无损。
    */
-  async renameSession(id: string, title: string): Promise<void> {
+  async renameSession(id: string, title: string, options?: { initialProject: string }): Promise<void> {
     const nextTitle = title.trim();
     if (!nextTitle) {
       throw new Error("会话标题不能为空");
@@ -577,7 +583,8 @@ export class SessionsStore {
     baseSession.name = nextTitle;
     baseSession.updatedAt = nowMs;
 
-    const nextSnapshot = mergeSessionIntoSnapshot(existingSnap?.snapshot, baseSession);
+    if (options && !baseSession.project) baseSession.project = options.initialProject;
+    const nextSnapshot = mergeSessionIntoSnapshot(existingSnap?.snapshot, baseSession, Boolean(options));
     await this.port.snapshotSave({
       snapshot: nextSnapshot,
       immediate: true,

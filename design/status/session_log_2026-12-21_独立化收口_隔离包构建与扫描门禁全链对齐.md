@@ -160,3 +160,70 @@ source_of_truth: design/status/current.json
 - 相关 Node 定向回归 74/74，拆分后的守卫回归 38/38；`npm run typecheck:next` 0 错误；`verify:ipc` 557/557；`verify:arch` 346 文件 0 违规；`verify-next-build` 通过。`verify:independence` 因当前环境未设置外部规则文件 `OPENLUMIND_INDEPENDENCE_RULES` 阻塞。
 - `npm test` 共 5245 项：5202 通过、8 项因缺独立 Chromium 可执行文件失败、35 跳过、0 项其它失败。`bash product/recon/run_offline.sh` 为 105 文件、1073 Python + 19 Node = 1092/1092 ALL GREEN。
 - 真实桌面端、真实模型与视觉逐项复验仍未执行；8 项浏览器交互待补独立 Chromium 后复跑。正式安装、`next_acceptance.txt`、`dev`/`main` 与远端均未改动。
+
+## 10. 会话恢复、`list_dir(".")` 修复与隔离包真实模型复验（2026-12-23，工作树未提交）
+
+基于 `feat/frontend-pure-source` @ `8f9ceaaf` 的当前工作树未提交改动（未提交、未推送、未重装正式版、`product/scripts/next_acceptance.txt` 保持 `pending`）。
+
+### 未提交源码与测试改动
+
+- **自动恢复上次成功切换的会话**：新增 `product/app/src-next/app/sessionResume.ts` 与 `product/app/test/session-resume.test.mjs`，在 `bootstrap.ts` 接入 `bindSessionResume`；仅记住索引中存在且重放成功的会话，启动等待工作区目录恢复与会话索引/墓碑就绪，项目错配、墓碑、关闭、索引异常、已开始对话或窗口销毁时拒绝抢占。
+- **启动默认会话首次命名防误关**：修改 `product/app/src-next/features/sessions/sessionsStore.ts`（`renameSession` 新增 `options?: { initialProject: string }`）与 `bootstrap.ts`，并在 `test/sessions-store.test.mjs` 补测；仅允许本次启动生成的初始会话在首次命名时从 Rust 回填的 `closedSessions` 移回开放 `sessions`，普通重命名保持原有列表归属。
+- **`list_dir(".")` Code Map 锚点修复**：修改 `product/app/src-next/features/context/wave3Host.ts`（保留 `PreToolUse`/`PostToolUse` 前后事件，过滤掉 `list_dir` 的 `.` 目录选择器避免被当作文件锚点，目录读取仍由原生工作区句柄授权），并在 `test/p3-loopback-e2e.test.mjs` 新增回归测试。
+- **输入框标点自动替换关闭**：`product/app/src-next/features/chat/ui/ChatComposer.tsx` 与 `MessageBubble.tsx` 的 `<textarea>` 增加 `autoCorrect="off"` 与 `spellCheck={false}`（针对先前桌面输入双短横线被替换为长横线的问题）。
+
+### 最新隔离包（本回合磁盘实查）
+
+- 路径：`product/app/target-next/release/bundle/macos/OpenLumind Next.app`（`ai.openlumind.next`，`openlumind-next`，`1.2.0`，`78M`，`2026-12-23 12:24` 构建）
+- 签名：`Authority=Lumind Local Signing`，`codesign --verify --deep --strict` 通过（`valid on disk`）。
+- 旧隔离包备份：`product/app/target-next/backups/d123d679-20261223/OpenLumind Next.app`（`lumind-ide` `d5b229fc0e366f05…`）。
+- `Contents/MacOS/` 实测 SHA-256：
+  - `lumind-ide`：`5858c1fb0e704e4014011d0ec282005637cb363a04cf4280c926611d9520c196`
+  - `openlumind-brain`：`f49c28ac29c01f4f65806b08e0d934b4812bcb427b7ff05e1a758700a6af2d4a`
+  - `automation-server`：`bbfe55e5fbb437c8184cc35d9f99371a36d934a14759515e567d76b51cc8431f`
+  - `openlumind-browser-host`：`f61a00c885a7366280958a50c747f85f00da553b9d63edac1661d8183d40fa6e`
+
+### 上轮 Codex 真实模型验收记录（任务输入，本回合未重跑真实模型）
+
+- 无密钥真实模型调用、隔离包列举根目录、读源码与测试并生成方案通过；公开搜索返回 10 条结果且界面链接指向 `https://www.python.org/`。
+- 首次对话保留为开放会话；Plan 只读阶段三个文件摘要未变。
+- 端口冲突（18787 被占用）提示冲突并退出且未向占用进程发数据；随包网关鉴权 401 与流式断流后下一次请求正常。
+- 求和任务：两次拒绝写入后三文件均未变；重新批准后仅改 `sum.mjs`，应用内测试与独立复跑均为 1 通过 / 0 失败；菜单退出再启动后原会话自动恢复，8 条转录记录与文件修改时间不变。
+- 命令执行曾遇双层 macOS 沙箱冲突，保留应用自身沙箱与审批后在全新测试目录重跑通过。
+- N04 两个反例均触发补测：`other/` 同名测试通过后仍要求在根目录运行；先测通过再改代码时旧结果未被沿用。第二次重启后 12 条转录与三个文件仍与退出前一致。
+- Codex 此前汇报：源码全量前端回归 5299 通过 / 0 失败 / 1 跳过、Rust 桌面壳 1024 通过、离线 1093 通过；并行编译期间两个界面用例曾超时、降负载重跑通过，超时根因未完全定位。
+
+### 本回合直接实测核验
+
+- 定向测试 `test/session-resume.test.mjs`、`test/sessions-store.test.mjs`、`test/p3-loopback-e2e.test.mjs`：**24/24 通过**（0 失败 / 0 跳过）。
+- `npm run typecheck:next`：**0 错误**；`npm run verify:ipc`：**557/557**（77 模块、0 环、0 drift）；`npm run verify:arch`：**364 文件 0 违规**（较 `8f9ceaaf` 增 `sessionResume.ts`）。
+- `npm run build:next && node scripts/verify-next-build.mjs`：**OK**（`1.09s`，3801 modules，重建并同步 `product/app/dist-next/`）。
+- `bash product/recon/run_offline.sh`：**105 文件 / 1074 Python + 19 Node = 1093/1093 ALL GREEN**。
+- `bash product/scripts/next_acceptance_gate.sh handoff-check`：**按预期拒绝 `rc=6`（`pending`）**。
+- 静态口径：`audit-next-ipc.mjs --json` **`242/557`（43.4%）**；`tool-contract-report.mjs --json` **`92 = 15 完整 / 18 部分 / 59 缺失`**。
+- 独立性扫描（`rules-v3.json` `44b661ec…`）：
+  - `--phase source`：主仓存在 `.DS_Store` 导致 6 项 `.DS_Store` 阻断，源码本身 0 阻断、2 `exact-exemption`。
+  - `--phase bundle`（传入旧 `target-next/binaries`）：**rc=1**，阻断 32 项（包内 **26 项** + `.DS_Store` 6 项）及 1 项 `sidecar-mismatch`。
+  - `--phase bundle`（修正传入 **`product/app/target-next/next-sidecars`** 后复扫）：**rc=1**，**`missingCoverage=0`、`partialCoverage=0`**，阻断 32 项（包内 **26 项** + 主仓 `.DS_Store` 6 项），已逐项完成归因：
+    - `lumind-ide`（4 项阻断，3 处物理位置 + 1 处重叠，全部假阳性；`src-tauri/src` 113 个 `.rs` 文件 0 命中、`dist-next/` 严格规则 0 阻断）：
+      - `0x1738a44`（`+0x10a44`）与 `0x173b76d`（`+0x1376d`），`brand-core-v2[12]`（7 B）：逐字节落在 Cargo 缓存 `brotli-decompressor` RFC 7932 `kBrotliDictionary`（`122,784 B`，SHA-256 `20e42eb1b511c218…`，文件范围 `0x173221d..0x17501bd`）内。
+      - `0x19d9127`（`+0x2b1127`）：4KB 窗口熵 `7.949`、唯一字节 `256/256`、高位占比 `0.499`（压缩密文随机 3 B 碰撞）。
+      - `0x1ab65cc`（`+0x38e5cc`）：4KB 窗口熵 `7.953`、唯一字节 `256/256`、高位占比 `0.494`（压缩密文随机 3 B 碰撞）。
+      - 另核查 `__TEXT,__cstring+0x501d4`（`0x1ed0b1c`）原始 3 B 子串：`word_boundary=(False, False)`，嵌在 21 B 无关串中间，扫描器按规则未命中。
+    - `openlumind-brain`（8 项 × 暂存/包内 2 份 = **16 项**）：`libpython3.12.dylib`（2×2）、`PYZ.pyz!ctypes._aix`（1×2）、`PYZ.pyz!tokenize`（1×2）、`frozen_entry_next` 防护黑名单字面量（1×2）、`certifi/cacert.pem:973/1823/3524` 公开根证书（3×2）。
+    - `openlumind-browser-host`（3 项 × 暂存/包内 2 份 = **6 项**）：`libpython3.12.dylib`（2×2）、`PYZ.pyz!tokenize`（1×2）。
+    - `automation-server`：**0 项**。
+
+### 补测续跑文本连写显示问题修复（本回合已修源码与测试，尚未重编进隔离包）
+
+- **根因**：`product/app/src-next/features/agent/toolLoop.ts:704-716` 在 `CHECK_MISSING` / `CHECK_STALE` 等可重试状态向 `history` 追加校验提醒并继续下一轮模型调用，而 `product/app/src-next/app/chatOrchestrator.ts:485-488`（`streamModelTurn`）在续跑轮次仍将 `textDelta` 直接通过 `store.appendTextDelta(params.assistantMessageId, textDelta)` 无分隔拼接到同一 `assistantMessageId` 上，导致前一轮“未复测”与后续补测通过说明连成一段显示。
+- **修复**：在 `product/app/src-next/app/chatOrchestratorHelpers.ts` 新增 `findPendingGateRetryCode` 与 `formatTurnContinuationSeparator`（追溯上一条含文本 assistant 消息之后是否存在门禁续跑提示，兼容中间夹着无文本工具调用轮）；在 `chatOrchestrator.ts` 的 `streamModelTurn` 首个非空 `textDelta` 到达时按需插入分隔线与状态标注（如 `> 已触发自动补测（缺少验证），以下为复测后结果：`），并同步写入 `sessionsPersist.appendDraft`。
+- **回归与全量验证**：
+  - `test/p3-loopback-e2e.test.mjs` 新增“门禁补测续跑时，同一气泡会用分隔线与提示区分‘未复测’与复测通过说明”端到端用例（同时校验断流草稿与消息正文一致）；定向 4 文件（`p3-loopback-e2e`、`session-resume`、`sessions-store`、`chat-orchestrator`）**49/49 通过**。
+  - `typecheck:next` **0 错误**、`verify:ipc` **557/557**、`verify:arch` **364 文件 0 违规**、`build:next`（`1.97s`，3801 modules）+ `verify-next-build` OK。
+  - 串行全量 `npm test`：**5301 项 / 146 suites：5300 通过 / 0 失败 / 1 预期跳过（55.1s）**（注：初次与 `build:next` 并行执行时因 `dist-next/` 重写瞬间出现 3 条产物存在性失败，串行重跑全绿）。
+  - 离线全套 `bash product/recon/run_offline.sh`：**105 文件 / 1074 Python + 19 Node = 1093/1093 ALL GREEN**。
+
+### 仍未放行边界
+
+- 正式门禁 `product/scripts/next_acceptance.txt` 保持 `pending`；`~/Applications/OpenLumind.app` 未动；工作区改动未提交、未推送。最新隔离包 `5858c1fb…` 尚未编入上述“补测续跑分隔”前端修复；仍缺完整原生桌面验收项（拖放、系统通知、TCC、文件选择器、LSP、OAuth、SSH、mitmproxy、在线市场、WKWebView 跨进程锁）与 `current.json` / `HANDOFF.md` 历史基线瘦身。

@@ -569,3 +569,27 @@ test("createSession/renameSession emit the snapshot payloads pinned by the Rust 
   });
   store.dispose();
 });
+
+test("启动会话首次命名只保留开放副本，普通重命名保留已关闭状态", async () => {
+  for (const fresh of [true, false]) {
+    // 先 append 后第一次加载快照，Rust 会将缺少名册记录的会话回填至 closedSessions。
+    const row = { id: "first", memory: { transcriptCheckpoint: 1 } };
+    const other = { id: "closed", closedAt: 1 };
+    let saved;
+    const store = new SessionsStore({ port: {
+      sessionLoad: async () => structuredClone(row),
+      snapshotLoad: async () => ({ snapshot: { version: 3, sessions: [], closedSessions: [row, other] } }),
+      snapshotSave: async args => { saved = args.snapshot; },
+      sessionsIndex: async () => [],
+    } });
+    await store.renameSession(row.id, "求和", fresh ? { initialProject: "/demo" } : undefined);
+    assert.deepEqual(saved.sessions.map(s => s.id), fresh ? ["first"] : []);
+    assert.deepEqual(saved.closedSessions.map(s => s.id), fresh ? ["closed"] : ["first", "closed"]);
+    const updated = (fresh ? saved.sessions : saved.closedSessions)[0];
+    assert.equal(updated.name, "求和");
+    assert.equal(updated.memory.transcriptCheckpoint, 1);
+    if (fresh) assert.equal(updated.project, "/demo");
+    assert.deepEqual(saved.closedSessions.at(-1), other);
+    store.dispose();
+  }
+});

@@ -69,6 +69,7 @@ import {
   estimateStoreTokens,
   extractAutoTitle,
   extractCompactSummaryText,
+  formatTurnContinuationSeparator,
   parseToolArgs,
   syncReceiptsToStore,
   type SessionsPersistPort,
@@ -471,6 +472,7 @@ export class ChatOrchestrator implements Disposable {
     const stream = createStreamTurnAccumulator();
     const planGuard = createPlanStreamGuard(params.executionMode);
     const isActive = () => !(params.signal.aborted || this.turnGeneration !== params.generation);
+    let checkedRoundBreak = false;
     for await (const evt of this.gatewayClient.streamChatCompletions({
       headers: params.run.session.project ? { ...request.headers, contextEvents: "host-v1" } : request.headers,
       body: request.body,
@@ -482,17 +484,24 @@ export class ChatOrchestrator implements Disposable {
         onDone: () => planGuard.markDone(),
         onChoice: (choice, error) => planGuard.observe(choice, error),
       });
-      if (textDelta) {
-        store.appendTextDelta(params.assistantMessageId, textDelta);
+      let textToAppend = textDelta;
+      if (textDelta && !checkedRoundBreak) {
+        checkedRoundBreak = true;
+        const existing = store.getSnapshot().messages.find((m) => m.id === params.assistantMessageId)?.content ?? "";
+        const sep = formatTurnContinuationSeparator(existing, params.history);
+        if (sep) textToAppend = sep + textDelta;
+      }
+      if (textToAppend) {
+        store.appendTextDelta(params.assistantMessageId, textToAppend);
         this.emitMeta();
       }
       if (thinkingDelta) {
         store.appendThinkingDelta(params.assistantMessageId, thinkingDelta);
         this.emitMeta();
       }
-      if ((textDelta || thinkingDelta) && this.sessionsPersist?.appendDraft) {
+      if ((textToAppend || thinkingDelta) && this.sessionsPersist?.appendDraft) {
         void this.sessionsPersist
-          .appendDraft(this.activeSessionId, params.generation, textDelta, thinkingDelta)
+          .appendDraft(this.activeSessionId, params.generation, textToAppend, thinkingDelta)
           .catch(() => {});
       }
     }

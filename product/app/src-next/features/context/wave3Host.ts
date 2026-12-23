@@ -754,6 +754,9 @@ export class Wave3ContextHost implements Disposable {
             const normalized = value.replace(/\\/g, "/");
             return root && normalized.startsWith(`${root}/`) ? normalized.slice(root.length + 1) : normalized;
           })
+          // list_dir 的 "." 是目录选择器，Code Map 的 targets 只接受根目录下的文件。
+          // 保留前后事件，目录读取仍由原生工作区句柄授权。
+          .filter((value) => call.type !== "list_dir" || !value.split("/").every(part => part === "." || !part))
           .filter((value) => !value.startsWith("/") && !/^[A-Za-z]:/.test(value) && !value.split("/").includes("..")),
       ),
     ];

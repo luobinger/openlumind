@@ -954,6 +954,99 @@ describe("P3-1 zero-egress loopback SSE E2E full pipeline", () => {
     assert.equal(cmdReceipt?.passedTests, 1);
   });
 
+  test("门禁补测续跑时，同一气泡会用分隔线与提示区分“未复测”与复测通过说明", async () => {
+    const ws = createTempWorkspace();
+    cleanups.push(ws.cleanup);
+    fs.writeFileSync(path.join(ws.dir, "sum.mjs"), "export const sum = (a, b) => a - b;\n");
+    fs.writeFileSync(
+      path.join(ws.dir, "sum.test.mjs"),
+      'import test from "node:test";\nimport assert from "node:assert/strict";\nimport { sum } from "./sum.mjs";\ntest("sum", () => assert.equal(sum(2, 3), 5));\n',
+    );
+    const steps = [
+      { tool_calls: [{ index: 0, id: "fix1", type: "function", function: { name: "edit_file", arguments: JSON.stringify({ path: "sum.mjs", old_string: "a - b", new_string: "a + b" }) } }] },
+      { content: "已修改完成，尚未复测。" },
+      { tool_calls: [{ index: 0, id: "run1", type: "function", function: { name: "bash", arguments: JSON.stringify({ cwd: ".", command: "node --test sum.test.mjs" }) } }] },
+      { content: "已在根目录复测通过（1 通过 / 0 失败）。" },
+    ];
+    const drafts = [];
+    const server = await startLoopbackSseServer({
+      handler: async (_req, res, _record, requests) => {
+        res.writeHead(200, { "Content-Type": "text/event-stream" });
+        const delta = steps[requests.length - 1] ?? { content: "完成" };
+        writeSseEvent(res, { choices: [{ finish_reason: delta.tool_calls ? "tool_calls" : "stop", delta }] });
+        writeSseDone(res);
+        res.end();
+      },
+    });
+    cleanups.push(() => server.close());
+    const gatewayClient = new GatewayClient({ baseUrl: server.baseUrl });
+    const ipcPorts = createRealTempDiskIpcPorts(ws.dir).ipcPorts;
+    const { desktopToolDispatch } = createDesktopAgent({
+      gatewayClient, ipcPorts, resolveModel: () => "local/test-model", getWorkspaceRoot: () => ws.dir, requestApproval: async () => true,
+    });
+    const chat = new ChatOrchestrator({
+      sessionId: "sep-test",
+      workspaceRoot: ws.dir,
+      gatewayClient,
+      modelProvider: () => "local/test-model",
+      initialStore: createSyncStore("sep-test"),
+      toolDispatch: desktopToolDispatch,
+      requestApproval: async () => true,
+      sessionsPersist: {
+        appendTranscriptEvent: async () => {},
+        appendDraft: async (_sid, _gen, text) => { if (text) drafts.push(text); },
+      },
+    });
+    cleanups.push(() => chat.dispose());
+    chat.setExecutionMode("agent");
+    const result = await chat.sendMessage("修好 sum.mjs 并运行 node --test sum.test.mjs");
+    assert.equal(result.outcome, "success");
+    const assistant = chat.store.getSnapshot().messages.findLast((m) => m.role === "assistant");
+    assert.ok(assistant, "应存在助手消息");
+    assert.doesNotMatch(assistant.content, /尚未复测。已在根目录/);
+    assert.match(assistant.content, /已修改完成，尚未复测。\n\n---\n\n> 已触发自动补测（缺少验证），以下为复测后结果：\n\n已在根目录复测通过/);
+    assert.equal(drafts.join(""), assistant.content, "断流草稿应与实时消息文本一致");
+  });
+
+  test("Plan 列举项目根目录仍走 Code Map 前后事件，不把 . 当成文件锚点", async () => {
+    const ws = createTempWorkspace();
+    cleanups.push(ws.cleanup);
+    fs.writeFileSync(path.join(ws.dir, "sum.mjs"), "export const sum = (a,b) => a+b;");
+    const server = await startLoopbackSseServer({
+      contextEvent: body => handleEvent({ ...body, dataRoot: fs.realpathSync(ws.outsideDir), git: false }),
+      handler: async (_req, res, _record, requests) => {
+        res.writeHead(200, { "Content-Type": "text/event-stream" });
+        const delta = requests.length === 1 ? { tool_calls: [{ index: 0, id: "root", type: "function",
+          function: { name: "list_dir", arguments: JSON.stringify({ path: "." }) } }] } : { content: "仅检查目录" };
+        writeSseEvent(res, { choices: [{ finish_reason: delta.tool_calls ? "tool_calls" : "stop", delta }] });
+        writeSseDone(res);
+        res.end();
+      },
+    });
+    cleanups.push(() => server.close());
+    const gatewayClient = new GatewayClient({ baseUrl: server.baseUrl });
+    const modelProvider = () => "local/test-model";
+    const ipcPorts = createRealTempDiskIpcPorts(ws.dir).ipcPorts;
+    ipcPorts.coreZone = { realpath: async ({ path }) => fs.realpathSync(path) };
+    ipcPorts.files.readWorkspaceDir = async ({ workspaceRoot, path: dir }) => {
+      assert.equal(workspaceRoot, ws.dir);
+      assert.equal(dir, fs.realpathSync(ws.dir));
+      return { entries: fs.readdirSync(dir).map(name => ({ name, is_dir: false, ignored: false, outside_workspace: false })), truncated: false };
+    };
+    const { desktopToolDispatch } = createDesktopAgent({
+      gatewayClient, ipcPorts, resolveModel: modelProvider, getWorkspaceRoot: () => ws.dir, requestApproval: async () => false,
+    });
+    const chat = new ChatOrchestrator({ sessionId: "root-list", workspaceRoot: ws.dir, gatewayClient, modelProvider,
+      initialStore: createSyncStore("root-list"), toolDispatch: desktopToolDispatch });
+    cleanups.push(() => chat.dispose());
+    chat.setExecutionMode("plan");
+    const result = await chat.sendMessage("只列出项目根目录，不修改任何文件。");
+    assert.equal(result.receipts[0]?.ok, true, result.receipts[0]?.content);
+    assert.match(result.receipts[0].content, /sum\.mjs/);
+    const events = server.contextEvents.filter(e => e.tool === "list_dir");
+    assert.deepEqual(events.map(e => [e.event, e.targets]), [["PreToolUse", []], ["PostToolUse", []]]);
+  });
+
   test("N02 求和：Ask → Plan → 拒绝 → 重试 → 修改后补测 → 再改必须重测", async () => {
     const ws = createTempWorkspace();
     cleanups.push(ws.cleanup);

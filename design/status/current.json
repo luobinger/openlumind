@@ -755,10 +755,10 @@
   "rollback_backup": "~/Applications/OpenLumind.app.bak-20261219-080104",
   "frontend_pure_source_2026_12_21": {
     "verified_at": "2026-12-23",
-    "status": "committed_locally_ahead_16_u0_no_project_compared_not_device_accepted",
-    "head_commit": "b3a58e25b67b33b1e0516a529bf6bcb96c2be6ea",
-    "head_short": "b3a58e25",
-    "ahead_of_origin": 16,
+    "status": "committed_locally_ahead_18_u0_batch2_fixed_and_verified_not_device_accepted",
+    "head_commit": "8f9ceaaf52982cba347b6c0827ed47cc8f303976",
+    "head_short": "8f9ceaaf",
+    "ahead_of_origin": 18,
     "commit_window_from_2e35dbbd": {
       "total": 152,
       "non_merges": 107,
@@ -1088,8 +1088,7 @@
       },
       "minor_observations": [
         "inline code `oil-film` wraps at hyphen across lines",
-        "0e9bcea7 frontend micro-fixes are not yet rebuilt into the d123d679 isolated Next bundle",
-        "full npm test baseline (5293/0/1) was recorded at 6284befa prior to 0e9bcea7"
+        "0e9bcea7 and 8f9ceaaf frontend micro-fixes are not yet rebuilt into the d123d679 isolated Next bundle"
       ],
       "old_ol_baseline_available": true,
       "old_ol_baseline_source": "git commit 10dc9af1 (isolated prepare_dist.sh web restore; no GitHub Release .app)",
@@ -1116,16 +1115,56 @@
           "old OL appearance anchor pill bar duplicated after switching to Desktop",
           "old OL database button aria-label still contained Michael Premium legacy string"
         ],
-        "open_minor_diffs_awaiting_preference": [
-          "Desktop sidebar header/default group: old OL=文件夹 + open-folder icon, Next=最近 without icon",
-          "Desktop empty chat header: old OL=blank left + vertical ellipsis, Next=新会话 + horizontal ellipsis"
+        "open_minor_diffs_awaiting_preference": [],
+        "resolved_minor_diffs": [
+          "Desktop sidebar header/default group (old OL=文件夹 + icon, Next=最近 without icon): user confirmed keep Next as-is (2026-12-23)",
+          "Desktop empty chat header (old OL=blank left + vertical ellipsis, Next=新会话 + horizontal ellipsis): user confirmed keep Next as-is (2026-12-23)"
         ],
         "not_yet_compared": [
-          "workspace open (Monaco editor, terminal, Git diff)",
-          "model dialog, approval/Plan dialogs, long streaming dialogue",
+          "approval/Plan dialogs, long streaming dialogue",
           "native macOS window material, traffic lights, child WKWebView"
         ],
         "temp_dir_cleaned": "/tmp/ol-old-10dc9af1 removed"
+      },
+      "u0_batch2_comparison_and_fixes_2026_12_23": {
+        "verified_at": "2026-12-23",
+        "fix_commit": "8f9ceaaf52982cba347b6c0827ed47cc8f303976",
+        "fix_commit_short": "8f9ceaaf",
+        "scope": "7 scenes at 1440x900@1x (Web CSS/DOM only; old OL Web restore has no built-in mock project; Next mounted sanitized hydraulic-pump-demo via in-memory __TAURI_INTERNALS__ stub with zero disk writes or src changes)",
+        "scenes": [
+          "01_reading_popover_light (pixel-aligned)",
+          "02_quick_settings_light (geometry-aligned; legacy membership replaced by memory/models/settings/mode)",
+          "03_model_dialog_light (intentional form diff: old OL standalone 2-column modal vs Next 3-tab settings page)",
+          "04_command_palette_light (1:1 aligned; legacy Michael Premium tool removed in Next)",
+          "05_workspace_monaco_light (Next only; mock project)",
+          "06_workspace_git_diff_light (old OL empty vs Next mock diff)",
+          "07_workspace_terminal_dark (Next only; mock project empty terminal)"
+        ],
+        "fixes_in_8f9ceaaf": [
+          "product/app/src-next/features/git/GitPanel.tsx: split diff header into title row + wrapped action row; set diff <pre> to 10.5px and whiteSpace: pre",
+          "product/app/src-next/styles/workbench/ide.css: .wb-welcome p max-width min(100%, 42ch) + text-wrap: balance; .wb-model-options > button single-line flex + icon flex: none (without changing [role=option] padding/height); add .wb-git-diff-* classes",
+          "product/app/src-next/features/editor/EditorPanel.tsx: dynamically collapse minimap when container width < 760px && > 0 and restore when widened"
+        ],
+        "checks_8f9ceaaf": {
+          "typecheck_next": "0 errors",
+          "verify_ipc": "557/557",
+          "verify_arch": "363 files / 0 violations",
+          "build_next": "OK (1.07s, 3800 modules) + verify-next-build OK",
+          "audit_ab_model_menu_position": "8/8 passed",
+          "npm_test": "5295 tests / 146 suites: 5294 passed / 0 failed / 1 skipped (53.6s; log: /tmp/ol_npm_test_b2fix.log; +1 vs 6284befa is 0e9bcea7's 1440px ide left rail tab single-line test)",
+          "skipped_item": "real packaged A CLI receives frozen host events and rejects an incomplete required group (requires explicit read-only A-track resource path)",
+          "offline": "105 files / 1074 Python + 19 Node = 1093/1093 ALL GREEN (log: /tmp/ol_offline_b2fix.log)",
+          "git_diff_check": "clean",
+          "visual_recheck_pngs": "3/3 spot-checked (model menu & welcome wrap, narrow Monaco minimap, Git diff header/actions)"
+        },
+        "notes": [
+          "Top integrity banner in mock-project capture came from test stub conversation_transcript_window format mismatch vs real Rust validation, not a product defect (confirms fail-closed guard)."
+        ],
+        "not_yet_covered": [
+          "real Tauri open-directory, Monaco save to disk, real LSP, real Git stage/commit, interactive PTY",
+          "approval/Plan dialogs, native drag/drop, notifications/TCC, child WKWebView occlusion, macOS native window material"
+        ],
+        "device_accepted": false
       },
       "device_accepted": false
     },
@@ -1135,14 +1174,92 @@
       "url_scheme": "openlumind-next",
       "version": "1.2.0",
       "size": "78M",
-      "built_from_commit": "d123d679",
-      "built_at": "2026-12-23",
-      "signing": "adhoc (codesign --verify --deep --strict PASS)",
+      "built_from_commit": "8f9ceaaf+uncommitted_session_resume_fixes",
+      "built_at": "2026-12-23T12:24+08:00",
+      "signing": "Authority=Lumind Local Signing (codesign --verify --deep --strict PASS)",
+      "backup_previous_d123d679": "product/app/target-next/backups/d123d679-20261223/OpenLumind Next.app (lumind-ide d5b229fc0e366f05…)",
       "executables": {
-        "lumind-ide": "35M (d5b229fc0e366f05; previous cb3f7f90061767d4)",
-        "openlumind-brain": "23M (e052c8727123fd68; raw 0657a23b77ed2f78; rebuilt from latest models.py, track=next, resource_version=465f2e8f80ca5a4e1e2884f544981531f63b7a4ade3c992946a10f8d9adfd787, files=1458, tools=92, skills=116, chunks=510)",
-        "automation-server": "10M (96716d6450c06c44; reused unchanged track=next sidecar, diff=0)",
-        "openlumind-browser-host": "9.0M (fa3f388ec34e5709; reused unchanged track=next sidecar, diff=0)"
+        "lumind-ide": "36.8M (5858c1fb0e704e4014011d0ec282005637cb363a04cf4280c926611d9520c196; previous d5b229fc0e366f05)",
+        "openlumind-brain": "24.4M (f49c28ac29c01f4f65806b08e0d934b4812bcb427b7ff05e1a758700a6af2d4a; staged source product/app/target-next/next-sidecars/ 0657a23b77ed2f78…)",
+        "automation-server": "10.9M (bbfe55e5fbb437c8184cc35d9f99371a36d934a14759515e567d76b51cc8431f)",
+        "openlumind-browser-host": "9.5M (f61a00c885a7366280958a50c747f85f00da553b9d63edac1661d8183d40fa6e)"
+      },
+      "independence_scan_latest_bundle": {
+        "verified_at": "2026-12-23",
+        "rules_sha256": "44b661ec18941c456903f89205f9cd429f3fb8425ae2fb041929b6366d9e756f",
+        "binaries_dir": "product/app/target-next/next-sidecars",
+        "source_phase": "workspace has 6 .DS_Store blocking hits; source code itself 0 blocking, 2 exact-exemption",
+        "bundle_phase": "rc=1, missingCoverage=0, partialCoverage=0, blocking=32 (26 inside bundle + 6 repo .DS_Store)",
+        "bundle_26_attribution": {
+          "automation_server": 0,
+          "lumind_ide": {
+            "count": 4,
+            "verdict": "all_false_positive_zero_source_leak",
+            "details": [
+              "0x1738a44 (+0x10a44) and 0x173b76d (+0x1376d) brand-core-v2[12] 7B: byte-exact inside brotli-decompressor RFC 7932 kBrotliDictionary (122784B, sha256 20e42eb1b511c218..., range 0x173221d..0x17501bd)",
+              "0x19d9127 (+0x2b1127): 4KB entropy=7.949, unique_bytes=256/256, high_bit_ratio=0.499 (compressed ciphertext random 3B collision)",
+              "0x1ab65cc (+0x38e5cc): 4KB entropy=7.953, unique_bytes=256/256, high_bit_ratio=0.494 (compressed ciphertext random 3B collision)",
+              "src-tauri/src (113 .rs files) raw hits=0; dist-next strict scan blocking=0; __TEXT,__cstring+0x501d4 raw 3B hit has word_boundary=(False,False)"
+            ]
+          },
+          "openlumind_brain": {
+            "count": 16,
+            "note": "8 items x 2 copies (staged + bundled): libpython3.12.dylib (2x2), PYZ.pyz!ctypes._aix (1x2), PYZ.pyz!tokenize (1x2), frozen_entry_next blocklist literal (1x2), certifi/cacert.pem lines 973/1823/3524 (3x2)"
+          },
+          "openlumind_browser_host": {
+            "count": 6,
+            "note": "3 items x 2 copies (staged + bundled): libpython3.12.dylib (2x2), PYZ.pyz!tokenize (1x2)"
+          }
+        }
+      },
+      "session_resume_and_real_model_recheck_2026_12_23": {
+        "status": "uncommitted_worktree_verified_retest_separator_fixed",
+        "uncommitted_files": [
+          "product/app/src-next/app/sessionResume.ts",
+          "product/app/src-next/app/bootstrap.ts",
+          "product/app/src-next/app/chatOrchestrator.ts",
+          "product/app/src-next/app/chatOrchestratorHelpers.ts",
+          "product/app/src-next/features/sessions/sessionsStore.ts",
+          "product/app/src-next/features/context/wave3Host.ts",
+          "product/app/src-next/features/chat/ui/ChatComposer.tsx",
+          "product/app/src-next/features/chat/ui/MessageBubble.tsx",
+          "product/app/test/session-resume.test.mjs",
+          "product/app/test/sessions-store.test.mjs",
+          "product/app/test/p3-loopback-e2e.test.mjs"
+        ],
+        "verified_in_this_turn": {
+          "targeted_node_tests": "49/49 passed (p3-loopback-e2e, session-resume, sessions-store, chat-orchestrator)",
+          "npm_test_full": "5301 tests / 146 suites: 5300 passed / 0 failed / 1 skipped (55.1s, serial run)",
+          "typecheck_next": "0 errors",
+          "verify_ipc": "557/557 (77 modules, 0 cycles, 0 drift)",
+          "verify_arch": "364 files / 0 violations",
+          "build_next": "OK (1.97s, 3801 modules) + verify-next-build OK",
+          "run_offline": "105 files / 1074 Python + 19 Node = 1093/1093 ALL GREEN",
+          "next_acceptance_gate": "REFUSED rc=6 (pending)",
+          "static_business_ipc": "242/557 (43.4%)",
+          "tool_contract": "15 complete / 18 partial / 59 missing (total 92)"
+        },
+        "codex_real_model_recheck_input": {
+          "source": "prior Codex session handoff summary (not re-run against real model in this turn)",
+          "passed": [
+            "keyless real model call, list root dir, read source/test, generate plan",
+            "public search returned 10 results linking to https://www.python.org/",
+            "initial session stays open; Plan read-only leaves 3 files unchanged",
+            "port conflict 18787 prompts and exits without sending data; gateway 401 and stream drop recovery",
+            "sum task: 2 write denials left 3 files unchanged; approved edit touched only sum.mjs; in-app and independent test runs 1 pass / 0 fail; restart auto-resumed session with 8 transcript entries and unchanged mtimes",
+            "N04 counterexamples both triggered retest: other/ same-name test required root re-run; test-before-edit stale result rejected; second restart preserved 12 transcript entries and 3 files"
+          ],
+          "notes": [
+            "command execution hit double-layer macOS sandbox conflict once; re-run passed in clean test dir preserving app sandbox and approvals",
+            "Codex reported npm test 5299 pass / 0 fail / 1 skip, Rust lib 1024 pass, offline 1093 pass; 2 UI tests timed out under parallel compile load and passed on rerun (root cause not fully isolated)"
+          ]
+        },
+        "retest_continuation_display_fix": {
+          "summary": "Fixed pre-retest ('未复测') text and post-retest pass explanation concatenating in the same assistant bubble",
+          "root_cause": "toolLoop.ts:704-716 appends CHECK_MISSING/CHECK_STALE continuation prompt and loops for another model turn, while chatOrchestrator.ts:485-488 (streamModelTurn) appended textDelta into the same assistantMessageId without separator",
+          "fix": "Added findPendingGateRetryCode and formatTurnContinuationSeparator in chatOrchestratorHelpers.ts (scans back past textless tool rounds), called once per model round on first non-empty textDelta in chatOrchestrator.ts, and mirrored separator to appendDraft",
+          "status": "fixed_in_source_and_tested_not_yet_rebuilt_into_isolated_bundle"
+        }
       },
       "independence_scan_d123d679": {
         "rules_sha256": "44b661ec18941c456903f89205f9cd429f3fb8425ae2fb041929b6366d9e756f",

@@ -418,6 +418,8 @@ export function ChatComposer({
       ) : null}
 
       <textarea
+        autoCorrect="off"
+        spellCheck={false}
         data-chat-input
         ref={textareaRef}
         rows={1}

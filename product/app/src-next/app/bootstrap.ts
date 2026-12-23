@@ -39,6 +39,7 @@ import {
   isBrowserDemoPreviewEnabled,
   type ApprovalQueueController,
 } from "@/app/runtimeWiring";
+import { bindSessionResume } from "@/app/sessionResume";
 import { bindSessionPresence } from "@/app/sessionPresence";
 import { createDesktopTranscriptLoader } from "@/app/sessionHistory";
 import { installCloseToBackgroundLifecycle } from "@/app/windowLifecycle";
@@ -429,8 +430,9 @@ export function createAppKernel(): AppKernel {
       })
     : undefined;
 
+  const initialSessionId = isTauriRuntime ? generateSessionId(Date.now()) : "session-default";
   const chatOrchestrator = new ChatOrchestrator({
-    sessionId: isTauriRuntime ? generateSessionId(Date.now()) : "session-default",
+    sessionId: initialSessionId,
     eventBus,
     gatewayClient,
     modelProvider: () => modelStore.getActiveModel()?.id ?? null,
@@ -464,7 +466,11 @@ export function createAppKernel(): AppKernel {
       : undefined,
     onTitleSuggested: (sessionId, title) => {
       if (isTauriRuntime && sessionId && title) {
-        void sessionsStore.renameSession(sessionId, title).catch(() => {});
+        const initial = sessionId === initialSessionId
+          ? { initialProject: workspaceStore.getSnapshot().rootPath ?? "" } : undefined;
+        void sessionsStore.renameSession(sessionId, title, initial).catch(() => {
+          console.warn("会话标题保存失败，转录仍保留在本机。");
+        });
       }
     },
     onTurnComplete: ({ outcome, durationMs }) => {
@@ -645,8 +651,7 @@ export function createAppKernel(): AppKernel {
 
   if (isTauriRuntime) {
     void refreshModels().catch(() => {});
-    void workspaceStore.restoreLastWorkspace().catch(() => {});
-    void sessionsStore.loadSessions().catch(() => {});
+    store.add(bindSessionResume(chatOrchestrator, sessionsStore, workspaceStore));
     void chatOrchestrator.checkPendingDrafts().catch(() => {});
   }
 

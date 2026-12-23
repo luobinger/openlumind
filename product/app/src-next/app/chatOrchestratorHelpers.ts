@@ -6,12 +6,61 @@
 import { ipc, type JsonObject, type JsonValue } from "../core/ipc";
 import type { ToolReceipt } from "../features/agent";
 import { readFileSummary } from "../features/agent/readFilePage";
+import type { ToolLoopMessage } from "../features/agent/toolLoopTypes";
 import type {
   ChatMessageAttachment,
   ChatMessageRecord,
   ChatStore,
   PendingStreamDraft,
 } from "../features/chat/engine";
+
+const GATE_RETRY_LABELS: Record<string, string> = {
+  CHECK_MISSING: "缺少验证",
+  CHECK_STALE: "改动后待复测",
+  TEST_FAILED: "测试失败待修复",
+  BUILD_FAILED: "构建失败待修复",
+  EMPTY_SUITE: "未发现可执行测试",
+};
+
+const GATE_RETRY_PROMPT_RE =
+  /^\[(CHECK_MISSING|CHECK_STALE|TEST_FAILED|BUILD_FAILED|EMPTY_SUITE)\]\s+Verification required\b/;
+
+/**
+ * 追溯自上一条含文本的 assistant 消息之后是否存在完成门禁自动续跑提示。
+ * 这样即便中间夹了一轮无文本的工具调用（如 bash 复测），后续总结轮仍能识别。
+ */
+export function findPendingGateRetryCode(history: readonly ToolLoopMessage[]): string | null {
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    const entry = history[i];
+    if (entry?.role === "assistant" && entry.content.trim().length > 0) {
+      break;
+    }
+    if (entry?.role === "user") {
+      const match = GATE_RETRY_PROMPT_RE.exec(entry.content);
+      if (match?.[1]) return match[1];
+    }
+  }
+  return null;
+}
+
+/**
+ * 在同一 assistantMessageId 跨轮输出文本时计算分隔符，避免“未复测”与复测通过说明无缝连写。
+ */
+export function formatTurnContinuationSeparator(
+  existingContent: string,
+  history: readonly ToolLoopMessage[],
+): string {
+  if (!existingContent.trim()) return "";
+  const breakPrefix = existingContent.endsWith("\n\n")
+    ? ""
+    : existingContent.endsWith("\n")
+      ? "\n"
+      : "\n\n";
+  const retryCode = findPendingGateRetryCode(history);
+  if (!retryCode) return breakPrefix;
+  const label = GATE_RETRY_LABELS[retryCode] ?? retryCode;
+  return `${breakPrefix}---\n\n> 已触发自动补测（${label}），以下为复测后结果：\n\n`;
+}
 
 const MAX_AUTO_TITLE_LENGTH = 28;
 

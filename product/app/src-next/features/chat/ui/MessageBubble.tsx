@@ -319,6 +319,8 @@ export function MessageBubble({
           {editing ? (
             <div className="flex min-w-[240px] flex-col gap-2">
               <textarea
+                autoCorrect="off"
+                spellCheck={false}
                 aria-label="编辑用户消息"
                 value={editDraft}
                 onChange={(e) => setEditDraft(e.target.value)}
