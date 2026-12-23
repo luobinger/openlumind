@@ -6,8 +6,8 @@
 
 ## 当前真相（2026-12-23，`feat/frontend-pure-source`）
 
-- **源码主线**　已完成纯源码 Next 构建链切换（`src-next` → `dist-next`）、UI U1–U5 与审核 P1–P3 修复、N04 聊天入口预登记、独立 Chromium 基线、U0 第一/二批对照及修复、会话自动恢复、启动默认会话首次命名防误关、`list_dir(".")` 修复、关闭输入框自动更正、门禁补测续跑分段（`7adcf740`）、状态文档归档瘦身（`8dd9f317`）、**`git(action="worktree")` 工具全链打通（`cc96f8f1`，`git` 升为 complete）**以及**独立性扫描三项 fail-closed 增强（`4c6353f3`）与 `build_next_app.sh` 接入（`304fee95`）**；已推送备份至 `origin/feat/frontend-pure-source`（`304fee95`）。
-- **最新验证**　定向 7 个契约测试 **123/123**；`typecheck:next` **0 错误**；`verify:ipc` **557/557**；`verify:arch` **364 文件 0 违规**；`build:next`（`1.06s`，3801 modules）+ `verify-next-build` OK；`automation-framework` Rust 单测 **95/0/13 ignored**；五大 LSP（TS/Python/JSON/HTML/Rust）真实 `initialize` 握手通过、`sqlite3` 只读查询通过；全量 `npm test` 5302 项中 **5300 通过 / 1 预期跳过 / 1 偶发 4s 超时**（`ui7-interaction.test.mjs:199` 单独复跑 **11/11 通过**）；离线 **`105 文件 / 1074 Python + 19 Node = 1093/1093 ALL GREEN`**；正式门禁 **`rc=6`（`pending`）**。
+- **源码主线**　已完成纯源码 Next 构建链切换（`src-next` → `dist-next`）、UI U1–U5 与审核 P1–P3 修复、N04 聊天入口预登记、独立 Chromium 基线、U0 第一/二批对照及修复、会话自动恢复、启动默认会话首次命名防误关、`list_dir(".")` 修复、关闭输入框自动更正、门禁补测续跑分段（`7adcf740`）、状态文档归档瘦身（`8dd9f317`）、**`git(action="worktree")` 工具全链打通（`cc96f8f1`，`git` 升为 complete）**、独立性扫描三项 fail-closed 增强（`4c6353f3`）与 `build_next_app.sh` 接入（`304fee95`），以及 **`terminal.send` 的 `keys` 编码与 `browser` 四项动作（`upload`/`back`/`forward`/`reload`）接线**（工具契约总数仍诚实保持 `92 = 16/17/59`）。
+- **最新验证**　定向 7 个契约/安全测试 **96/96**；`typecheck:next` **0 错误**；`verify:ipc` **557/557**；`verify:arch` **364 文件 0 违规**（`toolLoop.ts` 1198 行）；`build:next`（`1.06s`）+ `verify-next-build` OK；`automation-framework` Rust 单测 **95/0/13 ignored**；五大 LSP（TS/Python/JSON/HTML/Rust）真实 `initialize` 握手通过、`sqlite3` 只读查询通过；全量 `npm test` **5307 项 / 146 suites：5306 通过 / 0 失败 / 1 预期跳过（54.8s）**；离线 **`105 文件 / 1074 Python + 19 Node = 1093/1093 ALL GREEN`**；正式门禁 **`rc=6`（`pending`）**。
 - **静态覆盖口径**　静态业务 IPC **`242/557`（43.4%）**；工具契约 **`92 = 16 完整 / 17 部分 / 59 缺失`（`loadable=0`）**（较 `7adcf740` 的 `15/18/59`：`git` 升级为 `complete`）。
 - **最新隔离验证包（已含 `7adcf740` 补测续跑分隔与 `cc96f8f1` `git.worktree`，基于 `33a681bc` 重编）**　`/Users/luobinger/projects/10.openlumind/product/app/target-next/release/bundle/macos/OpenLumind Next.app`（`ai.openlumind.next`，`openlumind-next`，`1.2.0`，`Authority=Lumind Local Signing`，`codesign --verify --deep --strict` 通过）。
   - `lumind-ide` **`bc127c5076b48a3c…`**（旧 `215d7f7e…` 备份于 `product/app/target-next/backups/pre-gitwt-20261223/`，更早 `5858c1fb…` 备份于 `pre-7adcf740-20261223/`）；`openlumind-brain` `181eab11…`（`track=next`、`files=1458`、`tools=92`、`skills=116`、`chunks=510`）；`automation-server` `e9eea1fe…`；`openlumind-browser-host` `54291e75…`；`dist-next/assets/main-CgPNSa_i.js` 已确认编入 `git_worktree_add`/`remove`/`list` 工具分发。
@@ -19,9 +19,9 @@
 
 | 维度 | 当前真相 | 说明 |
 | :--- | :--- | :--- |
-| **分支与远端** | `feat/frontend-pure-source` = `origin/feat/frontend-pure-source`（基线 `33a681bc` 及其后本次隔离包记录提交，已推送备份）；`dev` = `origin/dev` = `b46392ec`；`main` = `origin/main` = `6dc2a70e`（冻结） | 分支交付按 [07 分支提交与交付流程](../development/07_分支提交与交付流程.md) 执行 |
+| **分支与远端** | `feat/frontend-pure-source` = `origin/feat/frontend-pure-source`（已推送备份，含 `terminal.keys` 与 `browser` 四项动作提交）；`dev` = `origin/dev` = `b46392ec`；`main` = `origin/main` = `6dc2a70e`（冻结） | 分支交付按 [07 分支提交与交付流程](../development/07_分支提交与交付流程.md) 执行 |
 | **正式已装包** | 记录值 `83258131…`（2026-12-23 本机 `~/Applications/` 未检出） | 严禁未经用户明确指令执行 `install_app.sh install` |
-| **隔离验证包** | `OpenLumind Next.app`（`lumind-ide` `bc127c5076b48a3c…`，`Authority=Lumind Local Signing`） | 基于 `33a681bc` 重编，含 `7adcf740` 与 `git.worktree`，冒烟及包内 0 阻断通过；仅限临时 `TEST_HOME` |
+| **隔离验证包** | `OpenLumind Next.app`（`lumind-ide` `bc127c5076b48a3c…`，`Authority=Lumind Local Signing`） | 基于 `33a681bc` 重编，含 `7adcf740` 与 `git.worktree`，冒烟及包内 0 阻断通过；**不含后续 `terminal.keys`/`browser` 四项动作**；仅限临时 `TEST_HOME` |
 | **验收门禁** | `product/scripts/next_acceptance.txt` = **`pending`**（正式入口拒绝 `rc=6`） | 真机 U5/U6 闭环与用户确认完成前严禁放行 |
 | **本地保留文件** | `reverse-engineering/`、`.zcode-site.json`、`website/tutorial/*` 等保持原状 | 禁止纳入 git 提交、删除或覆盖 |
 

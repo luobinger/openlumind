@@ -40,6 +40,7 @@ import {
   TERMINAL_TASK_TOOL_NAMES,
   browserActionOf,
   dynamicMcpArgs,
+  encodeTerminalKeys,
   gitActionOf,
   isMcpToolType,
   isWorkspaceReadTool,
@@ -84,6 +85,10 @@ const BROWSER_CATALOG_ACTIONS = Object.freeze([
   "downloads",
   "emulate",
   "tab",
+  "upload",
+  "back",
+  "forward",
+  "reload",
   "close",
   "check",
 ] as const);
@@ -119,8 +124,8 @@ export const WIRED_TOOL_CONTRACTS: Readonly<Record<string, ToolContractEntry>> =
     actions: BROWSER_CATALOG_ACTIONS,
     planReadOnly: true,
     gaps: [
-      "目录 action 枚举中仅 navigate/attach/observe/click/type/press/scroll/wait/eval/screenshot/network/console/emulate/route/downloads/cookies/storage/close/check/tab 已接通",
-      "dblclick/rightclick/longpress/clear/append/autofill/fill/login/hover/drag/slide/swipe/wheel/toggle/uncheck/select/focus/blur/design/init_script/inspect/nodes/read/find/assert/batch/upload/task/back/forward/reload/probe/rpc/extensions/game 等未接通",
+      "目录 action 枚举中仅 navigate/attach/observe/click/type/press/scroll/wait/eval/screenshot/network/console/emulate/route/downloads/cookies/storage/tab/upload/back/forward/reload/close/check 已接通",
+      "dblclick/rightclick/longpress/clear/append/autofill/fill/login/hover/drag/slide/swipe/wheel/toggle/uncheck/select/focus/blur/design/init_script/inspect/nodes/read/find/assert/batch/task/probe/rpc/extensions/game 等未接通",
     ],
   },
   enter_plan_mode: { name: "enter_plan_mode", status: "complete", gaps: [] },
@@ -271,7 +276,7 @@ export const WIRED_TOOL_CONTRACTS: Readonly<Record<string, ToolContractEntry>> =
     actions: TERMINAL_CATALOG_SUPPORTED_ACTIONS,
     gaps: [
       "start/screen/limit/monitor 未接通：start 需要交互 PTY 生命周期与事件通道",
-      "按 name 定位终端未接通：需传数字 id；send 的 keys 未接通",
+      "按 name 定位终端未接通：需传数字 id",
     ],
   },
   update_plan: {
@@ -677,12 +682,14 @@ function checkTerminal(raw: Record<string, unknown>): ToolCapabilityDecision {
     );
   }
   if (action === "write") {
-    const keys = raw.keys;
-    if (Array.isArray(keys) ? keys.length > 0 : keys !== undefined) {
-      return deny("UNSUPPORTED_TOOL_ARGUMENT", "terminal send 的 keys 参数尚未接通；请改传 text。未执行。");
+    if (raw.keys !== undefined) {
+      const encoded = encodeTerminalKeys(raw.keys);
+      if (!encoded.ok) {
+        return deny("INVALID_TOOL_ARGUMENTS", `${encoded.error}未执行。`);
+      }
     }
     if (!isNumberLikeId(raw.id) || typeof terminalWriteData(raw) !== "string") {
-      return deny("INVALID_TOOL_ARGUMENTS", "terminal send 需要数字 id 与 text 字符串。未执行。");
+      return deny("INVALID_TOOL_ARGUMENTS", "terminal send 需要数字 id 与 text 字符串或非空 keys 数组。未执行。");
     }
     return ALLOWED;
   }
@@ -818,6 +825,14 @@ function checkBrowser(raw: Record<string, unknown>, type: string): ToolCapabilit
       "UNSUPPORTED_TOOL_ACTION",
       `browser action "${action || "(empty)"}" 尚未在 Next 接通。未执行。`,
     );
+  }
+  if (action === "upload") {
+    if (!nonEmptyString(raw.selector) && !nonEmptyString(raw.ref) && !nonEmptyString(raw.target)) {
+      return deny("INVALID_TOOL_ARGUMENTS", "browser upload 需要 selector。未执行。");
+    }
+    if (!Array.isArray(raw.paths) || raw.paths.length === 0 || raw.paths.some((item) => typeof item !== "string" || !item.trim())) {
+      return deny("INVALID_TOOL_ARGUMENTS", "browser upload 需要非空字符串数组 paths。未执行。");
+    }
   }
   return ALLOWED;
 }

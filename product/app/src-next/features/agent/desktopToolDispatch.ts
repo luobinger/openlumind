@@ -399,16 +399,6 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
               { attempted: false },
             );
           }
-          if (action === "write" && (Array.isArray(raw.keys) ? raw.keys.length > 0 : raw.keys !== undefined)) {
-            return makeFailedReceipt(
-              operationId,
-              toolName,
-              call,
-              "UNSUPPORTED_TOOL_ARGUMENT",
-              "terminal send 的 keys 参数尚未接通；请改传 text。未执行。",
-              { attempted: false },
-            );
-          }
           return await handleTerminalTaskTool(
             { terminal: options.ipcPorts.terminal, tasks: options.ipcPorts.tasks, files: options.ipcPorts.files },
             {

@@ -11,6 +11,7 @@ import {
   MCP_TOOL_NAMES,
   TERMINAL_TASK_TOOL_NAMES,
   browserActionOf,
+  encodeTerminalKeys,
   mcpActionOf,
   terminalTargetId,
   terminalTaskAction,
@@ -48,6 +49,7 @@ export interface DesktopBrowserIpcPort
       | "peek"
       | "check"
       | "resolveRef"
+      | "uploadFile"
     >
   > {
   readonly browserPaneTabs?: FullIpcClient["browserParity"]["browserPaneTabs"];
@@ -382,6 +384,45 @@ export async function handleBrowserTool(
       });
       return h.ok(stringifyResult(res), { raw: { command: "browser_pane_tabs", result: res } });
     }
+    case "upload": {
+      if (!browser.uploadFile) return missingMethod("uploadFile");
+      const selector = pickStr(h.raw, "selector", "ref", "target");
+      const rawPaths = h.raw.paths;
+      if (!selector) {
+        return makeInvalidArgumentsReceipt(h.operationId, h.toolName, h.call, "missing required argument: selector");
+      }
+      if (!Array.isArray(rawPaths) || rawPaths.length === 0 || rawPaths.some((item) => typeof item !== "string" || !item.trim())) {
+        return makeInvalidArgumentsReceipt(
+          h.operationId,
+          h.toolName,
+          h.call,
+          "missing required argument: paths (non-empty string array)",
+        );
+      }
+      const paths: string[] = [];
+      for (const item of rawPaths) {
+        const resolved = h.resolvePath(item);
+        if (!resolved) {
+          return h.fail("NO_WORKSPACE", "未打开工作区且上传路径为相对路径，无法解析上传文件。", { attempted: false });
+        }
+        paths.push(resolved);
+      }
+      const res = await browser.uploadFile({ selector, paths, on });
+      return h.ok(stringifyResult(res), { mutated: true, raw: { command: "browser_upload_file", selector, paths, result: res } });
+    }
+    case "back":
+    case "forward":
+    case "reload": {
+      if (!browser.eval) return missingMethod("eval");
+      const script =
+        rawAction === "back"
+          ? '(() => { history.back(); return { action: "back", triggered: true }; })()'
+          : rawAction === "forward"
+            ? '(() => { history.forward(); return { action: "forward", triggered: true }; })()'
+            : '(() => { location.reload(); return { action: "reload", triggered: true }; })()';
+      const res = await browser.eval({ script, on });
+      return h.ok(stringifyResult(res), { mutated: true, raw: { command: `browser_${rawAction}`, result: res } });
+    }
     case "close": {
       if (!browser.close) return missingMethod("close");
       await browser.close({ on });
@@ -569,19 +610,27 @@ export async function handleTerminalTaskTool(
     case "write": {
       if (!ports.terminal?.termWrite) return missingTerm("termWrite");
       const id = terminalTargetId(h.raw);
+      let keysEncoded = false;
+      if (h.raw.keys !== undefined) {
+        const encoded = encodeTerminalKeys(h.raw.keys);
+        if (!encoded.ok) {
+          return makeInvalidArgumentsReceipt(h.operationId, h.toolName, h.call, encoded.error);
+        }
+        keysEncoded = encoded.data.length > 0;
+      }
       const data = terminalWriteData(h.raw);
       if (id === undefined || data === undefined) {
         return makeInvalidArgumentsReceipt(
           h.operationId,
           h.toolName,
           h.call,
-          "missing required arguments: id and data",
+          "missing required arguments: id and data (or keys)",
         );
       }
       await ports.terminal.termWrite({ id, data });
       return h.ok(`已向终端会话 ${id} 写入 ${data.length} 字符。`, {
         mutated: true,
-        raw: { command: "term_write", id, bytes: data.length },
+        raw: { command: "term_write", id, bytes: data.length, keysEncoded },
       });
     }
     default:

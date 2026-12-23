@@ -932,7 +932,7 @@ test("E2 capability gate: unsupported tools/actions/args deny before approval wi
   const turnCalls = [
     ["bad_terminal_start", "terminal", { action: "start", command: "touch must-not-run" }],
     ["bad_fs_format", "fs", { action: "format", path: "a.ts" }],
-    ["bad_terminal_keys", "terminal", { action: "send", id: 3, text: "echo hi", keys: ["Enter"] }],
+    ["bad_terminal_keys", "terminal", { action: "send", id: 3, text: "echo hi", keys: ["F99"] }],
     ["bad_task_missing", "task_create", { description: "x" }],
     ["bad_task_metadata", "task_create", { subject: "x", description: "y", metadata: [] }],
     ["bad_task_active_form", "task_create", { subject: "x", description: "y", activeForm: "   " }],
@@ -957,7 +957,7 @@ test("E2 capability gate: unsupported tools/actions/args deny before approval wi
   const expectedCodes = {
     bad_terminal_start: "UNSUPPORTED_TOOL_ACTION",
     bad_fs_format: "UNSUPPORTED_TOOL_ACTION",
-    bad_terminal_keys: "UNSUPPORTED_TOOL_ARGUMENT",
+    bad_terminal_keys: "INVALID_TOOL_ARGUMENTS",
     bad_task_missing: "INVALID_TOOL_ARGUMENTS",
     bad_task_metadata: "INVALID_TOOL_ARGUMENTS",
     bad_task_active_form: "INVALID_TOOL_ARGUMENTS",
@@ -1542,4 +1542,127 @@ test("git worktree: list 只读放行，add/remove 写标记与 Plan 拦截，�
   const badName = await dispatch({ type: "git", action: "worktree", name: "../escape" }, signal);
   assert.equal(badName.attempted, false);
   assert.equal(badName.failure.code, "TOOL_CALL_ARGUMENTS_INVALID");
+});
+
+test("terminal send keys: encodes allowlisted keys, rejects unknown keys, and feeds full PTY data to approval", async (t) => {
+  const { encodeTerminalKeys, terminalWriteData, commandForCall } = await import(
+    "../src-next/features/agent/toolClassification.ts"
+  );
+  assert.deepEqual(encodeTerminalKeys(["Enter"]), { ok: true, data: "\r" });
+  assert.deepEqual(encodeTerminalKeys(["Tab", "Escape", "Up", "Ctrl-C"]), {
+    ok: true,
+    data: "\t\x1b\x1b[A\x03",
+  });
+  assert.equal(encodeTerminalKeys(["F99"]).ok, false);
+  assert.equal(encodeTerminalKeys("Enter").ok, false);
+  assert.equal(encodeTerminalKeys([123]).ok, false);
+  assert.equal(
+    terminalWriteData({ type: "terminal", action: "send", id: 3, text: "ls -la", keys: ["Enter"] }),
+    "ls -la\r",
+  );
+  assert.equal(
+    commandForCall({ type: "terminal", action: "send", id: 3, text: "rm -rf /", keys: ["Enter"] }),
+    "rm -rf /\r",
+  );
+  assert.equal(
+    checkToolCapability({ type: "terminal", action: "send", id: 3, keys: ["Enter"] }, { gatewayMode: "agent" }).allowed,
+    true,
+  );
+  assert.equal(
+    checkToolCapability({ type: "terminal", action: "send", id: 3, keys: [] }, { gatewayMode: "agent" }).code,
+    "INVALID_TOOL_ARGUMENTS",
+  );
+  assert.equal(
+    checkToolCapability({ type: "terminal", action: "send", id: 3, text: "echo ok", keys: ["F99"] }, { gatewayMode: "agent" }).code,
+    "INVALID_TOOL_ARGUMENTS",
+  );
+
+  const fixture = createPorts();
+  const writes = [];
+  fixture.ports.terminal = {
+    ...fixture.ports.terminal,
+    termWrite: async (args) => { writes.push(args); },
+  };
+  const dispatch = createDesktopToolDispatch({
+    getWorkspaceRoot: () => "/ws/fixture",
+    ipcPorts: fixture.ports,
+  });
+  const signal = new AbortController().signal;
+
+  const combo = await dispatch({ type: "terminal", action: "send", id: 7, text: "pwd", keys: ["Enter"] }, signal);
+  assert.equal(combo.ok, true);
+  assert.equal(combo.mutated, true);
+  assert.equal(combo.raw.keysEncoded, true);
+  assert.deepEqual(writes.at(-1), { id: 7, data: "pwd\r" });
+
+  const keyOnly = await dispatch({ type: "terminal", action: "send", id: 7, keys: ["Ctrl-C"] }, signal);
+  assert.equal(keyOnly.ok, true);
+  assert.deepEqual(writes.at(-1), { id: 7, data: "\x03" });
+
+  const badKey = await dispatch({ type: "terminal", action: "send", id: 7, text: "echo x", keys: ["F99"] }, signal);
+  assert.equal(badKey.ok, false);
+  assert.equal(badKey.failure.code, "TOOL_CALL_ARGUMENTS_INVALID");
+  assert.equal(writes.length, 2, "非法 keys 不得写入 PTY");
+});
+
+test("browser upload and history nav: resolve workspace paths, enforce Plan/workspace boundaries", async (t) => {
+  const { isPlanReadOnlyToolCall } = await import("../src-next/app/chatOrchestratorPlan.ts");
+  for (const act of ["upload", "back", "forward", "reload"]) {
+    assert.equal(isPlanReadOnlyToolCall({ type: "browser", action: act }), false, `${act} 不应属于 Plan 只读`);
+  }
+  assert.equal(
+    checkToolCapability({ type: "browser", action: "upload", selector: "input[type=file]" }, { gatewayMode: "agent" }).code,
+    "INVALID_TOOL_ARGUMENTS",
+  );
+  assert.equal(
+    checkToolCapability({ type: "browser", action: "upload", selector: "input[type=file]", paths: [] }, { gatewayMode: "agent" }).code,
+    "INVALID_TOOL_ARGUMENTS",
+  );
+  assert.equal(
+    checkToolCapability({ type: "browser", action: "upload", selector: "input[type=file]", paths: ["a.ts"] }, { gatewayMode: "agent" }).allowed,
+    true,
+  );
+
+  const fixture = createPorts();
+  const uploads = [];
+  const evals = [];
+  fixture.ports.browser = {
+    ...fixture.ports.browser,
+    uploadFile: async (args) => { uploads.push(args); return { ok: true }; },
+    eval: async (args) => { evals.push(args); return { ok: true }; },
+  };
+  const dispatch = createDesktopToolDispatch({
+    getWorkspaceRoot: () => "/ws/fixture",
+    ipcPorts: fixture.ports,
+  });
+  const signal = new AbortController().signal;
+
+  const up = await dispatch(
+    { type: "browser", action: "upload", selector: "input[type=file]", paths: ["src/demo.txt"] },
+    signal,
+  );
+  assert.equal(up.ok, true);
+  assert.equal(up.mutated, true);
+  assert.deepEqual(uploads, [{ selector: "input[type=file]", paths: ["/ws/fixture/src/demo.txt"], on: null }]);
+
+  for (const act of ["back", "forward", "reload"]) {
+    const res = await dispatch({ type: "browser", action: act }, signal);
+    assert.equal(res.ok, true);
+    assert.equal(res.mutated, true);
+  }
+  assert.match(evals[0].script, /history\.back\(\)/);
+  assert.match(evals[1].script, /history\.forward\(\)/);
+  assert.match(evals[2].script, /location\.reload\(\)/);
+
+  // 工作区外路径必须被 toolLoop 路径边界门禁拦截（零 uploadFile 调用）
+  const escapeRun = await runScenario(t, {
+    fixture,
+    turns: [[["escape_upload", "browser", { action: "upload", selector: "input[type=file]", paths: ["/etc/passwd"] }]]],
+    approvalMode: "auto",
+    decide: () => true,
+  });
+  const escReceipt = escapeRun.result.receipts.find((r) => r.operationId === "escape_upload");
+  assert.equal(escReceipt?.status, "denied", "工作区外 upload 路径必须被拦截");
+  assert.equal(escReceipt?.attempted, false);
+  assert.equal(uploads.length, 1, "越权上传不得调用 uploadFile");
 });

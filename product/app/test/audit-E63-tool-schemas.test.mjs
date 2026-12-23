@@ -214,15 +214,15 @@ for (const wire of ["chat", "responses", "anthropic"]) {
         read_file: ["pages"],
         search: ["glob", "context"],
         update_plan: ["scope", "plan_mode"], web_fetch: ["prompt"],
-        browser: ["op", "args", "steps", "paths", "fields", "rpcArgs", "code",
-          ...(mode === "plan" ? ["script", "url", "requestHeaders", "key", "tabOp"] : [])],
+        browser: ["op", "args", "steps", "fields", "rpcArgs", "code",
+          ...(mode === "plan" ? ["script", "url", "requestHeaders", "key", "tabOp", "paths"] : [])],
         ...(mode === "plan" ? {
           git: ["paths", "name", "create", "message", "index", "source", "target"],
           // read_skill：Agent 声明可选 args；Plan 只读规划仅声明 name，不得声明 args。
           read_skill: ["args"],
         } : {
           bash: ["background", "name", "purpose"], pwsh: ["background", "name", "purpose"],
-          terminal: ["keys", "name", "command", "purpose", "timeout_secs", "kind", "limit", "pattern"],
+          terminal: ["name", "command", "purpose", "timeout_secs", "kind", "limit", "pattern"],
           mcp_server: ["query"], run_subagent: ["wait", "to", "fork", "name"],
           // 跟踪任务：scope 在旧版与 Next 都没有既有业务语义，需产品决策，不得声明为已支持。
           task_create: ["scope"],

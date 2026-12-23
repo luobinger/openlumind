@@ -379,15 +379,86 @@ export function terminalTaskAction(
   return TERMINAL_ACTION_ALIASES[rawAction] ?? rawAction;
 }
 
-/** 按 handler 的 pick 优先级读取终端写入内容（data → input → text）。 */
+const TERMINAL_KEY_SEQUENCES: Readonly<Record<string, string>> = Object.freeze({
+  enter: "\r",
+  return: "\r",
+  tab: "\t",
+  "shift-tab": "\x1b[Z",
+  "s-tab": "\x1b[Z",
+  backtab: "\x1b[Z",
+  escape: "\x1b",
+  esc: "\x1b",
+  backspace: "\x7f",
+  bs: "\x7f",
+  space: " ",
+  up: "\x1b[A",
+  down: "\x1b[B",
+  right: "\x1b[C",
+  left: "\x1b[D",
+  home: "\x1b[H",
+  end: "\x1b[F",
+  pageup: "\x1b[5~",
+  pgup: "\x1b[5~",
+  pagedown: "\x1b[6~",
+  pgdn: "\x1b[6~",
+  delete: "\x1b[3~",
+  del: "\x1b[3~",
+  insert: "\x1b[2~",
+  ins: "\x1b[2~",
+});
+
+/**
+ * 将目录 `terminal send` 的 `keys` 按键名数组编码为 PTY 字节序列（fail-closed）。
+ * 未知键名、非字符串项或非数组一律拒绝，避免悄悄丢键导致误操作。
+ */
+export function encodeTerminalKeys(
+  keys: unknown,
+): { readonly ok: true; readonly data: string } | { readonly ok: false; readonly error: string } {
+  if (!Array.isArray(keys)) {
+    return { ok: false, error: "terminal send 的 keys 必须是字符串数组。" };
+  }
+  let out = "";
+  for (const item of keys) {
+    if (typeof item !== "string" || !item.trim()) {
+      return { ok: false, error: "terminal send 的 keys 元素必须是非空字符串。" };
+    }
+    const norm = item.trim().toLowerCase().replace(/\+/g, "-");
+    const fixed = TERMINAL_KEY_SEQUENCES[norm];
+    if (fixed !== undefined) {
+      out += fixed;
+      continue;
+    }
+    const ctrlMatch = /^(?:ctrl|c)-([a-z])$/.exec(norm);
+    if (ctrlMatch) {
+      out += String.fromCharCode(ctrlMatch[1]!.charCodeAt(0) - 96);
+      continue;
+    }
+    return { ok: false, error: `不支持的按键名 "${item}"。` };
+  }
+  return { ok: true, data: out };
+}
+
+/** 按 handler 的 pick 优先级读取终端写入内容（data → input → text），并拼接合法 keys。 */
 export function terminalWriteData(raw: Record<string, unknown>): string | undefined {
+  let base: string | undefined;
   for (const key of TERMINAL_WRITE_DATA_KEYS) {
     const value = raw[key];
     if (typeof value === "string") {
-      return value;
+      base = value;
+      break;
     }
   }
-  return undefined;
+  if (raw.keys === undefined) {
+    return base;
+  }
+  const encoded = encodeTerminalKeys(raw.keys);
+  if (!encoded.ok) {
+    return undefined;
+  }
+  if (encoded.data.length === 0) {
+    return base;
+  }
+  return (base ?? "") + encoded.data;
 }
 
 /** 按 handler 的 pickNum 优先级读取目标终端 id（id → termId → term_id）。 */

@@ -556,6 +556,7 @@ function nominalCall(name, action) {
     Object.assign(call, { name: "fixture", why: "fixture", ...(action === "add" ? { command: "echo" } : {}) });
   }
   if (name === "terminal") Object.assign(call, { id: 7, text: "echo fixture", path: "logs/a.log" });
+  if (name === "browser" && action === "upload") Object.assign(call, { selector: "input[type=file]", paths: ["a.ts"] });
   if (name === "read_file" || name === "write_file") {
     Object.assign(call, { path: "a.ts", content: "fixture" });
   }
@@ -687,7 +688,7 @@ test("R gateway declarations: Next real requests yield the same wired tool contr
     assert.deepEqual(sorted(agent.browser.parameters.properties.action.enum), sorted([
       "navigate", "attach", "observe", "click", "type", "press", "eval", "scroll", "wait",
       "screenshot", "cookies", "storage", "console", "network", "route", "downloads",
-      "emulate", "tab", "close", "check",
+      "emulate", "tab", "upload", "back", "forward", "reload", "close", "check",
     ]));
     assert.deepEqual(sorted(plan.git.parameters.properties.action.enum),
       sorted(["status", "diff", "show", "log", "branch", "blame", "stash_list", "conflicts", "worktree"]));
@@ -717,9 +718,10 @@ test("R gateway declarations: Next real requests yield the same wired tool contr
     for (const key of ["scope", "plan_mode"]) assert.ok(!(key in agentProps("update_plan")), wire);
     assert.deepEqual(sorted(Object.keys(agentProps("update_plan").steps.items.properties)), ["content", "status"]);
     assert.deepEqual(agentProps("update_plan").steps.items.required, ["content", "status"]);
-    for (const key of ["keys", "name", "command", "purpose", "timeout_secs", "kind", "limit", "pattern"]) {
+    for (const key of ["name", "command", "purpose", "timeout_secs", "kind", "limit", "pattern"]) {
       assert.ok(!(key in agentProps("terminal")), wire + "." + key);
     }
+    assert.equal(agentProps("terminal").keys.type, "array", wire + ".terminal.keys");
     assert.equal(agentProps("terminal").id.type, "integer");
     assert.ok(!("query" in agentProps("mcp_server")), wire);
     for (const key of ["wait", "to", "fork", "name"]) assert.ok(!(key in agentProps("run_subagent")), wire);
@@ -741,14 +743,15 @@ test("R gateway declarations: Next real requests yield the same wired tool contr
       assert.equal(tools.load_guide.description, CATALOG_MAP.load_guide.description,
         `${wire} ${label} load_guide 描述必须来自目录原件（含全部可拉取 id）`);
     }
-    for (const key of ["op", "args", "steps", "paths", "fields", "rpcArgs", "code"]) {
+    for (const key of ["op", "args", "steps", "fields", "rpcArgs", "code"]) {
       assert.ok(!(key in agentProps("browser")), wire + "." + key);
     }
+    assert.equal(agentProps("browser").paths.type, "array", wire + ".browser.paths");
     assert.ok(agentProps("browser").url && agentProps("browser").script, wire);
     assert.deepEqual(agentProps("browser").tabOp.enum, ["list", "new", "switch", "close"]);
 
     const planProps = (name) => plan[name].parameters.properties;
-    for (const key of ["script", "url", "requestHeaders", "key", "tabOp"]) {
+    for (const key of ["script", "url", "requestHeaders", "key", "tabOp", "paths"]) {
       assert.ok(!(key in planProps("browser")), wire + ".plan.browser." + key);
     }
     for (const key of ["paths", "name", "create", "message", "index", "source", "target"]) {

@@ -45,6 +45,7 @@ function browserFields(plan: boolean): Fields {
     requestHeaders: { type: "object" },
     scheme: choice(["dark", "light", "no-preference"]),
     network: { anyOf: [{ type: "string" }, { type: "object" }] },
+    paths: { type: "array", items: { type: "string" }, minItems: 1 },
     // op 也代表 action，二者不一致会被能力门禁拒绝。只发送处理器支持的 tabOp。
     tabOp: choice(["list", "new", "switch", "close"]),
   };
@@ -123,7 +124,7 @@ export function staticToolSchema(name: string, actions: readonly string[] | unde
     case "browser":
       return actionSchema(plan
         ? "Observe the current page. Use selector or ms for wait, pick or problemsOnly for network, errorsOnly for console."
-        : "Control the browser. Use url to navigate, selector for click/type, text for type, key for press, script for eval/check, tabOp and index for tab.",
+        : "Control the browser. Use url to navigate, selector for click/type/upload, paths for upload, text for type, key for press, script for eval/check, tabOp and index for tab, and back/forward/reload to navigate history.",
       browserFields(plan));
     case "git":
       return actionSchema(plan
@@ -139,8 +140,12 @@ export function staticToolSchema(name: string, actions: readonly string[] | unde
       return actionSchema("Change workspace paths. Use path for delete or mkdir and from/to for move or copy.",
         strings("path", "from", "to"));
     case "terminal":
-      return actionSchema("Use numeric id for read/send/stop or capture id for cancel. send needs text. logs needs a file path. lines limits read or logs.",
-        { ...strings("text", "path"), ...fields("integer", "id", "lines") });
+      return actionSchema("Use numeric id for read/send/stop or capture id for cancel. send needs text or keys. logs needs a file path. lines limits read or logs.",
+        {
+          ...strings("text", "path"),
+          keys: { type: "array", items: { type: "string" }, description: "Special key names to send (action=send), e.g. Enter, Tab, Escape, Up, Ctrl-C." },
+          ...fields("integer", "id", "lines"),
+        });
     case "mcp_server":
       return actionSchema("Manage user MCP configuration. Give why, and name for changes. For add supply exactly one of command or url.",
         { ...strings("name", "command", "url", "why"), args: { type: "array", items: { type: "string" } },

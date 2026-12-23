@@ -429,7 +429,7 @@ function profileToolCall(call: AgentToolCall): CallGateProfile {
   } else {
     addUrl(raw.url);
   }
-  if (isBrowser && (browserAction === "eval" || browserAction === "check" || browserAction === "peek")) {
+  if (isBrowser && browserAction === "upload" && Array.isArray(raw.paths)) raw.paths.forEach(addTarget); if (isBrowser && (browserAction === "eval" || browserAction === "check" || browserAction === "peek")) {
     for (const key of ["script", "code", "expr"]) {
       const value = raw[key];
       if (typeof value === "string") {
