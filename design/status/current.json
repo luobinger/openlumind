@@ -31,7 +31,7 @@
   "status_closeout_commit": "新增 extraCatalogToolsPart2.ts 接通 db_query/openapi_parser（complete）与 http_request/live/scaffold/push_notification（partial），契约升至 92=25/23/44（首次过半）；typecheck 0、verify:ipc 557/557、verify:arch 367/0、build:next OK；npm test 5313 项 5310/2(audit-R 旧断言已修并 25/25 通过)/1；next_acceptance.txt 维持 pending。",
   "head_policy": "当前开发主线为 feat/frontend-pure-source（备份推送至 origin/feat/frontend-pure-source）；dev/origin/dev 维持 b46392ec，main/origin/main 维持冻结 6dc2a70e；正式验收标记 product/scripts/next_acceptance.txt 维持 pending（rc=6）。",
   "source_delivery": "已完成纯源码 Next 前端切链、UI U1–U5、审核 P1–P3、N04、U0 两批对照及修复、会话自动恢复、list_dir(\".\") 修复、补测续跑分段（7adcf740）、状态文档归档瘦身（8dd9f317）、git(action=\"worktree\")（cc96f8f1）、独立性扫描三项 fail-closed 增强（4c6353f3/304fee95）、terminal.keys 与 browser 18 项新增动作（41b676a8/5598c6e0/2eac6307）、search glob/context（954a2ccb）、worktree/probe_env/download_file（0bab4b7e）、QuickOpenDialog/Sidebar aria-modal（4d58970c/811af5e0）、隔离包 3203f9dd 与全面测试，以及 extraCatalogTools 6 项高频工具接通（92=23/19/50）；未重装正式版。",
-  "source_vs_installed": "三件事严格区分（2026-12-23）：(1) 源码主线 feat/frontend-pure-source（含 811af5e0、dbeeb324 与第 2 批 6 项 extraCatalogToolsPart2）；(2) 隔离验证包 OpenLumind Next.app（lumind-ide 3203f9ddcb92ed92…，基于 4d58970c，尚不含 811af5e0 与两批 12 项工具）；(3) 正式已装包记录为 83258131…（本机 ~/Applications/ 未检出），next_acceptance.txt 仍为 pending，禁止擅自重装。",
+  "source_vs_installed": "三件事严格区分（2026-12-23）：(1) 源码主线 feat/frontend-pure-source（130ec439，含 811af5e0、dbeeb324 与第 2 批 6 项 extraCatalogToolsPart2）；(2) 隔离验证包 OpenLumind Next.app（lumind-ide b675219866b9c77e…，基于 130ec439，已同步全部最新源码并冒烟 PASS）；(3) 正式已装包记录为 83258131…（本机 ~/Applications/ 未检出），next_acceptance.txt 仍为 pending，禁止擅自重装。",
   "branch_freeze": {
     "since": "2026-12-15",
     "scope": [
@@ -89,6 +89,22 @@
     "next_acceptance_gate": "REFUSED rc=6 (pending)",
     "static_business_ipc": "242/557 (43.4%)",
     "tool_contract": "25 complete / 23 partial / 44 missing (total 92, loadable=0)",
+    "isolated_bundle_b6752198": {
+      "built_from_commit": "130ec439",
+      "lumind_ide_sha256": "b675219866b9c77edaeae68a78c72f432adad9ad01a3ae4a94c11663af494493",
+      "openlumind_brain_sha256": "de58adc27b80ffcfcb71f2158e889ee6c324f182f4ccf2e55ee26ba471e2508d",
+      "automation_server_sha256": "b62d37fbdd182bb46c173276b42eca92c82639dbb2dcda44dcf4c3b8e251cc5c",
+      "openlumind_browser_host_sha256": "de162968eabb073963785069621e1e2909e56bd9a30988514162bcad12e3504e",
+      "signing": "Authority=Lumind Local Signing (codesign --verify --deep --strict PASS)",
+      "brotli_check": "9eac1790927f6009409f36200559d8ae78efa606327db9e9af3fec2e05fec738.js (2078923 B), 12/12 hits",
+      "smoke": "PASS (TEST_HOME isolated, poll 3 ~1.5s, /health ok tools=92 chunks=510 managed=true, unauth /api/models + /v1/models + /api/knowledge/search 401, TERM poll 2 ~1.0s released 18787)",
+      "source_phase_scan": "PASS (0 blocking, 57 non-blocking, 2 exempted)",
+      "bundle_rescan": "missingCoverage=0, partialCoverage=20, lumind-ide=0 blocking, automation-server=0 blocking; 98 total blocking = 6 gitignored repo-root .DS_Store + 22 known PyInstaller runtime hits (11x2 copies, without --trusted-runtime-manifest) + 70 automation-framework/target/debug build artifacts (rules-v3.json untouched)",
+      "backup_previous": "product/app/target-next/backups/pre-ec12-20261223/OpenLumind Next.app (3203f9dd…)",
+      "includes_811af5e0_sidebar_aria_modal": true,
+      "includes_dbeeb324_extra_catalog_6": true,
+      "includes_130ec439_extra_catalog_p2_6": true
+    },
     "isolated_bundle_3203f9dd": {
       "built_from_commit": "4d58970c",
       "lumind_ide_sha256": "3203f9ddcb92ed92da7844417387b54cff5c16beb343b43d64f4fcc4b8582178",
