@@ -235,7 +235,15 @@ export async function startAppServer(appRoot) {
       __APP_VERSION__: JSON.stringify("test"),
       __FRONTEND_TRACK__: JSON.stringify("next-test"),
     },
-    resolve: { alias: { "@": join(appRoot, "src-next") } },
+    resolve: {
+      alias: { "@": join(appRoot, "src-next") },
+      // 防止测试根目录下残留的构建副本（如 target/*）导致 React 被重复实例化。
+      dedupe: ["react", "react-dom"],
+    },
+    // 仅扫描真实入口与测试 harness，避免 Vite dep scanner 扫入 target/ 或 dist*/ 副本目录。
+    optimizeDeps: {
+      entries: ["src-next/index.html", "test/**/index.html"],
+    },
     plugins: [react(), tailwindcss()],
     server: {
       host: "127.0.0.1",
