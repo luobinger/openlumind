@@ -67,6 +67,14 @@ export {
 } from "./requiredChecks";
 
 export {
+  createTurnApprovalDenialGuard,
+  normalizeTargetKey,
+  type ApprovalDenialCheckResult,
+  type TurnApprovalDenialGuard,
+  type TurnApprovalDenialGuardOptions,
+} from "./approvalDenialGuard";
+
+export {
   runToolLoop,
   formatToolLoopMessages,
   type ModelTurnOutput,

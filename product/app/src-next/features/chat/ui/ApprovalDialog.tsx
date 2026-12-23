@@ -44,6 +44,18 @@ const RISK_BADGE_VARIANT: Record<ApprovalRiskLevel, "danger" | "warning" | "mute
   low: "muted",
 };
 
+const GATE_REASON_LABELS: Readonly<Record<string, string>> = {
+  WRITE_APPROVAL_REQUIRED: "写入或修改文件需人工确认（WRITE_APPROVAL_REQUIRED）",
+  COMMAND_APPROVAL_REQUIRED: "执行终端命令需人工确认（COMMAND_APPROVAL_REQUIRED）",
+  STRICT_APPROVAL_REQUIRED: "严格安全模式要求逐次确认非只读操作（STRICT_APPROVAL_REQUIRED）",
+  NON_LOCAL_EGRESS_REQUIRES_APPROVAL: "访问外部网络地址需人工确认（NON_LOCAL_EGRESS_REQUIRES_APPROVAL）",
+  PATH_APPROVAL_REQUIRED: "访问工作区外路径需人工确认（PATH_APPROVAL_REQUIRED）",
+};
+
+export function formatApprovalGateReason(reason: string): string {
+  return GATE_REASON_LABELS[reason] ?? reason;
+}
+
 export function ApprovalDialog({
   request,
   pendingCount = 0,
@@ -104,7 +116,9 @@ export function ApprovalDialog({
 
             <div className="rounded-[var(--ol-radius-md)] border border-[var(--ol-warn)]/40 bg-[var(--ol-warn-soft)] p-3">
               <div className="mb-1 font-medium text-[var(--ol-warn)]">安全门禁拦截原因</div>
-              <p className="leading-relaxed text-[var(--ol-text)]">{request.gateReason}</p>
+              <p className="leading-relaxed text-[var(--ol-text)]">
+                {formatApprovalGateReason(request.gateReason)}
+              </p>
             </div>
           </div>
         ) : null}

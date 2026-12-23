@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { SolarIcon } from "../../../shared/icons/solarIcons";
+import { isImeComposing } from "../../../shared/keyboard";
 
 // 语气与压缩仍可独立访问，不混入执行方式的选项或焦点序列。
 export function ComposerOptions({ children }: { children: (close: () => void) => ReactNode }) {
@@ -25,7 +26,7 @@ export function ComposerOptions({ children }: { children: (close: () => void) =>
         if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
       }}
       onKeyDown={event => {
-        if (open && event.key === "Escape") {
+        if (open && event.key === "Escape" && !isImeComposing(event)) {
           event.preventDefault();
           event.stopPropagation();
           setOpen(false);

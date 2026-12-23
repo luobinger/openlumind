@@ -323,6 +323,9 @@ export async function compressImageDataUrl(
         compressed: false,
       };
     }
+    // JPEG 不保留透明度，先垫白以免透明截图整片变黑（对齐原版 ol_chat_media.js）。
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, targetW, targetH);
     ctx.drawImage(img, 0, 0, targetW, targetH);
 
     const outMime = "image/jpeg";
@@ -345,6 +348,8 @@ export async function compressImageDataUrl(
       const scaledH = Math.max(1, Math.round(targetH * 0.7));
       canvas.width = scaledW;
       canvas.height = scaledH;
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, scaledW, scaledH);
       ctx.drawImage(img, 0, 0, scaledW, scaledH);
       const shrunk = canvas.toDataURL(outMime, minQuality);
       const shrunkBytes = estimateDataUrlBytes(shrunk);

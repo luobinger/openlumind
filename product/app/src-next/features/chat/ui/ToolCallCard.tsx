@@ -186,7 +186,9 @@ function ToolCallCardInner({ toolCall, className }: ToolCallCardProps) {
         >
           {summaryBanner.kind === "gate" ? (
             <>
-              <span className="font-semibold text-[var(--ol-warm)]">安全门禁拦截：</span>
+              <span className="font-semibold text-[var(--ol-warm)]">
+                {summaryBanner.text === "USER_DENIED" ? "用户已拒绝审批：" : "安全门禁拦截："}
+              </span>
               <span className="font-mono text-[var(--ol-ink)]">{summaryBanner.text}</span>
             </>
           ) : (

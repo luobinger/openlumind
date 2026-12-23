@@ -85,6 +85,8 @@ export interface ToolLoopDeps {
   readonly mode?: ApprovalMode;
   readonly maxRounds?: number;
   readonly maxRemediationRetries?: number;
+  /** 单轮连续人工拒绝上限，达到后本轮不再重复弹窗并直接返回 USER_DENIED。 */
+  readonly maxUserDenialsPerTurn?: number;
   readonly signal?: AbortSignal;
 }
 

@@ -16,7 +16,6 @@ import {
   inspectReceipt,
   isCommand,
   isDocOnlyWrite,
-  isReadOnlyQueryCall,
   isWriting,
   keepsEvidence,
   mutationTargets,
@@ -24,6 +23,7 @@ import {
   type AgentToolCall,
   type ReceiptLike,
 } from "./evidenceLedger";
+import { createTurnApprovalDenialGuard } from "./approvalDenialGuard";
 import {
   extractFirstActionableError,
   makeCancelledReceipt,
@@ -34,23 +34,12 @@ import {
   type ToolReceipt,
 } from "./receipts";
 import { isExecutionUnknown, isTermtaskStarting } from "./termtaskState";
+import { profileToolCall, type CallGateProfile } from "./toolCallProfile";
 import {
-  BROWSER_TOOL_NAMES,
   PROJECT_SEARCH_TOOLS,
-  TERMINAL_TASK_TOOL_NAMES,
   TEXT_READ_TOOL_TYPES,
-  browserActionOf,
-  commandForCall,
-  dynamicMcpArgs,
-  gitActionOf,
-  hasLocalSideEffect,
-  hasLocalWriteFlag,
-  isMcpToolType,
   isWorkspaceReadTool,
-  mcpActionOf,
   normalizeAgentToolCall,
-  parseDynamicMcpToolName,
-  terminalTargetId,
 } from "./toolClassification";
 import type {
   ToolLoopCall,
@@ -181,374 +170,6 @@ function toAgentToolCall(
   return agentCall;
 }
 
-// 与 desktopToolDispatch / desktopToolExtraHandlers 的实际字段保持一致，避免门禁看到的
-// 参数和分发器执行的不是同一个。终端动作/别名与增删清单在 toolClassification 统一维护，
-// 字段顺序按 handler 的 pick 优先级排列（见 toolClassification.TERMINAL_*_KEYS）。
-const TARGET_ALIAS_KEYS = [
-  "path", "file_path", "filePath", "notebook_path", "target_file", "root", "dir", "directory", "target_dir",
-  "search_directory", "search_path", "archivePath", "archive_path", "dest", "destination",
-  "outDir", "out_dir", "bodyPath", "body_path", "cwd",
-] as const;
-const FILE_CONTENT_TOOL_TYPES = new Set([
-  "write", "write_file", "write_to_file", "write_text_file", "edit", "edit_file",
-  "replace_file_content", "edit_text_file", "multiedit", "multi_edit", "replace_in_file",
-]);
-const URL_KEY_EXACT = new Set([
-  "url", "uri", "endpoint", "href", "link", "baseurl", "webhook", "callback", "callbackurl",
-  "targeturl", "apiurl", "serverurl", "remote", "remoteurl", "sourceurl", "downloadurl", "uploadurl",
-]);
-const PATH_KEY_EXACT = new Set([
-  "path", "paths", "notebookpath", "file", "files", "filename", "filepath", "filepaths", "sourcefile", "destfile",
-  "root", "dir", "directory", "cwd", "dest", "destination", "outdir", "out", "source", "src", "dst",
-  "folder", "foldername", "workdir", "workingdir", "basedir", "basepath", "projectdir",
-  "searchdirectory", "searchpath", "targetdir", "targetfile", "archivepath", "bodypath", "entrypath",
-  "configpath", "logpath", "outputpath", "inputpath", "scriptpath", "modelpath",
-]);
-const PAYLOAD_KEYS = [
-  "body", "payload", "content", "data", "text", "input", "script", "code", "expr", "command", "cmd",
-  "query", "prompt", "newString", "new_string", "newText", "replace", "replacement", "arguments", "args",
-] as const;
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function pickNonEmptyString(
-  raw: Record<string, unknown>,
-  keys: readonly string[],
-): string | undefined {
-  for (const key of keys) {
-    const value = raw[key];
-    if (typeof value === "string" && value.trim().length > 0) {
-      return value;
-    }
-  }
-  return undefined;
-}
-
-function normalizeKeyName(key: string): string {
-  return key.toLowerCase().replace(/[^a-z0-9]/g, "");
-}
-
-function isNestedPathKey(keyNorm: string): boolean {
-  return (
-    PATH_KEY_EXACT.has(keyNorm) ||
-    keyNorm.endsWith("path") ||
-    keyNorm.endsWith("dir") ||
-    keyNorm.endsWith("directory") ||
-    keyNorm.endsWith("folder")
-  );
-}
-
-function isNestedUrlKey(keyNorm: string): boolean {
-  return URL_KEY_EXACT.has(keyNorm) || keyNorm.endsWith("url") || keyNorm === "uri";
-}
-
-function looksLikeAbsoluteUrl(value: string): boolean {
-  return /^[a-z][a-z0-9+.-]*:/i.test(value.trim()) || value.trim().startsWith("//");
-}
-
-function looksLikePathValue(value: string): boolean {
-  if (/^~[\\/]/.test(value)) return true;
-  if (/^\.\.[\\/]/.test(value) || /^[\\/]/.test(value)) return true;
-  if (/^[A-Za-z]:[\\/]/.test(value)) return true;
-  return /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(value);
-}
-
-function extractUrlsFromText(text: string): string[] {
-  const found: string[] = [];
-  const pattern = /https?:\/\/[^\s"'`<>)\]}]+/gi;
-  for (const match of text.matchAll(pattern)) {
-    const value = match[0].replace(/[.,;:!?]+$/, "");
-    if (value) {
-      found.push(value);
-    }
-  }
-  return found;
-}
-
-function walkNestedMcpArgs(
-  value: unknown,
-  keyHint: string,
-  addTarget: (value: string) => void,
-  addUrl: (value: string) => void,
-  seen: WeakSet<object>,
-  depth: number,
-): void {
-  if (depth > 8) {
-    return;
-  }
-  if (typeof value === "string") {
-    const text = value.trim();
-    if (!text) {
-      return;
-    }
-    if (/^file:\/\//i.test(text)) {
-      try {
-        const parsed = new URL(text);
-        let pathname = parsed.pathname || "";
-        try {
-          pathname = decodeURIComponent(pathname);
-        } catch {
-          // Keep raw pathname when decoding fails.
-        }
-        if (pathname) {
-          addTarget(pathname);
-        }
-      } catch {
-        addTarget(text);
-      }
-      return;
-    }
-    const keyNorm = keyHint ? normalizeKeyName(keyHint) : "";
-    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) {
-      addUrl(text);
-    } else if (keyNorm && isNestedUrlKey(keyNorm)) {
-      addUrl(text);
-    }
-    if (keyNorm && isNestedPathKey(keyNorm)) {
-      addTarget(text);
-    } else if (looksLikePathValue(text)) {
-      addTarget(text);
-    }
-    return;
-  }
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      walkNestedMcpArgs(item, keyHint, addTarget, addUrl, seen, depth + 1);
-    }
-    return;
-  }
-  if (isPlainObject(value)) {
-    if (seen.has(value)) {
-      return;
-    }
-    seen.add(value);
-    for (const [key, child] of Object.entries(value)) {
-      walkNestedMcpArgs(child, key, addTarget, addUrl, seen, depth + 1);
-    }
-  }
-}
-
-function walkMcpArgValue(
-  value: unknown,
-  addTarget: (value: string) => void,
-  addUrl: (value: string) => void,
-): void {
-  if (typeof value === "string") {
-    const trimmed = value.trim();
-    if (
-      (trimmed.startsWith("{") && trimmed.endsWith("}")) ||
-      (trimmed.startsWith("[") && trimmed.endsWith("]"))
-    ) {
-      try {
-        walkNestedMcpArgs(JSON.parse(trimmed), "", addTarget, addUrl, new WeakSet<object>(), 0);
-        return;
-      } catch {
-        // Not JSON; fall through to plain string handling.
-      }
-    }
-  }
-  walkNestedMcpArgs(value, "", addTarget, addUrl, new WeakSet<object>(), 0);
-}
-
-function recordUriOrUrl(
-  value: string,
-  addTarget: (value: string) => void,
-  addUrl: (value: string) => void,
-): void {
-  if (/^file:\/\//i.test(value.trim())) {
-    walkNestedMcpArgs(value, "uri", addTarget, addUrl, new WeakSet<object>(), 0);
-    return;
-  }
-  addUrl(value);
-}
-
-interface CallGateProfile {
-  readonly type: string;
-  readonly command?: string;
-  readonly targets: readonly string[];
-  readonly urls: readonly string[];
-  readonly payload?: string;
-  readonly contentToCheck?: string;
-  readonly isWrite: boolean;
-  readonly isReadOnly: boolean;
-}
-
-function profileToolCall(call: AgentToolCall): CallGateProfile {
-  const raw = call as Record<string, unknown>;
-  const type = String(call?.type ?? "").trim().toLowerCase();
-  const targets: string[] = [];
-  const urls: string[] = [];
-  const addTarget = (value: unknown): void => {
-    if (typeof value === "string" && value.trim() && !targets.includes(value)) {
-      targets.push(value);
-    }
-  };
-  const addUrl = (value: unknown): void => {
-    if (typeof value === "string" && value.trim() && !urls.includes(value)) {
-      urls.push(value);
-    }
-  };
-
-  // 路径目标：先收 evidenceLedger 的统一目标，再补齐 desktopToolDispatch/ExtraHandlers 实际字段。
-  for (const target of mutationTargets(call)) {
-    addTarget(target);
-  }
-  for (const key of TARGET_ALIAS_KEYS) {
-    addTarget(raw[key]);
-  }
-  if (TERMINAL_TASK_TOOL_NAMES.has(type)) {
-    const terminalId = terminalTargetId(raw);
-    if (terminalId !== undefined) {
-      addTarget(`terminal:${terminalId}`);
-    }
-  }
-
-  // 终端写只读 handler 实际写入的 data/input/text（不读 command 诱饵）；普通命令读 command/cmd。
-  const command = commandForCall(call);
-
-  const isBrowser = BROWSER_TOOL_NAMES.has(type);
-  const browserAction = isBrowser ? browserActionOf(type, raw) : "";
-  if (isBrowser && browserAction === "route") {
-    for (const key of ["url", "pattern"]) {
-      const value = raw[key];
-      if (typeof value === "string" && value.trim() && looksLikeAbsoluteUrl(value)) {
-        // 路由通配 pattern（如 `*/api/*`、`https://*/*`）不是具体出网目标；
-        // 只有能按标准 URL 解析出确定主机的地址才进入出网门禁。
-        try {
-          const parsed = new URL(value);
-          if (parsed.hostname && !parsed.hostname.includes("*")) {
-            addUrl(value);
-          }
-        } catch {
-          // Pattern rather than a concrete URL.
-        }
-      }
-    }
-  } else {
-    addUrl(raw.url);
-  }
-  if (isBrowser && browserAction === "upload" && Array.isArray(raw.paths)) raw.paths.forEach(addTarget); if (isBrowser && (browserAction === "eval" || browserAction === "check" || browserAction === "peek")) {
-    for (const key of ["script", "code", "expr"]) {
-      const value = raw[key];
-      if (typeof value === "string") {
-        for (const found of extractUrlsFromText(value)) {
-          addUrl(found);
-        }
-      }
-    }
-  }
-
-  let nestedMcpValue: unknown;
-  if (isMcpToolType(type)) {
-    const mcpAction = mcpActionOf(type, raw);
-    if (parseDynamicMcpToolName(type)) {
-      nestedMcpValue = dynamicMcpArgs(raw);
-      walkMcpArgValue(nestedMcpValue, addTarget, addUrl);
-    } else if (mcpAction === "read_resource") {
-      const uri = pickNonEmptyString(raw, ["uri"]);
-      if (uri) {
-        recordUriOrUrl(uri, addTarget, addUrl);
-      }
-    } else {
-      const nestedKeys =
-        mcpAction === "call"
-          ? ["args", "arguments", "input"]
-          : mcpAction === "get_prompt"
-            ? ["args", "arguments"]
-            : [];
-      for (const key of nestedKeys) {
-        if (key in raw && raw[key] !== undefined) {
-          nestedMcpValue = raw[key];
-          break;
-        }
-      }
-      if (nestedMcpValue !== undefined) {
-        walkMcpArgValue(nestedMcpValue, addTarget, addUrl);
-      }
-    }
-  }
-  if (type === "git") {
-    const gitAction = gitActionOf(call) || "status";
-    if (gitAction === "clone") {
-      const source = pickNonEmptyString(raw, ["source"]);
-      const target = pickNonEmptyString(raw, ["target", "dest", "path"]);
-      if (source) {
-        if (/^[a-z][a-z0-9+.-]*:\/\//i.test(source) || /^[^\s/]+@[^\s:]+:/i.test(source)) addUrl(source);
-        else addTarget(source);
-      }
-      if (target) addTarget(target);
-    } else if (gitAction === "worktree") { const wt = pickNonEmptyString(raw, ["path"]); if (wt) addTarget(wt); }
-  } else if (type === "worktree") { const wt = pickNonEmptyString(raw, ["path"]); if (wt) addTarget(wt); }
-
-  let payload: string | undefined;
-  {
-    const parts: string[] = [];
-    const pushPayload = (value: unknown): void => {
-      if (typeof value === "string") {
-        if (value) parts.push(value);
-      } else if (typeof value === "number" || typeof value === "boolean") {
-        parts.push(String(value));
-      } else if (value !== null && value !== undefined && typeof value === "object") {
-        try {
-          parts.push(JSON.stringify(value));
-        } catch {
-          // Ignore unserializable payload fragments.
-        }
-      }
-    };
-    for (const key of PAYLOAD_KEYS) {
-      if (key in raw && raw[key] !== undefined) {
-        pushPayload(raw[key]);
-      }
-    }
-    if (nestedMcpValue !== undefined) {
-      pushPayload(nestedMcpValue);
-    }
-    if (parts.length > 0) {
-      payload = parts.join("\n");
-    }
-  }
-
-  let contentToCheck: string | undefined;
-  if (FILE_CONTENT_TOOL_TYPES.has(type)) {
-    const parts: string[] = [];
-    for (const key of ["content", "text", "newString", "new_string", "newText", "replace", "replacement"]) {
-      const value = raw[key];
-      if (typeof value === "string") {
-        parts.push(value);
-      }
-    }
-    if ((type === "multiedit" || type === "multi_edit") && Array.isArray(raw.edits)) {
-      try {
-        parts.push(JSON.stringify(raw.edits));
-      } catch {
-        // Ignore malformed edits payload.
-      }
-    }
-    if (parts.length > 0) {
-      contentToCheck = parts.join("\n");
-    }
-  } else if (typeof raw.content === "string") {
-    contentToCheck = raw.content;
-  }
-
-  const isReadOnly = !hasLocalSideEffect(call, type, raw) && isReadOnlyQueryCall(call);
-  const isWrite = isWriting(call) || hasLocalWriteFlag(call, type, raw);
-
-  return {
-    type,
-    command,
-    targets,
-    urls,
-    payload,
-    contentToCheck,
-    isWrite,
-    isReadOnly,
-  };
-}
-
 function buildSecurityRequest(
   call: AgentToolCall,
   deps: ToolLoopDeps,
@@ -612,8 +233,13 @@ export async function runToolLoop(
   let baselineStarted = false;
   let remediationCount = 0;
   let riskBlockCount = 0;
+  let autoDeniedRounds = 0;
   let lastText = "";
   let rounds = 0;
+  const denialGuard = createTurnApprovalDenialGuard({
+    root: deps.root,
+    maxConsecutiveDenials: deps.maxUserDenialsPerTurn,
+  });
 
   async function ensureArtifactBaseline(): Promise<void> {
     if (!deps.probeArtifact || baselineStarted || workspaceRoots.length !== 1) {
@@ -726,6 +352,8 @@ export async function runToolLoop(
       }
 
       history.push({ role: "assistant", content: turn.text, calls: turn.calls });
+      let roundAutoDeniedCount = 0;
+      let roundActiveProgress = false;
 
       for (const rawCall of turn.calls) {
         if (isStaleOrAborted()) {
@@ -925,6 +553,25 @@ export async function runToolLoop(
         }
 
         if (gateDecision.action === "require_approval") {
+          const autoBlocked = denialGuard.checkBlocked(call, gateDecision, gateProfile);
+          if (autoBlocked.blocked) {
+            const denied = makeDeniedReceipt(
+              rawCall.id,
+              rawCall.name,
+              rawCall.args,
+              "USER_DENIED",
+              autoBlocked.reason ?? `Approval denied for ${gateDecision.approvalKey ?? rawCall.name}`,
+            );
+            receipts.push(denied);
+            history.push({
+              role: "tool",
+              toolCallId: rawCall.id,
+              toolName: rawCall.name,
+              receipt: denied,
+            });
+            roundAutoDeniedCount += 1;
+            continue;
+          }
           const approved = deps.requestApproval
             ? await deps.requestApproval(call, gateDecision, scope.signal)
             : false;
@@ -942,12 +589,18 @@ export async function runToolLoop(
             };
           }
           if (!approved) {
+            const denyMessage = denialGuard.recordDenied(
+              call,
+              gateDecision,
+              gateProfile,
+              Boolean(deps.requestApproval),
+            );
             const denied = makeDeniedReceipt(
               rawCall.id,
               rawCall.name,
               rawCall.args,
               "USER_DENIED",
-              `Approval denied for ${gateDecision.approvalKey ?? rawCall.name}`,
+              denyMessage,
             );
             receipts.push(denied);
             history.push({
@@ -958,8 +611,11 @@ export async function runToolLoop(
             });
             continue;
           }
+          denialGuard.recordApproved();
+          roundActiveProgress = true;
         }
 
+        roundActiveProgress = true;
         const write = isWriting(call);
         riskBlockCount = 0;
         const command = isCommand(call);
@@ -1162,6 +818,7 @@ export async function runToolLoop(
         });
       }
 
+      denialGuard.finishRound();
       const plan = deps.finalPlan?.(receipts);
       if (plan) {
         await verifyArtifactsIfNeeded();
@@ -1170,6 +827,15 @@ export async function runToolLoop(
           outcome: isStaleOrAborted() ? "cancelled" : gate.allow ? "success" : "incomplete",
           text: plan, rounds, generation, gate, receipts, history,
         };
+      }
+
+      if (turn.calls.length > 0 && roundAutoDeniedCount === turn.calls.length && !roundActiveProgress) {
+        autoDeniedRounds += 1;
+        if (autoDeniedRounds >= 2) {
+          break;
+        }
+      } else {
+        autoDeniedRounds = 0;
       }
     }
 
