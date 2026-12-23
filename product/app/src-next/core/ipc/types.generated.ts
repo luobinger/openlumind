@@ -769,6 +769,7 @@ export interface McpTool {
 
 export interface McpUserConfig {
   path: string;
+  revision: string;
   servers: JsonValue;
   disabled: JsonValue;
   parseError?: string | null;
@@ -836,6 +837,8 @@ export interface ProxyStatus {
   port: number;
   mitmdump?: string | null;
   caPath?: string | null;
+  systemProxyEnabled: boolean;
+  generation: number;
 }
 
 export interface PythonEnvInfo {
@@ -903,6 +906,11 @@ export interface ReaModuleState {
   source_mode: string;
   custom_entry_path: string;
   pinned_version: string;
+}
+
+export interface ReaTransitionResult {
+  state: ReaModuleState;
+  warning?: string | null;
 }
 
 export interface ReadScreenResponse {

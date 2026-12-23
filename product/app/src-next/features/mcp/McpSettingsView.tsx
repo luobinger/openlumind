@@ -116,6 +116,8 @@ export function McpSettingsView({
   );
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [expandedTools, setExpandedTools] = useState<string | null>(null);
+  const [expandedLog, setExpandedLog] = useState<string | null>(null);
+  const [logLoading, setLogLoading] = useState<string | null>(null);
   const pageRootRef = useRef<HTMLDivElement | null>(null);
 
   useSettingsAnchorReveal({
@@ -163,6 +165,20 @@ export function McpSettingsView({
     );
     if (ok) {
       setForm(null);
+    }
+  };
+
+  const toggleServerLog = async (name: string) => {
+    if (expandedLog === name) {
+      setExpandedLog(null);
+      return;
+    }
+    setExpandedLog(name);
+    setLogLoading(name);
+    try {
+      await store.loadServerLog(name);
+    } finally {
+      setLogLoading((current) => (current === name ? null : current));
     }
   };
 
@@ -482,6 +498,7 @@ export function McpSettingsView({
             const statusMeta = statusBadgeMeta(entry.state);
             const isDeleting = confirmDelete === entry.config.name;
             const showTools = expandedTools === entry.config.name;
+            const showLog = expandedLog === entry.config.name;
             const endpointSummary =
               entry.config.transport === "stdio"
                 ? [entry.config.command, ...entry.config.args].join(" ")
@@ -541,7 +558,7 @@ export function McpSettingsView({
                     <Button
                       variant="secondary"
                       size="sm"
-                      disabled={entry.busy || !entry.enabled || !snapshot.workspaceRoot}
+                      disabled={entry.busy || !entry.enabled}
                       onClick={() => void store.connectServer(entry.config.name)}
                     >
                       {entry.state === "connected" ? "重连" : "连接"}
@@ -550,7 +567,6 @@ export function McpSettingsView({
                       <Button
                         variant="secondary"
                         size="sm"
-                        disabled={!snapshot.workspaceRoot}
                         className="border-[var(--ol-warning-border)] text-[var(--ol-warning)]"
                         onClick={() => void store.cancelPending(entry.config.name)}
                       >
@@ -560,7 +576,7 @@ export function McpSettingsView({
                     <Button
                       variant="secondary"
                       size="sm"
-                      disabled={entry.busy || !entry.enabled || !snapshot.workspaceRoot}
+                      disabled={entry.busy || !entry.enabled}
                       onClick={() => void store.rediscoverServer(entry.config.name)}
                     >
                       重新发现
@@ -568,7 +584,7 @@ export function McpSettingsView({
                     <Button
                       variant="ghost"
                       size="sm"
-                      disabled={entry.busy || !snapshot.workspaceRoot}
+                      disabled={entry.busy}
                       onClick={() => void store.disconnectServer(entry.config.name)}
                     >
                       断开
@@ -584,6 +600,18 @@ export function McpSettingsView({
                         {showTools ? "收起工具" : `查看工具 (${entry.tools.length})`}
                       </Button>
                     ) : null}
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={entry.busy || logLoading === entry.config.name}
+                      onClick={() => void toggleServerLog(entry.config.name)}
+                    >
+                      {logLoading === entry.config.name
+                        ? "读取日志..."
+                        : showLog
+                          ? "收起日志"
+                          : "查看日志"}
+                    </Button>
                   </div>
 
                   <div className="flex items-center gap-1.5">
@@ -649,6 +677,26 @@ export function McpSettingsView({
                         </div>
                       ))}
                     </div>
+                  </div>
+                ) : null}
+                {showLog ? (
+                  <div
+                    className="mt-3 rounded-[10px] border border-[var(--ol-line)] bg-[var(--ol-paper)] p-3"
+                    data-ol-mcp-log={entry.config.name}
+                  >
+                    {logLoading === entry.config.name ? (
+                      <p className="text-[12px] text-[var(--ol-muted)]">正在读取服务日志...</p>
+                    ) : entry.serverLogError ? (
+                      <p className="break-words text-[12px] text-[var(--ol-danger)]">
+                        读取服务日志失败：{entry.serverLogError}
+                      </p>
+                    ) : entry.serverLog.length > 0 ? (
+                      <pre className="max-h-56 overflow-auto whitespace-pre-wrap break-words font-mono text-[11.5px] leading-relaxed text-[var(--ol-muted)]">
+                        {entry.serverLog.join("\n")}
+                      </pre>
+                    ) : (
+                      <p className="text-[12px] text-[var(--ol-muted)]">暂无服务日志。</p>
+                    )}
                   </div>
                 ) : null}
               </article>

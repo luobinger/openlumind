@@ -163,7 +163,12 @@ function ProxyPanelContent({ store: externalStore, className }: ProxyPanelProps)
           size="sm"
           variant="secondary"
           data-ol-settings-anchor="proxy:check"
-          disabled={!snap.desktopRuntime || snap.checking}
+          disabled={
+            !snap.desktopRuntime ||
+            snap.checking ||
+            isTransitioning ||
+            snap.busySystemProxy
+          }
           onClick={() => void store.refreshStatus()}
         >
           <RefreshCw className={cn("mr-1 h-3.5 w-3.5", snap.checking && "animate-spin")} />
@@ -250,7 +255,13 @@ function ProxyPanelContent({ store: externalStore, className }: ProxyPanelProps)
             size="sm"
             variant={isRunning ? "danger" : "primary"}
             data-ol-settings-anchor="proxy:toggle"
-            disabled={!snap.desktopRuntime || isTransitioning}
+            disabled={
+              !snap.desktopRuntime ||
+              isTransitioning ||
+              snap.busySystemProxy ||
+              (snap.checking && !isRunning) ||
+              (snap.systemProxyEnabled && !isRunning)
+            }
             onClick={() => void handleToggleProxy()}
           >
             {isRunning ? (
@@ -274,12 +285,22 @@ function ProxyPanelContent({ store: externalStore, className }: ProxyPanelProps)
           <div>
             <div className="font-medium text-[var(--ol-ink)]">系统代理联动（macOS）</div>
             <div className="text-[11px] text-[var(--ol-muted)]">
-              开启后将当前网络服务的 HTTP/HTTPS 代理指向 {snap.listenHost}:{snap.activePort ?? snap.configuredPort}，退出时自动还原。
+              开启后将当前网络服务的 HTTP/HTTPS 代理指向 {snap.listenHost}:{snap.activePort ?? snap.configuredPort}，停止代理、退出应用或手动关闭时自动还原。
             </div>
+            {snap.systemProxyEnabled && !isRunning ? (
+              <div className="mt-1 text-[11px] text-[var(--ol-warning)]">
+                系统代理仍处于待恢复状态，请先关闭此开关以还原原网络配置。
+              </div>
+            ) : null}
           </div>
           <Switch
             checked={snap.systemProxyEnabled}
-            disabled={!snap.desktopRuntime || snap.busySystemProxy}
+            disabled={
+              !snap.desktopRuntime ||
+              snap.busySystemProxy ||
+              isTransitioning ||
+              (!snap.systemProxyEnabled && !isRunning)
+            }
             aria-label="切换系统代理"
             onCheckedChange={(checked) => void store.setSystemProxy(Boolean(checked))}
           />

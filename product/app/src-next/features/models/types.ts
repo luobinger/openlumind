@@ -115,6 +115,11 @@ export interface DiscoveredModelEntry {
   readonly group?: string;
 }
 
+export interface GroupRatioEntry {
+  readonly name: string;
+  readonly ratio: number;
+}
+
 export interface RemoteModelFetchOptions {
   readonly baseUrl: string;
   readonly apiKey?: string;
@@ -132,6 +137,7 @@ export interface RemoteModelFetchOptions {
 export interface ModelDiscoveryResult {
   readonly models: readonly DiscoveredModelEntry[];
   readonly contexts: Readonly<Record<string, number>>;
+  readonly groupRatios?: readonly GroupRatioEntry[];
   readonly error?: string;
   readonly authStatus?: 401 | 403;
 }

@@ -197,6 +197,13 @@ const MODELS_ENTRIES: readonly SettingsItemSearchEntry[] = Object.freeze([
     tab: "editor",
   },
   {
+    anchor: "models:field:groupRatio",
+    label: "sub2api 分组倍率",
+    section: "新增自定义模型",
+    hint: "模型服务的分组倍率；可点击服务返回的倍率建议自动回填。sub2api group ratio multiplier",
+    tab: "editor",
+  },
+  {
     anchor: "models:field:upstreamModel",
     label: "上游模型 ID",
     section: "新增自定义模型",

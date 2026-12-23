@@ -53,6 +53,10 @@
 .cm-box { display: flex; flex-direction: column; gap: 20px; padding: 24px; background: var(--ol-card); border: 1px solid var(--ol-line); border-radius: 12px; margin-bottom: 14px; }
 .cm-local, .cm-mtools { flex-wrap: wrap; margin-bottom: 12px; }
 .cm-provider { gap: 8px; padding: 12px 20px; }
+.cm-group-ratio-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cm-group-ratio-row .cm-group-ratio { flex: 0 1 140px; }
+.cm-group-ratios { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.cm-group-ratios button { min-height: 32px; padding: 4px 10px; font-size: 12px; }
 .cm-body summary { cursor: pointer; overflow-wrap: anywhere; }
 .cm-body label, .cm-field > span { display: block; font-weight: 500; }
 .cm-field > label, .cm-field > span { margin-bottom: 6px; line-height: 19px; color: var(--ol-muted); }

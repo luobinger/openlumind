@@ -1135,6 +1135,8 @@ pub fn run() {
             media_tools::photo_search,
             rea_module::rea_module_state,
             rea_module::rea_module_save_state,
+            rea_module::rea_module_update_settings,
+            rea_module::rea_module_set_enabled,
             rea_module::rea_probe_env,
             rea_module::rea_install_managed,
             rea_module::rea_uninstall_managed,

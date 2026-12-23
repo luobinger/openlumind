@@ -52,6 +52,8 @@ export function createMcpDomain(invoke: IpcInvoker) {
     reaModule: {
       state: (): Promise<IpcCommandResult<"rea_module_state">> => invoke("rea_module_state"),
       saveState: (args: IpcCommandArgs<"rea_module_save_state">): Promise<IpcCommandResult<"rea_module_save_state">> => invoke("rea_module_save_state", args),
+      updateSettings: (args: IpcCommandArgs<"rea_module_update_settings">): Promise<IpcCommandResult<"rea_module_update_settings">> => invoke("rea_module_update_settings", args),
+      setEnabled: (args: IpcCommandArgs<"rea_module_set_enabled">): Promise<IpcCommandResult<"rea_module_set_enabled">> => invoke("rea_module_set_enabled", args),
       reaProbeEnv: (args?: IpcCommandArgs<"rea_probe_env">): Promise<IpcCommandResult<"rea_probe_env">> => invoke("rea_probe_env", args),
       reaInstallManaged: (args?: IpcCommandArgs<"rea_install_managed">): Promise<IpcCommandResult<"rea_install_managed">> => invoke("rea_install_managed", args),
       reaUninstallManaged: (): Promise<IpcCommandResult<"rea_uninstall_managed">> => invoke("rea_uninstall_managed"),

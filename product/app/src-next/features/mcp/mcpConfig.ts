@@ -250,7 +250,13 @@ export function validateMcpServerDraft(
   if (/[\s/\\]/.test(name)) {
     return "服务名称不能包含空格或斜杠。";
   }
-  if (name !== previousName && existingNames.includes(name)) {
+  const lowered = name.toLowerCase();
+  if (
+    existingNames.some(
+      (existing) =>
+        existing !== previousName && existing.toLowerCase() === lowered,
+    )
+  ) {
     return `服务「${name}」已存在，请使用其他名称。`;
   }
 
@@ -269,6 +275,60 @@ export function validateMcpServerDraft(
     return "远程地址必须以 http:// 或 https:// 开头。";
   }
   return null;
+}
+
+/**
+ * 解析历史配置时保持兼容：`disabled` 中的精确名称只作用于同名服务；没有精确同名服务时，
+ * 仅当它忽略大小写后只命中一个服务，才作为旧数据作用于该服务。若磁盘已经存在
+ * `global`/`Global` 这类冲突记录，含义不明的旧条目不会跨服务误停用。
+ */
+export function disabledEntryTargetsServer(
+  entry: string,
+  serverName: string,
+  serverNames: readonly string[],
+): boolean {
+  if (entry === serverName) {
+    return true;
+  }
+  if (serverNames.includes(entry)) {
+    return false;
+  }
+  const lowered = entry.toLowerCase();
+  const matches = serverNames.filter((name) => name.toLowerCase() === lowered);
+  return matches.length === 1 && matches[0] === serverName;
+}
+
+export function isMcpServerDisabled(
+  serverName: string,
+  disabled: readonly string[],
+  serverNames: readonly string[],
+): boolean {
+  return disabled.some((entry) =>
+    disabledEntryTargetsServer(entry, serverName, serverNames),
+  );
+}
+
+export function removeDisabledEntriesForServer(
+  disabled: readonly string[],
+  serverName: string,
+  serverNames: readonly string[],
+  options: { includeOrphan?: boolean } = {},
+): string[] {
+  const lowered = serverName.toLowerCase();
+  return disabled.filter((entry) => {
+    if (entry === serverName) {
+      return false;
+    }
+    if (disabledEntryTargetsServer(entry, serverName, serverNames)) {
+      return false;
+    }
+    if (!options.includeOrphan || entry.toLowerCase() !== lowered) {
+      return true;
+    }
+    return serverNames.some(
+      (name) => name !== serverName && name.toLowerCase() === lowered,
+    );
+  });
 }
 
 export function parseKeyValueLines(raw: string): Record<string, string> {

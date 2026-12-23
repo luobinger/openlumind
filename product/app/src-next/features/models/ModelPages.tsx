@@ -1,12 +1,12 @@
 import { isImeComposing } from "../../shared/keyboard";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { splitModelNames, toggleModelName } from "./modelForm";
-import type { DiscoveredModelEntry, ModelOptions } from "./types";
+import type { DiscoveredModelEntry, GroupRatioEntry, ModelOptions } from "./types";
 
 export type Pane = "api" | "via" | "models" | "extra" | "mine" | "gateway";
 export const paneFor = (anchor = ""): Pane => {
   if (/registry|refresh|models:new/.test(anchor)) return "mine";
-  if (/proxy/.test(anchor)) return "via";
+  if (/proxy|groupRatio/.test(anchor)) return "via";
   if (/context|upstreamModel|field:id/.test(anchor)) return "extra";
   if (/displayName|test|fetchRemote/.test(anchor)) return "models";
   return "api";
@@ -29,10 +29,12 @@ export function providerState(model?: ModelOptions & {groupRatio?: number}): Pro
   };
 }
 
-export function SendingPage({en, provider, change, proxy, setProxy}: {
+export function SendingPage({en, provider, change, proxy, setProxy, groupRatios = []}: {
   en: boolean; provider: ProviderState; change: (value: ProviderState) => void;
   proxy: string; setProxy: (value: string) => void;
+  groupRatios?: readonly GroupRatioEntry[];
 }) {
+  const ratioInputId = useId();
   return <>
     <fieldset className="cm-box cm-provider">
       <legend>{en ? "OpenRouter providers" : "OpenRouter 供应商偏好"}</legend>
@@ -42,8 +44,24 @@ export function SendingPage({en, provider, change, proxy, setProxy}: {
           onChange={e => change({...provider,[key]: e.target.checked})}/> {en ? english : zh}</label>)}
       <label>{en ? "Preferred providers" : "优先供应商（逗号分隔）"}<input type="text" value={provider.order}
         onChange={e => change({...provider, order: e.target.value})}/></label>
-      <label>{en ? "sub2api group multiplier" : "sub2api 分组倍率"}<input type="number" min=".01" max="100" step=".01"
-        placeholder={en ? "Auto" : "自动"} value={provider.ratio} onChange={e => change({...provider, ratio:e.target.value})}/></label>
+      <div className="cm-field cm-group-ratio-field">
+        <label htmlFor={ratioInputId}>{en ? "sub2api group multiplier" : "sub2api 分组倍率"}</label>
+        <div className="cm-group-ratio-row">
+          <input id={ratioInputId} className="cm-group-ratio" type="number" min=".01" max="100" step="any"
+            aria-label={en ? "sub2api group multiplier" : "sub2api 分组倍率"}
+            data-ol-settings-anchor="models:field:groupRatio"
+            placeholder={en ? "Auto" : "自动"} value={provider.ratio}
+            onChange={e => change({...provider, ratio:e.target.value})}/>
+          {groupRatios.length > 0 && <span className="cm-group-ratios" role="group"
+            aria-label={en ? "Group ratios from model service" : "模型服务返回的分组倍率"}>
+            {groupRatios.map((group, index) => <button key={`${group.name}-${index}`} type="button"
+              data-group-ratio={String(group.ratio)}
+              onClick={() => change({...provider, ratio:String(group.ratio)})}>
+              {`${group.name} ×${group.ratio}`}
+            </button>)}
+          </span>}
+        </div>
+      </div>
     </fieldset>
     <h4 className="cm-sec__t">{en ? "Connection" : "发送方式"}</h4>
     <p className="cm-sec__d">{en ? "Where to send discovery, tests and chat requests." : "拉取、测试和聊天从哪里发出去。"}</p>

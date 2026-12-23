@@ -57,10 +57,10 @@ export interface ProxyStoreSnapshot {
 export interface ProxyIpcPort {
   available(): Promise<boolean>;
   status(): Promise<ProxyStatus>;
-  start(args: { port: number; onFlow: IpcChannel<JsonValue> }): Promise<void>;
+  start(args: { port: number; onFlow: IpcChannel<JsonValue> }): Promise<number>;
   stop(): Promise<void>;
   caPath(): Promise<string | null>;
-  setSystemProxy(args: { enable: boolean; port: number }): Promise<void>;
+  setSystemProxy(args: { enable: boolean; port: number; generation: number }): Promise<void>;
   createFlowChannel?(onFlow: (flow: JsonValue) => void): IpcChannel<JsonValue>;
 }
 
@@ -201,6 +201,7 @@ export function createProxyStore(options: CreateProxyStoreOptions = {}): ProxySt
   let caPath: string | null = null;
   let runState: ProxyRunState = "idle";
   let activePort: number | null = null;
+  let activeGeneration: number | null = null;
   let systemProxyEnabled = false;
   let busySystemProxy = false;
   let flows: ProxyFlowRecord[] = [];
@@ -208,6 +209,10 @@ export function createProxyStore(options: CreateProxyStoreOptions = {}): ProxySt
   let lastError: string | null = null;
   let flowSeq = 1;
   let disposed = false;
+  let operationEpoch = 0;
+  let statusRequestToken = 0;
+  let stateRevision = 0;
+  let mutationTail: Promise<void> = Promise.resolve();
 
   function makeFlowChannel(onFlow: (flow: JsonValue) => void): IpcChannel<JsonValue> {
     return port.createFlowChannel
@@ -253,6 +258,107 @@ export function createProxyStore(options: CreateProxyStoreOptions = {}): ProxySt
     lastError = DESKTOP_UNAVAILABLE_MSG;
     emit();
     return false;
+  }
+
+  function enqueueMutation<T>(task: () => Promise<T>): Promise<T> {
+    const run = mutationTail.then(
+      () => task(),
+      () => task(),
+    );
+    mutationTail = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  function beginOperation(): number {
+    operationEpoch += 1;
+    statusRequestToken += 1;
+    stateRevision += 1;
+    checking = false;
+    return operationEpoch;
+  }
+
+  function finishOperation(startedEpoch: number): void {
+    if (startedEpoch !== operationEpoch) {
+      return;
+    }
+    // A refresh launched after an operation began shares its operation epoch.
+    // Advancing both counters at completion invalidates that late response.
+    operationEpoch += 1;
+    statusRequestToken += 1;
+    stateRevision += 1;
+    checking = false;
+  }
+
+  type BackendReconcileResult =
+    | { readonly kind: "applied"; readonly running: boolean }
+    | { readonly kind: "failed"; readonly error: string }
+    | { readonly kind: "stale" };
+
+  function applyBackendStatus(status: ProxyStatus): void {
+    mitmdumpPath =
+      typeof status.mitmdump === "string" && status.mitmdump.trim()
+        ? status.mitmdump
+        : null;
+    if (typeof status.caPath === "string" && status.caPath.trim()) {
+      caPath = status.caPath;
+    }
+    if (typeof status.systemProxyEnabled === "boolean") {
+      systemProxyEnabled = status.systemProxyEnabled;
+    }
+    if (status.running) {
+      runState = "running";
+      activePort = status.port > 0 ? status.port : configuredPort;
+      activeGeneration =
+        typeof status.generation === "number" &&
+        Number.isSafeInteger(status.generation) &&
+        status.generation > 0
+          ? status.generation
+          : null;
+    } else {
+      runState = "idle";
+      activePort = null;
+      activeGeneration = null;
+    }
+  }
+
+  async function reconcileBackendStateAfterFailure(
+    failedOperationEpoch: number,
+    fallbackPending: boolean,
+  ): Promise<BackendReconcileResult> {
+    if (failedOperationEpoch !== operationEpoch) {
+      return { kind: "stale" };
+    }
+    const requestToken = ++statusRequestToken;
+    try {
+      const status = await port.status();
+      if (
+        disposed ||
+        failedOperationEpoch !== operationEpoch ||
+        requestToken !== statusRequestToken
+      ) {
+        return { kind: "stale" };
+      }
+      applyBackendStatus(status);
+      if (typeof status.systemProxyEnabled !== "boolean" && fallbackPending) {
+        systemProxyEnabled = true;
+      }
+      return { kind: "applied", running: status.running };
+    } catch (err) {
+      if (
+        disposed ||
+        failedOperationEpoch !== operationEpoch ||
+        requestToken !== statusRequestToken
+      ) {
+        return { kind: "stale" };
+      }
+      if (fallbackPending) {
+        systemProxyEnabled = true;
+      }
+      return { kind: "failed", error: formatError(err) };
+    }
   }
 
   function appendFlow(raw: JsonValue): void {
@@ -333,6 +439,16 @@ export function createProxyStore(options: CreateProxyStoreOptions = {}): ProxySt
       if (disposed || !ensureDesktopRuntime()) {
         return;
       }
+      if (
+        busySystemProxy ||
+        runState === "starting" ||
+        runState === "stopping"
+      ) {
+        return;
+      }
+      const requestToken = ++statusRequestToken;
+      const startedAtEpoch = operationEpoch;
+      const startedAtRevision = stateRevision;
       checking = true;
       emit();
 
@@ -342,7 +458,12 @@ export function createProxyStore(options: CreateProxyStoreOptions = {}): ProxySt
         port.status(),
       ]);
 
-      if (disposed) {
+      if (
+        disposed ||
+        requestToken !== statusRequestToken ||
+        startedAtEpoch !== operationEpoch ||
+        startedAtRevision !== stateRevision
+      ) {
         return;
       }
 
@@ -361,20 +482,7 @@ export function createProxyStore(options: CreateProxyStoreOptions = {}): ProxySt
       }
 
       if (statusRes.status === "fulfilled") {
-        const st = statusRes.value;
-        mitmdumpPath = typeof st.mitmdump === "string" && st.mitmdump.trim() ? st.mitmdump : null;
-        if (typeof st.caPath === "string" && st.caPath.trim()) {
-          caPath = st.caPath;
-        }
-        if (runState !== "starting" && runState !== "stopping") {
-          if (st.running) {
-            runState = "running";
-            activePort = st.port > 0 ? st.port : configuredPort;
-          } else {
-            runState = "idle";
-            activePort = null;
-          }
-        }
+        applyBackendStatus(statusRes.value);
       } else {
         errors.push(formatError(statusRes.reason));
       }
@@ -401,112 +509,221 @@ export function createProxyStore(options: CreateProxyStoreOptions = {}): ProxySt
     },
 
     async startProxy(portOverride?: number): Promise<boolean> {
-      if (disposed || !ensureDesktopRuntime()) {
-        return false;
-      }
-      if (runState === "starting" || runState === "running") {
-        lastError = "抓包代理已在运行";
-        emit();
-        return false;
-      }
-
-      let targetPort: number;
-      try {
-        targetPort = validateProxyPort(portOverride ?? configuredPort);
-      } catch (err) {
-        lastError = formatError(err);
-        emit();
-        return false;
-      }
-
-      configuredPort = targetPort;
-      runState = "starting";
-      lastError = null;
-      emit();
-
-      const onFlow = makeFlowChannel(appendFlow);
-
-      try {
-        await port.start({ port: targetPort, onFlow });
-        if (!disposed) {
-          runState = "running";
-          activePort = targetPort;
-          available = true;
-          lastError = null;
-          emit();
+      return enqueueMutation(async () => {
+        if (disposed || !ensureDesktopRuntime()) {
+          return false;
         }
-        return true;
-      } catch (err) {
-        if (!disposed) {
-          runState = "error";
-          activePort = null;
+        if (runState === "starting" || runState === "running" || runState === "stopping") {
+          lastError =
+            runState === "stopping" ? "抓包代理正在停止，请稍候" : "抓包代理已在运行";
+          emit();
+          return false;
+        }
+        if (systemProxyEnabled) {
+          lastError = "系统代理仍处于开启或待恢复状态，请先关闭系统代理后再启动抓包。";
+          emit();
+          return false;
+        }
+
+        let targetPort: number;
+        try {
+          targetPort = validateProxyPort(portOverride ?? configuredPort);
+        } catch (err) {
           lastError = formatError(err);
           emit();
+          return false;
         }
-        return false;
-      }
+
+        configuredPort = targetPort;
+        const startEpoch = beginOperation();
+        runState = "starting";
+        activeGeneration = null;
+        lastError = null;
+        emit();
+
+        const onFlow = makeFlowChannel(appendFlow);
+        let started = false;
+
+        try {
+          const generation = await port.start({ port: targetPort, onFlow });
+          if (!disposed && startEpoch === operationEpoch) {
+            if (
+              typeof generation !== "number" ||
+              !Number.isSafeInteger(generation) ||
+              generation <= 0
+            ) {
+              throw new Error("抓包代理后端未返回有效运行代次");
+            }
+            runState = "running";
+            activePort = targetPort;
+            activeGeneration = generation;
+            available = true;
+            lastError = null;
+            started = true;
+          }
+        } catch (err) {
+          if (!disposed && startEpoch === operationEpoch) {
+            const errorText = formatError(err);
+            const pendingRestore =
+              /(回滚失败|待恢复状态|恢复.*失败|restore failed)/i.test(errorText);
+            const reconciled = await reconcileBackendStateAfterFailure(
+              startEpoch,
+              pendingRestore,
+            );
+            if (
+              !disposed &&
+              startEpoch === operationEpoch &&
+              reconciled.kind !== "stale"
+            ) {
+              lastError = errorText;
+              if (reconciled.kind === "failed") {
+                runState = "error";
+                activePort = null;
+                activeGeneration = null;
+                lastError =
+                  `${errorText}；回读后端代理状态失败（${reconciled.error}），` +
+                  "当前状态未知，请先刷新状态后再操作。";
+              } else if (!reconciled.running && !systemProxyEnabled) {
+                runState = "error";
+                activePort = null;
+                activeGeneration = null;
+              }
+            }
+          }
+        } finally {
+          if (!disposed) {
+            finishOperation(startEpoch);
+            emit();
+          }
+        }
+        return started;
+      });
     },
 
     async stopProxy(): Promise<boolean> {
-      if (disposed || !ensureDesktopRuntime()) {
-        return false;
-      }
-      runState = "stopping";
-      emit();
+      return enqueueMutation(async () => {
+        if (disposed || !ensureDesktopRuntime()) {
+          return false;
+        }
+        const stopEpoch = beginOperation();
+        runState = "stopping";
+        lastError = null;
+        emit();
+        let stopped = false;
 
-      try {
-        await port.stop();
-        if (!disposed) {
-          runState = "idle";
-          activePort = null;
-          lastError = null;
-          emit();
+        try {
+          await port.stop();
+          if (!disposed && stopEpoch === operationEpoch) {
+            runState = "idle";
+            activePort = null;
+            activeGeneration = null;
+            // Rust 的 proxy_stop 已负责恢复并清掉原系统代理备份；这里只同步状态，
+            // 绝不再调用一次 setSystemProxy(false)，否则会把刚恢复的用户原代理误关掉。
+            systemProxyEnabled = false;
+            lastError = null;
+            stopped = true;
+          }
+        } catch (err) {
+          if (!disposed && stopEpoch === operationEpoch) {
+            const errorText = formatError(err);
+            const pendingRestore =
+              systemProxyEnabled ||
+              /(回滚失败|待恢复状态|恢复.*失败|restore failed)/i.test(errorText);
+            const reconciled = await reconcileBackendStateAfterFailure(
+              stopEpoch,
+              pendingRestore,
+            );
+            if (
+              !disposed &&
+              stopEpoch === operationEpoch &&
+              reconciled.kind !== "stale"
+            ) {
+              if (reconciled.kind === "failed") {
+                runState = "error";
+                activePort = null;
+                activeGeneration = null;
+                lastError =
+                  `${errorText}；回读后端代理状态失败（${reconciled.error}），` +
+                  "当前状态未知，请先刷新状态后再操作。";
+              } else {
+                // reconcileBackendStateAfterFailure 已按后端回读结果设置 running/idle。
+                // 后端仍运行时必须保留 running，让界面继续提供“停止代理”入口。
+                lastError = errorText;
+              }
+            }
+          }
+        } finally {
+          if (!disposed) {
+            finishOperation(stopEpoch);
+            emit();
+          }
         }
-        return true;
-      } catch (err) {
-        if (!disposed) {
-          runState = "error";
-          lastError = formatError(err);
-          emit();
-        }
-        return false;
-      }
+        return stopped;
+      });
     },
 
     async setSystemProxy(enable: boolean): Promise<boolean> {
-      if (disposed || !ensureDesktopRuntime()) {
-        return false;
-      }
-      let targetPort: number;
-      try {
-        targetPort = validateProxyPort(activePort ?? configuredPort);
-      } catch (err) {
-        lastError = formatError(err);
-        emit();
-        return false;
-      }
-
-      busySystemProxy = true;
-      emit();
-
-      try {
-        await port.setSystemProxy({ enable, port: targetPort });
-        if (!disposed) {
-          systemProxyEnabled = enable;
-          lastError = null;
+      return enqueueMutation(async () => {
+        if (disposed || !ensureDesktopRuntime()) {
+          return false;
         }
-        return true;
-      } catch (err) {
-        if (!disposed) {
-          lastError = formatError(err);
-        }
-        return false;
-      } finally {
-        if (!disposed) {
-          busySystemProxy = false;
+        if (
+          enable &&
+          (runState !== "running" || activePort === null || activeGeneration === null)
+        ) {
+          lastError =
+            runState === "running"
+              ? "抓包代理运行代次尚未就绪，请刷新状态后重试。"
+              : "请先启动抓包代理，再开启系统代理联动。";
           emit();
+          return false;
         }
-      }
+        let targetPort: number;
+        try {
+          targetPort = validateProxyPort(activePort ?? configuredPort);
+        } catch (err) {
+          lastError = formatError(err);
+          emit();
+          return false;
+        }
+
+        const currentEpoch = beginOperation();
+        busySystemProxy = true;
+        lastError = null;
+        emit();
+        let updated = false;
+
+        try {
+          await port.setSystemProxy({
+            enable,
+            port: targetPort,
+            generation: enable ? activeGeneration! : 0,
+          });
+          if (!disposed && currentEpoch === operationEpoch) {
+            systemProxyEnabled = enable;
+            lastError = null;
+            updated = true;
+          }
+        } catch (err) {
+          if (!disposed) {
+            const errorText = formatError(err);
+            await reconcileBackendStateAfterFailure(
+              currentEpoch,
+              enable && /(回滚失败|待恢复状态)/.test(errorText),
+            );
+            if (!disposed && currentEpoch === operationEpoch) {
+              lastError = errorText;
+            }
+          }
+        } finally {
+          if (!disposed) {
+            busySystemProxy = false;
+            finishOperation(currentEpoch);
+            emit();
+          }
+        }
+        return updated;
+      });
     },
 
     selectFlow(flowId: string | null): void {

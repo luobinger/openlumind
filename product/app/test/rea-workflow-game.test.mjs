@@ -39,6 +39,106 @@ const { registerDefaultWorkflowPanel } = await import(
   "../src-next/features/workflow/defaultWorkflowPanel.ts"
 );
 
+function makeReaState(overrides = {}) {
+  return {
+    schema_version: 1,
+    enabled: false,
+    compliance_accepted_version: REA_COMPLIANCE_VERSION,
+    require_confirm_non_readonly: true,
+    auto_disable_on_exit: true,
+    active_session_dirty: false,
+    source_mode: "managed",
+    custom_entry_path: "",
+    pinned_version: "7.0.0",
+    ...overrides,
+  };
+}
+
+function makeReaPort(initialState = makeReaState(), overrides = {}) {
+  let moduleState = structuredClone(initialState);
+  const savedPatches = [];
+  const port = {
+    async getState() {
+      return structuredClone(moduleState);
+    },
+    async saveState(patch) {
+      savedPatches.push(patch);
+      moduleState = { ...moduleState, ...patch };
+      return structuredClone(moduleState);
+    },
+    async probeEnv() {
+      return {
+        node_path: "/usr/local/bin/node",
+        node_version: "v22.23.4",
+        node_supported: true,
+        node_requirement: ">=22.23.4",
+        npm_path: "/usr/local/bin/npm",
+        managed_installed: true,
+        managed_version: "7.0.0",
+        managed_entry: "/tmp/rea.mjs",
+        custom_valid: false,
+        custom_entry_resolved: null,
+        custom_error: null,
+      };
+    },
+    async installManaged() {
+      return { ok: true, version: "7.0.0", entry_path: "/tmp/rea.mjs" };
+    },
+    async uninstallManaged() {},
+    async runDoctor() {
+      return { ok: false, error: "not used" };
+    },
+    async setEnabledTransactional(args) {
+      const patch = args.enabled
+        ? {
+            enabled: true,
+            compliance_accepted_version: REA_COMPLIANCE_VERSION,
+            active_session_dirty: Boolean(moduleState.auto_disable_on_exit),
+          }
+        : { enabled: false, active_session_dirty: false };
+      savedPatches.push(patch);
+      moduleState = { ...moduleState, ...patch };
+      return { state: structuredClone(moduleState), warning: null };
+    },
+    async updateSettingsTransactional(patch) {
+      savedPatches.push(patch);
+      moduleState = {
+        ...moduleState,
+        ...patch,
+      };
+      if (moduleState.enabled && patch.auto_disable_on_exit != null) {
+        moduleState.active_session_dirty = moduleState.auto_disable_on_exit;
+      }
+      if (moduleState.enabled && moduleState.auto_disable_on_exit) {
+        moduleState.active_session_dirty = true;
+      }
+      return { state: structuredClone(moduleState), warning: null };
+    },
+    async getMcpUserConfig() {
+      return { path: "/tmp/mcp.json", servers: {}, disabled: [] };
+    },
+    async saveMcpUserConfig() {
+      return "ok";
+    },
+    async disconnectMcp() {},
+    async rediscoverMcp() {},
+    async writeSkillFile() {
+      return "ok";
+    },
+    async deleteSkill() {
+      return "ok";
+    },
+    ...overrides,
+  };
+  return {
+    port,
+    savedPatches,
+    getState() {
+      return structuredClone(moduleState);
+    },
+  };
+}
+
 describe("P3-E REA optional forensics module", () => {
   test("reaStore defaults to disabled with zero polling and zero probe on boot", async () => {
     let probeCalls = 0;
@@ -108,6 +208,26 @@ describe("P3-E REA optional forensics module", () => {
           raw_stderr: "",
         };
       },
+      async setEnabledTransactional(args) {
+        const patch = args.enabled
+          ? {
+              enabled: true,
+              compliance_accepted_version: REA_COMPLIANCE_VERSION,
+              active_session_dirty: true,
+            }
+          : { enabled: false, active_session_dirty: false };
+        const state = await this.saveState(patch);
+        if (args.enabled) {
+          writtenSkill = {
+            name: "rea-reverse-engineering",
+            rel: "SKILL.md",
+            text: args.skillText,
+          };
+        } else {
+          deletedSkill = { name: "rea-reverse-engineering" };
+        }
+        return { state, warning: null };
+      },
       async getMcpUserConfig() {
         return { path: "/tmp/mcp.json", servers: { existing: { command: "echo" } }, disabled: [] };
       },
@@ -160,6 +280,87 @@ describe("P3-E REA optional forensics module", () => {
     assert.equal(store.getSnapshot().skillInjected, false);
     assert.equal(deletedSkill.name, "rea-reverse-engineering");
 
+    store.dispose();
+  });
+
+  test("reaStore records active_session_dirty from auto_disable_on_exit when enabling", async () => {
+    const savedPatches = [];
+    let moduleState = {
+      schema_version: 1,
+      enabled: false,
+      compliance_accepted_version: REA_COMPLIANCE_VERSION,
+      require_confirm_non_readonly: true,
+      auto_disable_on_exit: false,
+      active_session_dirty: false,
+      source_mode: "managed",
+      custom_entry_path: "",
+      pinned_version: "7.0.0",
+    };
+    const port = {
+      async getState() {
+        return structuredClone(moduleState);
+      },
+      async saveState(patch) {
+        savedPatches.push(patch);
+        moduleState = { ...moduleState, ...patch };
+        return structuredClone(moduleState);
+      },
+      async probeEnv() {
+        return {
+          node_path: "/usr/local/bin/node",
+          node_version: "v22.23.4",
+          node_supported: true,
+          node_requirement: ">=22.23.4",
+          npm_path: "/usr/local/bin/npm",
+          managed_installed: true,
+          managed_version: "7.0.0",
+          managed_entry: "/tmp/rea.mjs",
+          custom_valid: false,
+          custom_entry_resolved: null,
+          custom_error: null,
+        };
+      },
+      async installManaged() {
+        return { ok: true, version: "7.0.0", entry_path: "/tmp/rea.mjs" };
+      },
+      async uninstallManaged() {},
+      async runDoctor() {
+        return { ok: false, error: "not used" };
+      },
+      async setEnabledTransactional(args) {
+        const patch = args.enabled
+          ? {
+              enabled: true,
+              compliance_accepted_version: REA_COMPLIANCE_VERSION,
+              active_session_dirty: Boolean(moduleState.auto_disable_on_exit),
+            }
+          : { enabled: false, active_session_dirty: false };
+        savedPatches.push(patch);
+        moduleState = { ...moduleState, ...patch };
+        return { state: structuredClone(moduleState), warning: null };
+      },
+      async getMcpUserConfig() {
+        return { path: "/tmp/mcp.json", servers: {}, disabled: [] };
+      },
+      async saveMcpUserConfig() {
+        return "ok";
+      },
+      async disconnectMcp() {},
+      async rediscoverMcp() {},
+      async writeSkillFile() {
+        return "ok";
+      },
+      async deleteSkill() {
+        return "ok";
+      },
+    };
+
+    const store = createReaStore(port);
+    await store.boot();
+    assert.equal(store.getSnapshot().moduleState.auto_disable_on_exit, false);
+    await store.enable({ acceptCompliance: true });
+    assert.equal(savedPatches.at(-1).active_session_dirty, false);
+    assert.equal(store.getSnapshot().moduleState.active_session_dirty, false);
     store.dispose();
   });
 
@@ -223,6 +424,320 @@ describe("P3-E REA optional forensics module", () => {
 
     const doctorSummary = summarizeDoctorReport({ ok: false, error: "node missing", raw_stdout: "", raw_stderr: "" });
     assert.equal(doctorSummary.ok, false);
+  });
+
+  test("reaStore refuses to enable over broken mcp.json and never force-overwrites it", async () => {
+    let savedMcp = null;
+    let wroteSkill = false;
+    let moduleState = {
+      schema_version: 1,
+      enabled: false,
+      compliance_accepted_version: REA_COMPLIANCE_VERSION,
+      require_confirm_non_readonly: true,
+      auto_disable_on_exit: true,
+      active_session_dirty: false,
+      source_mode: "managed",
+      custom_entry_path: "",
+      pinned_version: "7.0.0",
+    };
+    const port = {
+      async getState() {
+        return structuredClone(moduleState);
+      },
+      async saveState(patch) {
+        moduleState = { ...moduleState, ...patch };
+        return structuredClone(moduleState);
+      },
+      async probeEnv() {
+        return {
+          node_path: "/usr/local/bin/node",
+          node_version: "v22.23.4",
+          node_supported: true,
+          node_requirement: ">=22.23.4",
+          npm_path: "/usr/local/bin/npm",
+          managed_installed: true,
+          managed_version: "7.0.0",
+          managed_entry: "/tmp/rea.mjs",
+          custom_valid: false,
+          custom_entry_resolved: null,
+          custom_error: null,
+        };
+      },
+      async installManaged() {
+        return { ok: true, version: "7.0.0", entry_path: "/tmp/rea.mjs" };
+      },
+      async uninstallManaged() {},
+      async runDoctor() {
+        return { ok: false, error: "not used" };
+      },
+      async setEnabledTransactional() {
+        throw new Error("不应调用：坏配置必须在预检阶段被拒绝");
+      },
+      async getMcpUserConfig() {
+        return {
+          path: "/tmp/.openlumind/mcp.json",
+          servers: { existing: { command: "node", args: ["keep.js"] } },
+          disabled: [],
+          parseError: "trailing comma at line 4",
+        };
+      },
+      async saveMcpUserConfig(args) {
+        savedMcp = args;
+        return "ok";
+      },
+      async writeSkillFile() {
+        wroteSkill = true;
+        return "ok";
+      },
+      async deleteSkill() {
+        return "ok";
+      },
+      async disconnectMcp() {},
+      async rediscoverMcp() {},
+    };
+    const store = createReaStore(port);
+    await store.boot();
+
+    await assert.rejects(
+      () => store.enable({ acceptCompliance: true }),
+      /mcp\.json.*语法错误.*trailing comma at line 4/,
+    );
+    assert.equal(savedMcp, null, "坏配置不得被 JSON.stringify 重建后覆盖");
+    assert.equal(wroteSkill, false);
+    assert.equal(store.getSnapshot().moduleState.enabled, false);
+    assert.match(store.getSnapshot().error ?? "", /已阻止启用 REA/);
+    assert.match(store.getSnapshot().error ?? "", /本次未覆盖原文件/);
+    store.dispose();
+  });
+
+  test("reaStore keeps broken mcp.json untouched when disabling or updating guard policy", async () => {
+    let savedMcp = null;
+    let deletedSkill = 0;
+    let moduleState = {
+      schema_version: 1,
+      enabled: true,
+      compliance_accepted_version: REA_COMPLIANCE_VERSION,
+      require_confirm_non_readonly: true,
+      auto_disable_on_exit: true,
+      active_session_dirty: true,
+      source_mode: "managed",
+      custom_entry_path: "",
+      pinned_version: "7.0.0",
+    };
+    const port = {
+      async getState() {
+        return structuredClone(moduleState);
+      },
+      async saveState(patch) {
+        moduleState = { ...moduleState, ...patch };
+        return structuredClone(moduleState);
+      },
+      async probeEnv() {
+        return {
+          node_path: "/usr/local/bin/node",
+          node_version: "v22.23.4",
+          node_supported: true,
+          node_requirement: ">=22.23.4",
+          npm_path: "/usr/local/bin/npm",
+          managed_installed: true,
+          managed_version: "7.0.0",
+          managed_entry: "/tmp/rea.mjs",
+          custom_valid: false,
+          custom_entry_resolved: null,
+          custom_error: null,
+        };
+      },
+      async installManaged() {
+        return { ok: true, version: "7.0.0", entry_path: "/tmp/rea.mjs" };
+      },
+      async uninstallManaged() {},
+      async runDoctor() {
+        return { ok: false, error: "not used" };
+      },
+      async setEnabledTransactional(args) {
+        if (args.enabled) {
+          throw new Error("不应启用");
+        }
+        moduleState = {
+          ...moduleState,
+          enabled: false,
+          active_session_dirty: true,
+        };
+        deletedSkill += 1;
+        return {
+          state: structuredClone(moduleState),
+          warning:
+            "REA 已关闭，但未能更新 mcp.json 停用记录：invalid JSON at line 2；原文件未覆盖。修复文件后重新关闭或重启应用会继续重试。",
+        };
+      },
+      async updateSettingsTransactional(patch) {
+        moduleState = { ...moduleState, ...patch };
+        return {
+          state: structuredClone(moduleState),
+          warning:
+            "REA 设置已保存，但未能同步到 MCP 配置：invalid JSON at line 2。修复上述问题后重新保存即可重试同步。",
+        };
+      },
+      async getMcpUserConfig() {
+        return {
+          path: "/tmp/.openlumind/mcp.json",
+          servers: { existing: { command: "node", args: ["keep.js"] } },
+          disabled: [],
+          parseError: "",
+          parse_error: "invalid JSON at line 2",
+        };
+      },
+      async saveMcpUserConfig(args) {
+        savedMcp = args;
+        return "ok";
+      },
+      async writeSkillFile() {
+        return "ok";
+      },
+      async deleteSkill() {
+        deletedSkill += 1;
+        return "ok";
+      },
+      async disconnectMcp() {},
+      async rediscoverMcp() {},
+    };
+    const store = createReaStore(port);
+    await store.boot();
+
+    const policy = await store.setConfirmPolicy(false);
+    assert.equal(policy.require_confirm_non_readonly, false);
+    assert.equal(savedMcp, null);
+    assert.match(store.getSnapshot().error ?? "", /设置已保存/);
+    assert.match(store.getSnapshot().error ?? "", /未能同步到 MCP 配置/);
+    assert.match(store.getSnapshot().error ?? "", /invalid JSON at line 2/);
+
+    const disabled = await store.disable("/tmp/ws");
+    assert.equal(disabled.enabled, false);
+    assert.equal(savedMcp, null, "关闭流程也只能跳过坏配置，不得强制覆盖");
+    assert.equal(deletedSkill, 1);
+    assert.match(store.getSnapshot().error ?? "", /REA 已关闭/);
+    assert.doesNotMatch(store.getSnapshot().error ?? "", /后再关闭 REA/);
+    assert.match(store.getSnapshot().error ?? "", /invalid JSON at line 2/);
+    store.dispose();
+  });
+
+  test("reaStore publishes persisted enabled state before reporting rediscovery failure", async () => {
+    const { port, getState } = makeReaPort(makeReaState(), {
+      async rediscoverMcp() {
+        throw new Error("server failed after save");
+      },
+    });
+    const store = createReaStore(port);
+    await store.boot();
+
+    const saved = await store.enable({ acceptCompliance: true, workspaceRoot: "/tmp/ws" });
+    assert.equal(saved.enabled, true);
+    assert.equal(getState().enabled, true, "enable 已落盘，重连失败不得回滚持久化事实");
+    assert.equal(store.getSnapshot().moduleState.enabled, true);
+    assert.equal(store.getSnapshot().skillInjected, true);
+    assert.equal(store.getSnapshot().toggling, false);
+    assert.match(store.getSnapshot().error ?? "", /REA 已启用并保存/);
+    assert.match(store.getSnapshot().error ?? "", /MCP 重连接失败：server failed after save/);
+    store.dispose();
+  });
+
+  test("reaStore policy update uses backend transaction and survives warning without probing", async () => {
+    let probeCalls = 0;
+    const { port, savedPatches, getState } = makeReaPort(
+      makeReaState({ enabled: true }),
+      {
+        async probeEnv() {
+          probeCalls += 1;
+          throw new Error("probe IPC exploded");
+        },
+        async updateSettingsTransactional(patch) {
+          savedPatches.push(patch);
+          const state = { ...getState(), ...patch };
+          return {
+            state,
+            warning:
+              "REA 设置已保存，但未能同步到 MCP 配置：未检测到本机 Node.js。修复上述问题后重新保存即可重试同步。",
+          };
+        },
+      },
+    );
+    const store = createReaStore(port);
+    await store.boot();
+    const saved = await store.setConfirmPolicy(false);
+    assert.equal(saved.require_confirm_non_readonly, false);
+    assert.equal(store.getSnapshot().moduleState.require_confirm_non_readonly, false);
+    assert.equal(probeCalls, 0, "policy update must not probe from the frontend");
+    assert.deepEqual(savedPatches, [{ require_confirm_non_readonly: false }]);
+    assert.match(store.getSnapshot().error ?? "", /设置已保存，但未能同步到 MCP 配置/);
+    assert.match(store.getSnapshot().error ?? "", /未检测到本机 Node\.js/);
+    store.dispose();
+
+    let failedState = makeReaState({ enabled: true });
+    const writeFailed = makeReaPort(failedState, {
+      async updateSettingsTransactional(patch) {
+        failedState = { ...failedState, ...patch };
+        return {
+          state: structuredClone(failedState),
+          warning:
+            "REA 设置已保存，但未能同步到 MCP 配置：disk full。修复上述问题后重新保存即可重试同步。",
+        };
+      },
+    });
+    const second = createReaStore(writeFailed.port);
+    await second.boot();
+    const persisted = await second.setConfirmPolicy(false);
+    assert.equal(persisted.require_confirm_non_readonly, false);
+    assert.equal(second.getSnapshot().moduleState.require_confirm_non_readonly, false);
+    assert.match(second.getSnapshot().error ?? "", /设置已保存，但未能同步到 MCP 配置/);
+    assert.match(second.getSnapshot().error ?? "", /disk full/);
+    second.dispose();
+  });
+
+  test("reaStore updates exit auto-disable through one transaction and accepts backend-derived dirty state", async () => {
+    const { port, savedPatches, getState } = makeReaPort(
+      makeReaState({ enabled: true, active_session_dirty: true }),
+    );
+    const store = createReaStore(port);
+    await store.boot();
+
+    const next = await store.setAutoDisableOnExit(false);
+    assert.equal(next.auto_disable_on_exit, false);
+    assert.equal(next.active_session_dirty, false);
+    assert.equal(getState().auto_disable_on_exit, false);
+    assert.equal(getState().active_session_dirty, false);
+    assert.deepEqual(savedPatches, [
+      { auto_disable_on_exit: false },
+    ]);
+    assert.equal(store.getSnapshot().error, null);
+    store.dispose();
+  });
+
+  test("reaStore settings transaction failure never falls back to split state or MCP writes", async () => {
+    let saveStateCalls = 0;
+    let saveMcpCalls = 0;
+    const { port } = makeReaPort(makeReaState({ enabled: true }), {
+      async saveState(patch) {
+        saveStateCalls += 1;
+        return makeReaState(patch);
+      },
+      async updateSettingsTransactional() {
+        throw new Error("transaction rejected");
+      },
+      async saveMcpUserConfig() {
+        saveMcpCalls += 1;
+        return "should-not-write";
+      },
+    });
+    const store = createReaStore(port);
+    await store.boot();
+    await assert.rejects(
+      () => store.setAutoDisableOnExit(false),
+      /transaction rejected/,
+    );
+    assert.equal(saveStateCalls, 0);
+    assert.equal(saveMcpCalls, 0);
+    assert.match(store.getSnapshot().error ?? "", /transaction rejected/);
+    store.dispose();
   });
 });
 

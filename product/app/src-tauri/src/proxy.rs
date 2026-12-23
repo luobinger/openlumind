@@ -11,7 +11,7 @@ use std::io::{BufRead, BufReader};
 use std::process::{Child, Stdio};
 use std::sync::{
     atomic::{AtomicU64, Ordering},
-    Arc, Mutex,
+    Arc, Mutex, MutexGuard,
 };
 use tauri::ipc::Channel;
 
@@ -219,98 +219,30 @@ def error(flow):
     _dump(flow)
 "#;
 
-/// 我们改动系统代理之前的原始状态。
-///
-/// 改了却不记，就没法还原 —— 而 `Running::drop`（进程被杀 / 应用退出 / 崩溃）此前只杀
-/// mitmdump，系统代理仍然指着一个已经死掉的 127.0.0.1:<port>：**整机断网**，用户还得
-/// 自己去系统设置里翻出来关掉。
 #[cfg(target_os = "macos")]
-#[derive(Clone)]
-struct SystemProxyBackup {
-    service: String,
-    http_on: bool,
-    http_server: String,
-    http_port: String,
-    https_on: bool,
-    https_server: String,
-    https_port: String,
-}
+#[path = "proxy_backup.rs"]
+mod proxy_backup;
 
 #[cfg(target_os = "macos")]
-static SYSTEM_PROXY_BACKUP: std::sync::Mutex<Option<SystemProxyBackup>> =
-    std::sync::Mutex::new(None);
-
-// Proxy-setting commands must not overlap, but they must never hold the backup
-// mutex while invoking networksetup.
-#[cfg(target_os = "macos")]
-static SYSTEM_PROXY_OPERATION: once_cell::sync::Lazy<Mutex<()>> =
-    once_cell::sync::Lazy::new(|| Mutex::new(()));
-
-#[cfg(target_os = "macos")]
-fn networksetup(args: &[&str]) -> Result<String, String> {
-    let out = crate::process_util::command("networksetup")
-        .args(args)
-        .output()
-        .map_err(|e| format!("networksetup 失败: {e}"))?;
-    if out.status.success() {
-        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
-    } else {
-        Err(String::from_utf8_lossy(&out.stderr).into_owned())
-    }
-}
-
-/// 解析 `networksetup -getwebproxy <svc>` 的输出。
-#[cfg(target_os = "macos")]
-fn parse_proxy_readout(text: &str) -> (bool, String, String) {
-    let field = |key: &str| -> String {
-        text.lines()
-            .find_map(|l| l.strip_prefix(key))
-            .map(|v| v.trim_start_matches(':').trim().to_string())
-            .unwrap_or_default()
-    };
-    (
-        field("Enabled").eq_ignore_ascii_case("yes"),
-        field("Server"),
-        field("Port"),
-    )
-}
-
-/// Restore the saved proxy while the caller owns SYSTEM_PROXY_OPERATION.
-/// The backup lock is held only long enough to take the saved state.
-#[cfg(target_os = "macos")]
-fn restore_system_proxy_locked() -> bool {
-    let backup = match SYSTEM_PROXY_BACKUP.lock() {
-        Ok(mut g) => g.take(),
-        Err(_) => None,
-    };
-    let Some(b) = backup else { return false };
-    let svc = b.service.as_str();
-    if b.http_on && !b.http_server.is_empty() {
-        let _ = networksetup(&["-setwebproxy", svc, &b.http_server, &b.http_port]);
-        let _ = networksetup(&["-setwebproxystate", svc, "on"]);
-    } else {
-        let _ = networksetup(&["-setwebproxystate", svc, "off"]);
-    }
-    if b.https_on && !b.https_server.is_empty() {
-        let _ = networksetup(&["-setsecurewebproxy", svc, &b.https_server, &b.https_port]);
-        let _ = networksetup(&["-setsecurewebproxystate", svc, "on"]);
-    } else {
-        let _ = networksetup(&["-setsecurewebproxystate", svc, "off"]);
-    }
-    true
-}
-
-/// 把系统代理恢复成我们改动之前的样子。没有备份（不是我们开的）就什么都不做。
-#[cfg(target_os = "macos")]
-fn restore_system_proxy() {
-    let Ok(_operation) = SYSTEM_PROXY_OPERATION.lock() else {
-        return;
-    };
-    let _ = restore_system_proxy_locked();
+fn restore_system_proxy() -> Result<bool, String> {
+    proxy_backup::restore_system_proxy()
 }
 
 #[cfg(not(target_os = "macos"))]
-fn restore_system_proxy() {}
+fn restore_system_proxy() -> Result<bool, String> {
+    Ok(false)
+}
+
+fn system_proxy_pending_restore() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        return proxy_backup::pending_restore();
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}
 
 struct Running {
     child: Child,
@@ -330,7 +262,8 @@ impl Drop for Running {
             set_active_port(None); // capture stopped → browser stops routing through it
                                    // 代理进程没了，系统代理就必须跟着还原 —— 否则整机流量继续指向一个死端口。
                                    // 这里覆盖所有退出路径：正常停止、应用退出、以及 panic 时的栈展开。
-            restore_system_proxy();
+            #[cfg(target_os = "macos")]
+            let _ = proxy_backup::restore_system_proxy();
         }
     }
 }
@@ -385,15 +318,111 @@ impl ProxySlot {
     }
 }
 
-pub struct ProxyState {
+#[derive(Clone)]
+struct ProxyLifecycle {
     inner: Arc<Mutex<ProxySlot>>,
+    transaction: Arc<Mutex<()>>,
+}
+
+impl Default for ProxyLifecycle {
+    fn default() -> Self {
+        Self {
+            inner: Arc::new(Mutex::new(ProxySlot::Idle)),
+            transaction: Arc::new(Mutex::new(())),
+        }
+    }
+}
+
+impl ProxyLifecycle {
+    fn lock_transaction(&self) -> Result<MutexGuard<'_, ()>, String> {
+        self.transaction
+            .lock()
+            .map_err(|error| format!("抓包代理事务锁失效：{error}"))
+    }
+
+    fn require_running_generation(&self, port: u16, generation: u64) -> Result<(), String> {
+        let slot = self
+            .inner
+            .lock()
+            .map_err(|error| format!("读取抓包代理状态失败：{error}"))?;
+        match &*slot {
+            ProxySlot::Running(running)
+                if running.port == port && running.generation == generation =>
+            {
+                Ok(())
+            }
+            ProxySlot::Running(_) => Err(
+                "PROXY_STALE_GENERATION: 抓包代理已停止或重启，系统代理未修改；请刷新状态后重试"
+                    .into(),
+            ),
+            ProxySlot::Idle | ProxySlot::Starting { .. } | ProxySlot::Stopping { .. } => Err(
+                "PROXY_NOT_RUNNING: 抓包代理未运行，系统代理未修改；请先启动抓包代理".into(),
+            ),
+        }
+    }
+
+    /// System-proxy writes and teardown share one transaction gate. This
+    /// guarantees that a delayed enable can never re-install a dead capture
+    /// port after stop has begun, and a stop always restores a backup written
+    /// by an earlier completed enable.
+    fn set_system_proxy_with<F>(
+        &self,
+        enable: bool,
+        port: u16,
+        generation: u64,
+        apply: F,
+    ) -> Result<(), String>
+    where
+        F: FnOnce(bool, u16) -> Result<(), String>,
+    {
+        let _transaction = self.lock_transaction()?;
+        if enable {
+            if generation == 0 {
+                return Err(
+                    "PROXY_STALE_GENERATION: 缺少当前抓包代理代次，请刷新状态后重试".into(),
+                );
+            }
+            self.require_running_generation(port, generation)?;
+        }
+        apply(enable, port)
+    }
+
+    fn stop_runtime_with<F>(&self, restore: F) -> Result<(), String>
+    where
+        F: FnOnce() -> Result<bool, String>,
+    {
+        let _transaction = self.lock_transaction()?;
+        let running = {
+            let mut slot = self
+                .inner
+                .lock()
+                .map_err(|error| format!("读取抓包代理状态失败：{error}"))?;
+            slot.stop()
+        };
+        if let Some(running) = running {
+            let generation = running.generation;
+            drop(running);
+            let mut slot = self
+                .inner
+                .lock()
+                .map_err(|error| format!("更新抓包代理状态失败：{error}"))?;
+            slot.finish_stop(generation);
+        }
+        // Running::drop 已尝试恢复；这里再调用一次，既覆盖 Idle / 取消启动，
+        // 也把第一次恢复的真实错误返回给前端并保留备份供重试。
+        restore().map(|_| ())
+    }
+}
+
+pub struct ProxyState {
+    lifecycle: ProxyLifecycle,
     next_generation: AtomicU64,
 }
 
 impl Default for ProxyState {
     fn default() -> Self {
         Self {
-            inner: Arc::new(Mutex::new(ProxySlot::Idle)),
+            lifecycle: ProxyLifecycle::default(),
             next_generation: AtomicU64::new(0),
         }
     }
@@ -406,6 +435,8 @@ pub struct ProxyStatus {
     pub port: u16,
     pub mitmdump: Option<String>,
     pub ca_path: Option<String>,
+    pub system_proxy_enabled: bool,
+    pub generation: u64,
 }
 
 fn ca_cert_path() -> Option<String> {
@@ -437,9 +468,11 @@ pub fn proxy_available() -> bool {
 
 #[tauri::command]
 pub fn proxy_status(state: tauri::State<ProxyState>) -> ProxyStatus {
-    let (running, port) = match &*state.inner.lock().unwrap() {
-        ProxySlot::Running(running) => (true, running.port),
-        ProxySlot::Idle | ProxySlot::Starting { .. } | ProxySlot::Stopping { .. } => (false, 0),
+    let (running, port, generation) = match &*state.lifecycle.inner.lock().unwrap() {
+        ProxySlot::Running(running) => (true, running.port, running.generation),
+        ProxySlot::Idle | ProxySlot::Starting { .. } | ProxySlot::Stopping { .. } => {
+            (false, 0, 0)
+        }
     };
     let mitm = {
         let r = crate::process_util::resolve_command("mitmdump", None);
@@ -455,6 +488,8 @@ pub fn proxy_status(state: tauri::State<ProxyState>) -> ProxyStatus {
         port,
         mitmdump: mitm,
         ca_path: ca,
+        system_proxy_enabled: system_proxy_pending_restore(),
+        generation,
     }
 }
 
@@ -535,19 +570,29 @@ pub async fn proxy_start(
     state: tauri::State<'_, ProxyState>,
     port: u16,
     on_flow: Channel<serde_json::Value>,
-) -> Result<(), String> {
+) -> Result<u64, String> {
     let generation = state
         .next_generation
         .fetch_add(1, Ordering::Relaxed)
         .wrapping_add(1);
     {
-        let mut slot = state.inner.lock().map_err(|e| e.to_string())?;
+        let _transaction = state.lifecycle.lock_transaction()?;
+        if system_proxy_pending_restore() {
+            return Err(
+                "系统代理仍处于待恢复状态，请先关闭系统代理或重试恢复，再启动抓包。".into(),
+            );
+        }
+        let mut slot = state
+            .lifecycle
+            .inner
+            .lock()
+            .map_err(|e| e.to_string())?;
         if !slot.reserve_start(generation) {
             return Err("抓包代理已在运行".into());
         }
     }
 
-    let inner = Arc::clone(&state.inner);
+    let inner = Arc::clone(&state.lifecycle.inner);
     tauri::async_runtime::spawn_blocking(move || {
         let running = match start_proxy_process(port, generation, on_flow) {
             Ok(running) => running,
@@ -583,28 +628,28 @@ pub async fn proxy_start(
             }
             Err("抓包代理启动已取消".into())
         } else {
-            Ok(())
+            Ok(generation)
         }
     })
     .await
     .map_err(|e| format!("抓包代理启动任务失败: {e}"))?
 }
 
+fn stop_proxy_runtime_with<F>(lifecycle: &ProxyLifecycle, restore: F) -> Result<(), String>
+where
+    F: FnOnce() -> Result<bool, String>,
+{
+    lifecycle.stop_runtime_with(restore)
+}
+
 #[tauri::command]
 pub async fn proxy_stop(state: tauri::State<'_, ProxyState>) -> Result<(), String> {
-    let running = {
-        let mut slot = state.inner.lock().map_err(|e| e.to_string())?;
-        slot.stop()
-    };
-    if let Some(running) = running {
-        let generation = running.generation;
-        tauri::async_runtime::spawn_blocking(move || drop(running))
-            .await
-            .map_err(|e| format!("抓包代理停止任务失败: {e}"))?;
-        let mut slot = state.inner.lock().map_err(|e| e.to_string())?;
-        slot.finish_stop(generation);
-    }
-    Ok(())
+    let lifecycle = state.lifecycle.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        stop_proxy_runtime_with(&lifecycle, restore_system_proxy)
+    })
+    .await
+    .map_err(|e| format!("抓包代理停止任务失败: {e}"))?
 }
 
 /// Return the mitmproxy CA cert PEM path (created by mitmproxy on its first run) so the UI can help
@@ -617,122 +662,62 @@ pub fn proxy_ca_path() -> Option<String> {
 /// macOS: point the active network service's HTTP+HTTPS proxy at 127.0.0.1:<port> (or turn it off),
 /// so ALL apps route through the capture proxy — the "真·小黄鸟" whole-system capture.
 #[tauri::command]
-pub async fn proxy_set_system_proxy(enable: bool, port: u16) -> Result<(), String> {
+pub async fn proxy_set_system_proxy(
+    state: tauri::State<'_, ProxyState>,
+    enable: bool,
+    port: u16,
+    generation: Option<u64>,
+) -> Result<(), String> {
+    // `generation` is optional on the IPC boundary so older callers can still
+    // disable capture and retry restoring a pending backup. Enabling without a
+    // current generation is rejected by `set_system_proxy_with`.
+    let generation = generation.unwrap_or(0);
     #[cfg(target_os = "macos")]
     {
+        if enable && port == 0 {
+            return Err("系统代理端口必须在 1–65535 之间".into());
+        }
+        let lifecycle = state.lifecycle.clone();
         tauri::async_runtime::spawn_blocking(move || {
-            // Serialize complete transactions, while keeping SYSTEM_PROXY_BACKUP
-            // free during route/networksetup subprocess calls.
-            let _operation = SYSTEM_PROXY_OPERATION.lock().map_err(|e| e.to_string())?;
-            if !enable {
-                if restore_system_proxy_locked() {
-                    return Ok(());
-                }
-                let svc = macos_primary_service()?;
-                let _ = networksetup(&["-setwebproxystate", &svc, "off"]);
-                let _ = networksetup(&["-setsecurewebproxystate", &svc, "off"]);
-                return Ok(());
-            }
-
-            let svc = macos_primary_service()?;
-            let backup_needed = SYSTEM_PROXY_BACKUP
-                .lock()
-                .map_err(|e| e.to_string())?
-                .is_none();
-            let backup = if backup_needed {
-                let http = networksetup(&["-getwebproxy", &svc]).unwrap_or_default();
-                let https = networksetup(&["-getsecurewebproxy", &svc]).unwrap_or_default();
-                let (http_on, http_server, http_port) = parse_proxy_readout(&http);
-                let (https_on, https_server, https_port) = parse_proxy_readout(&https);
-                Some(SystemProxyBackup {
-                    service: svc.clone(),
-                    http_on,
-                    http_server,
-                    http_port,
-                    https_on,
-                    https_server,
-                    https_port,
-                })
-            } else {
-                None
-            };
-            if let Some(backup) = backup {
-                let mut saved = SYSTEM_PROXY_BACKUP.lock().map_err(|e| e.to_string())?;
-                if saved.is_none() {
-                    *saved = Some(backup);
-                }
-            }
-
-            let port = port.to_string();
-            networksetup(&["-setwebproxy", &svc, "127.0.0.1", &port])?;
-            networksetup(&["-setsecurewebproxy", &svc, "127.0.0.1", &port])?;
-            networksetup(&["-setwebproxystate", &svc, "on"])?;
-            networksetup(&["-setsecurewebproxystate", &svc, "on"])?;
-            Ok(())
+            lifecycle.set_system_proxy_with(enable, port, generation, |enable, port| {
+                proxy_backup::set_system_proxy(enable, port)
+            })
         })
         .await
         .map_err(|e| format!("系统代理设置任务失败: {e}"))?
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (enable, port);
+        let _ = (state, enable, port, generation);
         Err("系统代理自动配置目前仅支持 macOS；请手动把系统/浏览器代理设为 127.0.0.1:<port>".into())
     }
 }
 
-#[cfg(target_os = "macos")]
-fn macos_primary_service() -> Result<String, String> {
-    // `route get default` → interface (e.g. en0); map it to a networksetup service name.
-    let dev = {
-        let out = crate::process_util::command("route")
-            .args(["get", "default"])
-            .output()
-            .map_err(|e| format!("route 失败: {e}"))?;
-        let s = String::from_utf8_lossy(&out.stdout).to_string();
-        s.lines().find_map(|l| {
-            l.trim()
-                .strip_prefix("interface:")
-                .map(|d| d.trim().to_string())
-        })
-    };
-    let list = crate::process_util::command("networksetup")
-        .args(["-listnetworkserviceorder"])
-        .output()
-        .map_err(|e| format!("networksetup 失败: {e}"))?;
-    let text = String::from_utf8_lossy(&list.stdout).to_string();
-    // Blocks look like: "(1) Wi-Fi\n(Hardware Port: Wi-Fi, Device: en0)"
-    if let Some(dev) = dev {
-        let mut last_name: Option<String> = None;
-        for line in text.lines() {
-            let t = line.trim();
-            if let Some(idx) = t.find(") ") {
-                if t.starts_with('(') {
-                    last_name = Some(t[idx + 2..].trim().to_string());
-                }
-            }
-            if t.contains(&format!("Device: {dev}")) {
-                if let Some(n) = last_name.take() {
-                    return Ok(n);
-                }
-            }
-        }
-    }
-    // Fallback: Wi-Fi is the overwhelmingly common case.
-    Ok("Wi-Fi".to_string())
-}
-
 pub fn stop_all(state: &ProxyState) {
-    let running = state.inner.lock().ok().and_then(|mut slot| slot.stop());
-    // Release lifecycle state before Running::drop kills/waits and restores the
-    // system proxy. Shutdown is off the interactive path, so no async handoff.
-    drop(running);
-    // 即使当时没有在跑的 Running（比如只开了系统代理没起 mitmdump），也要还原。
-    restore_system_proxy();
+    // Shutdown shares the same transaction gate as system-proxy writes, so a
+    // late networksetup write cannot land after the final restore.
+    let _ = stop_proxy_runtime_with(&state.lifecycle, restore_system_proxy);
 }
 
 #[cfg(test)]
 mod proxy_lifecycle_tests {
     use super::*;
+
+    #[test]
+    fn stopping_an_idle_proxy_still_runs_system_proxy_restore() {
+        let restored = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = restored.clone();
+        let state = ProxyState::default();
+        stop_proxy_runtime_with(&state.lifecycle, || {
+            flag.store(true, Ordering::SeqCst);
+            Ok(false)
+        })
+        .expect("idle stop should succeed");
+        assert!(
+            restored.load(Ordering::SeqCst),
+            "proxy_stop 在 Idle 路径也必须调用系统代理恢复，否则重载/取消启动后会留下死端口"
+        );
+    }
 
     #[test]
     fn cancelled_start_blocks_a_new_generation_until_its_worker_finishes() {
@@ -787,48 +772,218 @@ mod proxy_lifecycle_tests {
         assert_eq!(active_proxy_port(), Some(18443));
         set_active_port(None);
     }
-}
 
-#[cfg(all(test, target_os = "macos"))]
-mod proxy_backup_tests {
-    use super::*;
-
-    /// 解析对了才能还原对。`networksetup -getwebproxy` 的输出是固定的四行键值。
-    #[test]
-    fn parses_an_enabled_proxy_readout() {
-        let out = "Enabled: Yes\nServer: proxy.corp.example\nPort: 8080\nAuthenticated Proxy Enabled: 0\n";
-        assert_eq!(
-            parse_proxy_readout(out),
-            (true, "proxy.corp.example".to_string(), "8080".to_string())
-        );
-    }
-
-    /// 用户本来没开代理：还原时应该是"关掉"，而不是拿空 server 去 set。
-    #[test]
-    fn parses_a_disabled_proxy_readout() {
-        let out = "Enabled: No\nServer: \nPort: 0\nAuthenticated Proxy Enabled: 0\n";
-        let (on, server, _) = parse_proxy_readout(out);
-        assert!(!on);
-        assert!(server.is_empty());
+    fn publish_running_for_test(state: &ProxyState, generation: u64, port: u16) {
+        let child = crate::process_util::command("sh")
+            .args(["-c", "sleep 30"])
+            .spawn()
+            .expect("start disposable child");
+        *state.lifecycle.inner.lock().unwrap() = ProxySlot::Running(Running {
+            child,
+            port,
+            generation,
+            owns_lifecycle: false,
+        });
     }
 
     #[test]
-    fn missing_fields_do_not_panic() {
-        assert_eq!(
-            parse_proxy_readout(""),
-            (false, String::new(), String::new())
+    fn system_proxy_enable_is_bound_to_the_running_generation() {
+        let state = ProxyState::default();
+        publish_running_for_test(&state, 7, 8899);
+
+        let mut applied = 0;
+        state
+            .lifecycle
+            .set_system_proxy_with(true, 8899, 7, |_, _| {
+                applied += 1;
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(applied, 1);
+
+        assert!(
+            state
+                .lifecycle
+                .set_system_proxy_with(true, 8899, 0, |_, _| {
+                    applied += 1;
+                    Ok(())
+                })
+                .unwrap_err()
+                .contains("PROXY_STALE_GENERATION"),
+            "旧调用缺少运行代次时不得修改系统代理"
         );
-        assert_eq!(
-            parse_proxy_readout("garbage"),
-            (false, String::new(), String::new())
+        assert!(
+            state
+                .lifecycle
+                .set_system_proxy_with(true, 8899, 6, |_, _| {
+                    applied += 1;
+                    Ok(())
+                })
+                .unwrap_err()
+                .contains("PROXY_STALE_GENERATION")
         );
+        assert!(
+            state
+                .lifecycle
+                .set_system_proxy_with(true, 9000, 7, |_, _| {
+                    applied += 1;
+                    Ok(())
+                })
+                .unwrap_err()
+                .contains("PROXY_STALE_GENERATION")
+        );
+        assert_eq!(applied, 1, "stale generations must never call networksetup");
+
+        stop_proxy_runtime_with(&state.lifecycle, || Ok(false)).unwrap();
+        publish_running_for_test(&state, 8, 8899);
+        assert!(
+            state
+                .lifecycle
+                .set_system_proxy_with(true, 8899, 7, |_, _| {
+                    applied += 1;
+                    Ok(())
+                })
+                .unwrap_err()
+                .contains("PROXY_STALE_GENERATION"),
+            "same port on a new generation must not accept a stale enable"
+        );
+        state
+            .lifecycle
+            .set_system_proxy_with(true, 8899, 8, |_, _| {
+                applied += 1;
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(applied, 2);
+        stop_proxy_runtime_with(&state.lifecycle, || Ok(false)).unwrap();
+    }
+
+    #[test]
+    fn system_proxy_disable_remains_recoverable_without_a_running_generation() {
+        let state = ProxyState::default();
+        let mut applied = 0;
+        state
+            .lifecycle
+            .set_system_proxy_with(false, 0, 0, |enable, port| {
+                assert!(!enable);
+                assert_eq!(port, 0);
+                applied += 1;
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(
+            applied, 1,
+            "即使代理已停止或旧调用未携带代次，也必须允许关闭并重试恢复系统代理"
+        );
+    }
+
+    #[test]
+    fn stop_blocks_a_late_system_proxy_enable_until_restore_finishes() {
+        use std::sync::atomic::AtomicBool;
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        let state = ProxyState::default();
+        publish_running_for_test(&state, 11, 8899);
+        let (stop_entered_tx, stop_entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let lifecycle = state.lifecycle.clone();
+        let stop = std::thread::spawn(move || {
+            stop_proxy_runtime_with(&lifecycle, || {
+                stop_entered_tx.send(()).unwrap();
+                release_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+                Ok(true)
+            })
+        });
+        stop_entered_rx
+            .recv_timeout(Duration::from_secs(3))
+            .unwrap();
+
+        let applied = std::sync::Arc::new(AtomicBool::new(false));
+        let applied_thread = applied.clone();
+        let (enable_done_tx, enable_done_rx) = mpsc::channel();
+        let lifecycle = state.lifecycle.clone();
+        let enable = std::thread::spawn(move || {
+            let result = lifecycle.set_system_proxy_with(true, 8899, 11, |_, _| {
+                applied_thread.store(true, Ordering::SeqCst);
+                Ok(())
+            });
+            enable_done_tx.send(result).unwrap();
+        });
+
+        assert!(
+            enable_done_rx
+                .recv_timeout(Duration::from_millis(150))
+                .is_err(),
+            "system-proxy enable must wait for the stop transaction"
+        );
+        release_tx.send(()).unwrap();
+        stop.join().unwrap().unwrap();
+        let result = enable_done_rx
+            .recv_timeout(Duration::from_secs(3))
+            .unwrap();
+        enable.join().unwrap();
+        assert!(result.unwrap_err().contains("PROXY_NOT_RUNNING"));
+        assert!(
+            !applied.load(Ordering::SeqCst),
+            "a request that arrives during stop must never write the dead port"
+        );
+    }
+
+    #[test]
+    fn stop_waits_for_an_already_started_system_proxy_enable_before_restoring() {
+        use std::sync::atomic::AtomicBool;
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        let state = ProxyState::default();
+        publish_running_for_test(&state, 12, 8899);
+        let (apply_entered_tx, apply_entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let lifecycle = state.lifecycle.clone();
+        let enable = std::thread::spawn(move || {
+            lifecycle.set_system_proxy_with(true, 8899, 12, |_, _| {
+                apply_entered_tx.send(()).unwrap();
+                release_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+                Ok(())
+            })
+        });
+        apply_entered_rx
+            .recv_timeout(Duration::from_secs(3))
+            .unwrap();
+
+        let restore_called = std::sync::Arc::new(AtomicBool::new(false));
+        let restore_thread = restore_called.clone();
+        let (stop_done_tx, stop_done_rx) = mpsc::channel();
+        let lifecycle = state.lifecycle.clone();
+        let stop = std::thread::spawn(move || {
+            let result = stop_proxy_runtime_with(&lifecycle, || {
+                restore_thread.store(true, Ordering::SeqCst);
+                Ok(true)
+            });
+            stop_done_tx.send(result).unwrap();
+        });
+
+        assert!(
+            stop_done_rx
+                .recv_timeout(Duration::from_millis(150))
+                .is_err(),
+            "stop must wait for the in-flight enable to finish before restoring"
+        );
+        assert!(!restore_called.load(Ordering::SeqCst));
+        release_tx.send(()).unwrap();
+        enable.join().unwrap().unwrap();
+        stop_done_rx
+            .recv_timeout(Duration::from_secs(3))
+            .unwrap()
+            .unwrap();
+        stop.join().unwrap();
+        assert!(restore_called.load(Ordering::SeqCst));
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     /// 启动抓包时的「找得到 mitmdump 吗」判据，两个平台必须是同一套。
     ///
     /// 2026-08-26：Windows 分支原来把 resolved 写死成字面量 "mitmdump"，而守卫是照

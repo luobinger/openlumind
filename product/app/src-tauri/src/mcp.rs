@@ -9,7 +9,7 @@ use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
@@ -20,6 +20,8 @@ use serde_json::{json, Value};
 const PROTOCOL_VERSION: &str = "2025-06-18";
 const MCP_HOST_ENV: &[&str] = &["HOME", "USERPROFILE", "USER", "LOGNAME", "TMPDIR", "TMP", "TEMP", "SYSTEMROOT", "COMSPEC", "LANG", "LC_ALL", "DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR"];
 static PIN_LOCK: Mutex<()> = Mutex::new(());
+static USER_CONFIG_LOCK: Mutex<()> = Mutex::new(());
+static REA_SKILL_LOCK: Mutex<()> = Mutex::new(());
 
 fn pin_path(root: &str, server: &str) -> Result<std::path::PathBuf, String> {
     use sha2::{Digest, Sha256};
@@ -939,6 +941,13 @@ struct Session {
     /// `SIDE_CHANNELS` 里）：要取消的那条请求此刻正握着这把锁，`mcp_cancel` 再去抢锁，
     /// 只会一直等到它自己结束——等于什么都没取消。
     cancel: Arc<AtomicBool>,
+    /// 与 `SideChannel.operation` 共享的门锁。`send_line` 与断开代次推进都必须在这把锁内
+    /// 排序：发送先拿到锁就允许写完再断开；断开先推进代次，后续请求在写入前就失败。
+    operation: Arc<Mutex<OperationState>>,
+    /// 断开代次。每次 `mcp_disconnect` 都在取会话锁之前递增，使正在握手或调用的请求
+    /// 立刻退出，而不是等那条请求自己的数秒或数分钟预算耗尽。
+    disconnect_generation: Arc<AtomicUsize>,
+    disconnect_epoch: usize,
     /// 服务自己宣告「我的清单变了」。没有独立的读线程能收这些通知（单个 `Receiver` 归
     /// `Session` 独占，后台再起一个读线程会把在飞的响应偷走），所以通知只能靠某条请求
     /// 把它从管道里读进来——每轮的 `mcp_status` ping 就是那一下。
@@ -954,6 +963,16 @@ struct Session {
     /// 这种会话不能杀（杀了 mcp-remote 的回调服务器就没了，令牌永远落不到 ~/.mcp-auth），
     /// 也不能当正常会话去 ping（握手还没完成，发别的请求是不合规的）。
     awaiting_auth: bool,
+    #[cfg(test)]
+    drop_gate: Option<Arc<SessionTestGate>>,
+    #[cfg(test)]
+    after_send_gate: Option<Arc<SessionTestGate>>,
+}
+
+#[cfg(test)]
+struct SessionTestGate {
+    entered: mpsc::Sender<()>,
+    release: Mutex<mpsc::Receiver<()>>,
 }
 
 impl Drop for Session {
@@ -961,6 +980,13 @@ impl Drop for Session {
     // stop_all), so a wedged or forgotten MCP server never orphans its process + reader thread.
     // Killing the child closes its stdout → the reader thread's `lines()` returns None → it exits.
     fn drop(&mut self) {
+        #[cfg(test)]
+        if let Some(gate) = self.drop_gate.take() {
+            let _ = gate.entered.send(());
+            if let Ok(release) = gate.release.lock() {
+                let _ = release.recv();
+            }
+        }
         self.wire.shutdown();
     }
 }
@@ -1005,17 +1031,270 @@ impl SessionKey {
 static SESSIONS: LazyLock<Mutex<HashMap<SessionKey, SessionSlot>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-/// 一个服务身上**不经过会话锁**就能碰到的两样东西。
+/// 一个服务身上**不经过会话锁**就能碰到的共享状态。
 ///
-/// 故意和 `SESSIONS` 分开，因为这两件事都必须在「一条请求正握着会话锁」的时候还能做到：
+/// 故意和 `SESSIONS` 分开，因为下面这些事都必须在「一条请求正握着会话锁」的时候还能做到：
 /// - 取消开关：要取消的正是那条请求，去抢锁只会等到它自己结束，等于没取消；
+/// - 操作门锁与断开代次：请求登记、实际发送和断开推进必须线性化；
 /// - 服务日志：服务卡住的时候才最需要看它说了什么，而那时候锁正被卡住的那条请求占着。
 ///   顺带还有一个好处——连接失败时会话根本没建起来，但这条尾巴还在，面板照样看得到
 ///   服务启动时喊了什么。
 #[derive(Clone)]
 struct SideChannel {
     cancel: Arc<AtomicBool>,
+    operation: Arc<Mutex<OperationState>>,
+    disconnect_generation: Arc<AtomicUsize>,
     log: Arc<Mutex<VecDeque<String>>>,
+    #[cfg(test)]
+    disconnect_gate: Arc<Mutex<Option<Arc<SessionTestGate>>>>,
+}
+
+#[derive(Default)]
+struct OperationState {
+    next_id: u64,
+    active_id: Option<u64>,
+    active_epoch: Option<usize>,
+    published_epoch: Option<usize>,
+    cancelled: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum OperationStartError {
+    Disconnected,
+    Poisoned,
+}
+
+impl OperationStartError {
+    fn into_message(self) -> String {
+        match self {
+            Self::Disconnected => format!("{CANCELLED_ERROR}（连接已断开）"),
+            Self::Poisoned => "MCP operation state poisoned".into(),
+        }
+    }
+}
+
+/// 一次持有会话槽锁的长操作（连接、调用、重发现、状态探测）的生命周期凭据。
+///
+/// `cancel_at` 与连接最终发布会话必须围绕同一把门锁排序：取消先到时，发布会被拒绝；
+/// 发布先完成时，`cancel_at` 会看到操作已经结束并返回 false。这样 `mcp_cancel` 返回 true
+/// 就不再只是“把一个随时可能被下一条请求清掉的布尔值立起来”。
+struct OperationGuard {
+    side: SideChannel,
+    id: u64,
+}
+
+impl SideChannel {
+    #[cfg(test)]
+    fn set_disconnect_gate(&self, gate: Arc<SessionTestGate>) {
+        if let Ok(mut slot) = self.disconnect_gate.lock() {
+            *slot = Some(gate);
+        }
+    }
+
+    #[cfg(test)]
+    fn pause_disconnect_after_signal(&self) {
+        let gate = self
+            .disconnect_gate
+            .lock()
+            .ok()
+            .and_then(|mut slot| slot.take());
+        if let Some(gate) = gate {
+            let _ = gate.entered.send(());
+            if let Ok(release) = gate.release.lock() {
+                let _ = release.recv();
+            }
+        }
+    }
+
+    fn begin_operation_for(
+        &self,
+        disconnect_epoch: usize,
+    ) -> Result<OperationGuard, OperationStartError> {
+        let mut state = self
+            .operation
+            .lock()
+            .map_err(|_| OperationStartError::Poisoned)?;
+        if self.disconnect_generation.load(Ordering::SeqCst) != disconnect_epoch {
+            return Err(OperationStartError::Disconnected);
+        }
+        if state.active_id.is_some() {
+            return Err(OperationStartError::Poisoned);
+        }
+        state.next_id = state.next_id.wrapping_add(1).max(1);
+        let id = state.next_id;
+        state.active_id = Some(id);
+        state.active_epoch = Some(disconnect_epoch);
+        state.cancelled = false;
+        self.cancel.store(false, Ordering::SeqCst);
+        Ok(OperationGuard {
+            side: self.clone(),
+            id,
+        })
+    }
+
+    /// 断开的唯一推进点。它和请求登记、实际写入共用 `operation` 门锁，因此三者有明确的
+    /// 先后顺序，而不再依赖某个原子标志“差不多同时”被看到。
+    fn signal_disconnect(&self) -> Result<usize, String> {
+        let mut state = self
+            .operation
+            .lock()
+            .map_err(|_| "MCP operation state poisoned")?;
+        state.cancelled = true;
+        state.published_epoch = None;
+        self.cancel.store(true, Ordering::SeqCst);
+        Ok(self.disconnect_generation.fetch_add(1, Ordering::SeqCst) + 1)
+    }
+
+    fn disconnect_epoch_is_current(&self, disconnect_epoch: usize) -> Result<bool, String> {
+        let _state = self
+            .operation
+            .lock()
+            .map_err(|_| "MCP operation state poisoned")?;
+        Ok(self.disconnect_generation.load(Ordering::SeqCst) == disconnect_epoch)
+    }
+
+    fn current_epoch_is_active(&self) -> Result<bool, String> {
+        let state = match self.operation.try_lock() {
+            Ok(state) => state,
+            // 发送临界区可能正握着门锁；状态探测不能因此阻塞。能在断开信号推进前
+            // 抢到“读锁失败”的这一刻，按线性化顺序等价于断开尚未发生。
+            Err(std::sync::TryLockError::WouldBlock) => return Ok(true),
+            Err(std::sync::TryLockError::Poisoned(_)) => {
+                return Err("MCP operation state poisoned".into());
+            }
+        };
+        let epoch = state.active_epoch.or(state.published_epoch);
+        Ok(epoch.is_some_and(|epoch| {
+            self.disconnect_generation.load(Ordering::SeqCst) == epoch
+        }))
+    }
+
+    fn clear_published_epoch(&self, disconnect_epoch: usize) {
+        if let Ok(mut state) = self.operation.lock() {
+            if state.published_epoch == Some(disconnect_epoch) {
+                state.published_epoch = None;
+            }
+        }
+    }
+
+    fn cancel_active_operation(&self) -> Result<bool, String> {
+        let mut state = self
+            .operation
+            .lock()
+            .map_err(|_| "MCP operation state poisoned")?;
+        if state.active_id.is_none() {
+            return Ok(false);
+        }
+        state.cancelled = true;
+        self.cancel.store(true, Ordering::SeqCst);
+        Ok(true)
+    }
+}
+
+impl OperationGuard {
+    fn ensure_active(&self) -> Result<(), String> {
+        let state = self
+            .side
+            .operation
+            .lock()
+            .map_err(|_| "MCP operation state poisoned")?;
+        if state.active_id != Some(self.id) {
+            return Err("MCP operation state poisoned".into());
+        }
+        let epoch_current = state.active_epoch.is_some_and(|epoch| {
+            self.side.disconnect_generation.load(Ordering::SeqCst) == epoch
+        });
+        if !epoch_current {
+            return Err(format!("{CANCELLED_ERROR}（连接已断开）"));
+        }
+        if state.cancelled || self.side.cancel.load(Ordering::SeqCst) {
+            return Err(format!("{CANCELLED_ERROR}（操作已取消）"));
+        }
+        Ok(())
+    }
+
+    fn finish(&self) -> Result<(), String> {
+        let mut state = self
+            .side
+            .operation
+            .lock()
+            .map_err(|_| "MCP operation state poisoned")?;
+        if state.active_id != Some(self.id) {
+            return Err("MCP operation state poisoned".into());
+        }
+        let epoch_current = state.active_epoch.is_some_and(|epoch| {
+            self.side.disconnect_generation.load(Ordering::SeqCst) == epoch
+        });
+        let cancelled = state.cancelled || self.side.cancel.load(Ordering::SeqCst);
+        state.active_id = None;
+        state.active_epoch = None;
+        state.cancelled = false;
+        self.side.cancel.store(false, Ordering::SeqCst);
+        if !epoch_current {
+            Err(format!("{CANCELLED_ERROR}（连接已断开）"))
+        } else if cancelled {
+            Err(format!("{CANCELLED_ERROR}（操作已取消）"))
+        } else {
+            Ok(())
+        }
+    }
+
+    fn publish_session(
+        &self,
+        slot_value: &mut Option<Session>,
+        session: Session,
+    ) -> Result<Option<Session>, (Session, String)> {
+        let mut state = match self.side.operation.lock() {
+            Ok(state) => state,
+            Err(_) => return Err((session, "MCP operation state poisoned".into())),
+        };
+        if state.active_id != Some(self.id) {
+            return Err((session, "MCP operation state poisoned".into()));
+        }
+        let disconnect_epoch = state.active_epoch;
+        let epoch_current = disconnect_epoch.is_some_and(|epoch| {
+            self.side.disconnect_generation.load(Ordering::SeqCst) == epoch
+        });
+        if !epoch_current
+            || state.cancelled
+            || self.side.cancel.load(Ordering::SeqCst)
+        {
+            // 调用方会在释放会话槽锁之后才销毁旧 Session（kill + wait）。这里必须在仍持有
+            // 槽锁与操作锁时归还活动操作，否则立即重连会在旧进程销毁期间撞上 poisoned。
+            state.active_id = None;
+            state.active_epoch = None;
+            state.cancelled = false;
+            self.side.cancel.store(false, Ordering::SeqCst);
+            return Err((
+                session,
+                if epoch_current {
+                    format!("{CANCELLED_ERROR}（连接已取消）")
+                } else {
+                    format!("{CANCELLED_ERROR}（连接已断开）")
+                },
+            ));
+        }
+        let old = slot_value.replace(session);
+        state.active_id = None;
+        state.active_epoch = None;
+        state.published_epoch = disconnect_epoch;
+        state.cancelled = false;
+        self.side.cancel.store(false, Ordering::SeqCst);
+        Ok(old)
+    }
+}
+
+impl Drop for OperationGuard {
+    fn drop(&mut self) {
+        if let Ok(mut state) = self.side.operation.lock() {
+            if state.active_id == Some(self.id) {
+                state.active_id = None;
+                state.active_epoch = None;
+                state.cancelled = false;
+                self.side.cancel.store(false, Ordering::SeqCst);
+            }
+        }
+    }
 }
 
 /// 服务反过来要用户输入（MCP elicitation）时挂在这里，等前端来取、来答。
@@ -1104,7 +1383,11 @@ fn side_channel(key: &SessionKey) -> Result<SideChannel, String> {
         .entry(key.clone())
         .or_insert_with(|| SideChannel {
             cancel: Arc::new(AtomicBool::new(false)),
+            operation: Arc::new(Mutex::new(OperationState::default())),
+            disconnect_generation: Arc::new(AtomicUsize::new(0)),
             log: Arc::new(Mutex::new(VecDeque::with_capacity(MAX_SERVER_LOG_LINES))),
+            #[cfg(test)]
+            disconnect_gate: Arc::new(Mutex::new(None)),
         })
         .clone())
 }
@@ -1123,6 +1406,19 @@ fn take_slot_value<T>(slot: &Mutex<Option<T>>) -> Result<Option<T>, String> {
     Ok(active.take())
 }
 
+/// 只移除在本次断开信号之前发布的会话。断开推进代次后可能先让锁给新连接，
+/// 新连接会以新代次发布；延迟执行的旧断开清理不得把这个新会话一并取走。
+fn take_stale_slot_value(
+    slot: &Mutex<Option<Session>>,
+    current_epoch: usize,
+) -> Result<Option<Session>, String> {
+    let mut active = slot.lock().map_err(|_| "MCP session state poisoned")?;
+    let stale = active
+        .as_ref()
+        .is_some_and(|session| session.disconnect_epoch < current_epoch);
+    Ok(if stale { active.take() } else { None })
+}
+
 /// Kill + reap ALL connected MCP servers. Wired into `cleanup_stale` (webview reload) and the app
 /// Exit handler in lib.rs — same as LSP/DAP/Terminal — so MCP children never survive a reload or a
 /// quit. Drains + drops on a detached thread (each `Session::drop` does kill()+blocking wait()) so a
@@ -1133,6 +1429,9 @@ pub fn stop_all() {
         Err(_) => return,
     };
     if let Ok(mut side) = SIDE_CHANNELS.lock() {
+        for channel in side.values() {
+            let _ = channel.signal_disconnect();
+        }
         side.clear();
     }
     reap_detached(drained);
@@ -1159,6 +1458,11 @@ pub fn stop_window(label: &str) {
         Err(_) => return,
     };
     if let Ok(mut side) = SIDE_CHANNELS.lock() {
+        for (key, channel) in side.iter() {
+            if key.window == label {
+                let _ = channel.signal_disconnect();
+            }
+        }
         side.retain(|key, _| key.window != label);
     }
     reap_detached(drained);
@@ -1240,6 +1544,52 @@ pub struct McpCallResult {
 }
 
 impl Session {
+    fn disconnect_requested(&self) -> bool {
+        self.disconnect_generation.load(Ordering::SeqCst) != self.disconnect_epoch
+    }
+
+    fn ensure_not_disconnected(&self) -> Result<(), String> {
+        if self.disconnect_requested() {
+            Err(format!("{CANCELLED_ERROR}（连接已断开）"))
+        } else {
+            Ok(())
+        }
+    }
+
+    /// 所有出站帧都从这里走。代次检查、取消检查与实际 `send_line` 在同一个
+    /// `operation` 临界区内完成：`signal_disconnect` 只能排在一次完整发送之前或之后，
+    /// 不会插进“检查已通过、字节尚未写入”的缝里。
+    fn send_line_gated(
+        &mut self,
+        line: &str,
+        method: &str,
+        allow_when_cancelled: bool,
+    ) -> Result<(), String> {
+        let operation = Arc::clone(&self.operation);
+        let state = operation
+            .lock()
+            .map_err(|_| "MCP operation state poisoned")?;
+        if self.disconnect_generation.load(Ordering::SeqCst) != self.disconnect_epoch {
+            return Err(format!("{CANCELLED_ERROR}（连接已断开）"));
+        }
+        if !allow_when_cancelled
+            && (state.cancelled || self.cancel.load(Ordering::SeqCst))
+        {
+            return Err(format!("{CANCELLED_ERROR}（{method}）"));
+        }
+        self.wire
+            .send_line(line)
+            .map_err(|e| format!("写入 MCP 服务失败: {e}"))?;
+        #[cfg(test)]
+        if let Some(gate) = self.after_send_gate.take() {
+            let _ = gate.entered.send(());
+            if let Ok(release) = gate.release.lock() {
+                let _ = release.recv();
+            }
+        }
+        Ok(())
+    }
+
     fn error_with_stderr(&self, message: &str) -> String {
         let tail = self
             .stderr_log
@@ -1323,8 +1673,20 @@ impl Session {
                 "error":{"code":-32601,"message":format!("Client method not supported: {method}")}
             }),
         };
+        // 用户点停止时，elicitation 也必须把明确的 cancel 结果回给正在等待的服务；
+        // 否则服务端会继续挂在那条反向请求上，而客户端已经结束了 tools/call。
+        // 这个例外仍受上面的断开代次约束，断开先发生时不会向旧进程补发。
+        let allow_when_cancelled = method == "elicitation/create"
+            && response
+                .pointer("/result/action")
+                .and_then(Value::as_str)
+                == Some("cancel");
         if let Ok(line) = serde_json::to_string(&response) {
-            let _ = self.wire.send_line(&line);
+            let _ = self.send_line_gated(
+                &line,
+                "server response",
+                allow_when_cancelled,
+            );
         }
         human_wait
     }
@@ -1459,25 +1821,19 @@ impl Session {
                 }
             }
         }
-        // 上一次点的「停」不能顺延到这一条：请求可能刚好在点下去之前就返回了，标志留着的话
-        // 下一条请求会当场被取消，而用户什么都没做。清在**发出去之前**——清在之后的话，正好
-        // 落在这中间的那一次取消会被自己抹掉，用户点了没反应。
-        self.cancel.store(false, Ordering::SeqCst);
-
         let msg = json!({"jsonrpc":"2.0","id":id,"method":method,"params":params});
         let line = serde_json::to_string(&msg).map_err(|e| e.to_string())?;
-        self.wire
-            .send_line(&line)
-            .map_err(|e| format!("写入 MCP 服务失败: {e}"))?;
+        self.send_line_gated(&line, method, false)?;
 
         let mut deadline = Instant::now() + Duration::from_secs(idle_secs);
         // 静默预算可以被进度一次次推后，总时长不行：一个每秒报一次进度、永远不给结果的服务
         // 会把这一轮永远吊在这里。
         let hard_deadline = Instant::now() + Duration::from_secs(max_secs.max(idle_secs));
         loop {
+            self.ensure_not_disconnected()?;
             // 每一圈都看一眼取消标志——服务话多的时候可能一直有帧进来，永远走不到下面那个
             // 超时分支。
-            if self.cancel.swap(false, Ordering::SeqCst) {
+            if self.cancel.load(Ordering::SeqCst) {
                 // 规范禁止取消 initialize，但「不再等」是我们自己的事，只是不发通知。
                 self.cancel_in_flight(method, id, "user cancelled");
                 return Err(format!("{CANCELLED_ERROR}（{method}）"));
@@ -1541,7 +1897,13 @@ impl Session {
     fn notify(&mut self, method: &str, params: Value) {
         let msg = json!({"jsonrpc":"2.0","method":method,"params":params});
         if let Ok(line) = serde_json::to_string(&msg) {
-            let _ = self.wire.send_line(&line);
+            // 用户取消时 `state.cancelled` 已经立起来，但这条通知正是要告诉服务别再干了；
+            // 它仍必须受断开代次约束，不能被取消状态一起挡掉。
+            let _ = self.send_line_gated(
+                &line,
+                method,
+                method == "notifications/cancelled",
+            );
         }
     }
 }
@@ -1837,10 +2199,17 @@ fn spawn_http_session(
         server_info: json!({}),
         consecutive_timeouts: 0,
         cancel: Arc::new(AtomicBool::new(false)),
+        operation: Arc::new(Mutex::new(OperationState::default())),
+        disconnect_generation: Arc::new(AtomicUsize::new(0)),
+        disconnect_epoch: 0,
         tools_changed: false,
         resources_changed: false,
         prompts_changed: false,
         awaiting_auth: false,
+        #[cfg(test)]
+        drop_gate: None,
+        #[cfg(test)]
+        after_send_gate: None,
     })
 }
 
@@ -1941,10 +2310,17 @@ fn spawn_session(
         consecutive_timeouts: 0,
         // 真正的开关由 connect 按键装进来；spawn 这一层还不知道自己会被挂到哪个键上。
         cancel: Arc::new(AtomicBool::new(false)),
+        operation: Arc::new(Mutex::new(OperationState::default())),
+        disconnect_generation: Arc::new(AtomicUsize::new(0)),
+        disconnect_epoch: 0,
         tools_changed: false,
         resources_changed: false,
         prompts_changed: false,
         awaiting_auth: false,
+        #[cfg(test)]
+        drop_gate: None,
+        #[cfg(test)]
+        after_send_gate: None,
     })
 }
 
@@ -2210,26 +2586,31 @@ fn connect_full_within(
     remote: bool,
     handshake_secs: u64,
 ) -> Result<McpDiscovery, String> {
+    // 先登记允许断开打断本次连接的代次，再等会话锁。这样即使前一条调用正握着锁，
+    // disconnect 也能推进代次；等锁返回后本次连接看到变化便立即放弃，不会抢在断开之后
+    // 又建立会话。
+    let side = side_channel(&key)?;
+    let disconnect_epoch = side.disconnect_generation.load(Ordering::SeqCst);
     // The global map lock is held only long enough to clone this key's slot. Holding the
     // per-key lock through spawn + handshake serializes connect/call/disconnect for one
     // service while unrelated MCP services continue independently.
     let slot = get_or_create_session_slot(&key)?;
     let mut active = slot.lock().map_err(|_| "MCP session state poisoned")?;
+    let operation = side
+        .begin_operation_for(disconnect_epoch)
+        .map_err(OperationStartError::into_message)?;
+    if let Ok(mut log) = side.log.lock() {
+        log.clear();
+    }
     let args = args.unwrap_or_default().into_iter().map(|argument| {
+        operation.ensure_active()?;
         if let Some((header, reference)) = argument.split_once(": keychain:") {
             crate::keychain_store::get(reference).map(|value| format!("{header}: {value}"))
         } else { crate::keychain_store::resolve(&argument) }
     }).collect::<Result<Vec<_>, _>>()?;
     let env = env.unwrap_or_default();
     let cwd = cwd.unwrap_or_default();
-    let side = side_channel(&key)?;
-    // 上一轮留下的取消标志必须清掉：否则「上次点了取消、请求已经先一步结束」会让新会话的
-    // 第一条请求当场被取消掉，而用户什么都没点。上一个子进程留下的日志同理——新起了一个
-    // 进程还混着上一个的输出，只会让人对着一份不属于它的报错找原因。
-    side.cancel.store(false, Ordering::SeqCst);
-    if let Ok(mut log) = side.log.lock() {
-        log.clear();
-    }
+    operation.ensure_active()?;
     // 直连优先（仅在显式开启且认得出启动参数时）；认不出来或没开就照旧起子进程。
     let native = if remote && native_http_enabled() {
         native_http_target(&command, &args)
@@ -2240,9 +2621,14 @@ fn connect_full_within(
         Some((url, headers)) => spawn_http_session(url, headers, &cwd, Arc::clone(&side.log))?,
         None => spawn_session(&command, &args, &env, &cwd, Arc::clone(&side.log))?,
     };
+    operation.ensure_active()?;
     session.cancel = Arc::clone(&side.cancel);
+    session.operation = Arc::clone(&side.operation);
+    session.disconnect_generation = Arc::clone(&side.disconnect_generation);
+    session.disconnect_epoch = disconnect_epoch;
     session.server_name = key.name.clone();
     session.pin_root = key.root.clone();
+    session.ensure_not_disconnected()?;
     // 发现阶段的总截止时间要盖得住握手：远端握手本身就能占掉三分钟。
     let connect_deadline =
         Instant::now() + Duration::from_secs(handshake_secs.saturating_add(60));
@@ -2262,7 +2648,11 @@ fn connect_full_within(
         }),
         handshake_secs,
     ) {
-        Ok(initialized) => initialized,
+        Ok(initialized) => {
+            operation.ensure_active()?;
+            session.ensure_not_disconnected()?;
+            initialized
+        }
         Err(error) => {
             // 远端 + 超时 + 子进程还活着 = 它多半正开着浏览器等用户点同意。把会话**原样留在
             // 槽位里**（一旦让它掉出作用域就是 kill，OAuth 回调服务器随之关闭，令牌落不了盘），
@@ -2273,17 +2663,26 @@ fn connect_full_within(
                 && session.wire.is_alive()
             {
                 session.awaiting_auth = true;
-                let old = active.replace(session);
-                drop(active);
-                drop(old);
-                return Err(format!(
-                    "MCP 服务「{}」正在等待浏览器授权：请在弹出的页面里完成登录，然后重新连接。",
-                    key.name
-                ));
+                return match operation.publish_session(&mut active, session) {
+                    Ok(old) => {
+                        drop(active);
+                        drop(old);
+                        Err(format!(
+                            "MCP 服务「{}」正在等待浏览器授权：请在弹出的页面里完成登录，然后重新连接。",
+                            key.name
+                        ))
+                    }
+                    Err((session, cancel_error)) => {
+                        drop(active);
+                        drop(session);
+                        Err(cancel_error)
+                    }
+                };
             }
             return Err(error);
         }
     };
+    operation.ensure_active()?;
     // 版本对不上就在这里停：往下走一定会以别的方式失败，而那时候已经看不出真原因了。
     check_protocol_version(&initialized)?;
     session.capabilities = initialized
@@ -2300,16 +2699,27 @@ fn connect_full_within(
     // 不该让一次本来能成的连接失败。
     if session.capabilities.get("logging").is_some() {
         let _ = session.request("logging/setLevel", json!({"level": "info"}), 5);
+        operation.ensure_active()?;
     }
 
     let discovery = discover_capabilities(&mut session, connect_deadline)?;
+    operation.ensure_active()?;
+    session.ensure_not_disconnected()?;
 
     // Keep the stable per-key slot in the map. In particular, disconnect never removes this
     // slot, so an in-flight call cannot resurrect an older session after a reconnect.
-    let old = active.replace(session);
-    drop(active);
-    drop(old);
-    Ok(discovery)
+    match operation.publish_session(&mut active, session) {
+        Ok(old) => {
+            drop(active);
+            drop(old);
+            Ok(discovery)
+        }
+        Err((session, cancel_error)) => {
+            drop(active);
+            drop(session);
+            Err(cancel_error)
+        }
+    }
 }
 
 /// 把服务现在声明的工具 / 资源 / 模板 / 提示词全列一遍。
@@ -2687,16 +3097,28 @@ fn on_session<T>(
     let (response, retired) = {
         let mut active = slot.lock().map_err(|_| "MCP session state poisoned")?;
         let session = active.as_mut().ok_or_else(|| key.missing())?;
+        let side = side_channel(key)?;
+        let session_epoch = session.disconnect_epoch;
         // 握手都还没完成的会话（正等浏览器授权）不能当正常会话用：发过去只会一路等到超时，
         // 而攒够三次超时就会把 mcp-remote 连同它的 OAuth 回调服务器一起杀掉——那正是
         // 用户马上要用来完成授权的东西。
         if session.awaiting_auth {
+            if !side.disconnect_epoch_is_current(session_epoch)? {
+                return Err(format!("{CANCELLED_ERROR}（连接已断开）"));
+            }
             return Err(format!(
                 "MCP 服务「{}」正在等待浏览器授权，完成后请重新连接",
                 key.name
             ));
         }
+        let operation = side
+            .begin_operation_for(session_epoch)
+            .map_err(OperationStartError::into_message)?;
         let response = run(session);
+        let response = match operation.finish() {
+            Ok(()) => response,
+            Err(error) => Err(error),
+        };
         let dead_process = response.is_err() && !session.wire.is_alive();
         let unhealthy = response
             .as_ref()
@@ -2708,6 +3130,9 @@ fn on_session<T>(
         let retired = (dead_process || unhealthy || wedged)
             .then(|| active.take())
             .flatten();
+        if retired.is_some() {
+            side.clear_published_epoch(session_epoch);
+        }
         (response, retired)
     };
     // Session::drop kills and waits for the child. It must never run under the
@@ -2823,29 +3248,36 @@ async fn status_at(key: SessionKey) -> Result<bool, String> {
         let Some(slot) = find_session_slot(&key)? else {
             return Ok(false);
         };
+        let side = side_channel(&key)?;
         let (running, retired) = {
             /*
-             * try_lock，拿不到就答「在」。
+             * try_lock，拿不到时按操作状态判断它是否仍属于当前断开代次。
              *
              * 这把锁被在飞的请求握着（工具调用最长 600 秒），而前端每一轮开工前都要对
              * 每个已连接服务 await 一次 mcp_status，还是 Promise.all——用阻塞锁的话，
              * 一个正在干活的服务会把**下一轮的工具准备**整个吊住，用户看到的是"发了一句
              * 话，界面卡住不动"。
              *
-             * 拿不到锁 = 有请求正在这个会话上跑 = 子进程活着并且在应答，这比下面那次 ping
-             * 是更强的存活证据，不是更弱。所以 WouldBlock 映射成 true 不是猜，是事实。
-             * （映射成 false 才是错的：那会把一个正忙的服务判成死的，接着被回收。）
+             * 拿不到锁且当前操作仍属于这个代次 = 有请求正在这个会话上跑 = 子进程活着并在
+             * 应答。若断开代次已经推进，则即使旧调用还占着锁也必须报 false，不能让面板在
+             * 断开之后继续亮绿灯。
              *
              * Poisoned 仍然照旧报错——那是真的坏了，和"忙"不是一回事。
              */
             let mut active = match slot.try_lock() {
                 Ok(guard) => guard,
-                Err(std::sync::TryLockError::WouldBlock) => return Ok(true),
+                Err(std::sync::TryLockError::WouldBlock) => {
+                    return side.current_epoch_is_active();
+                }
                 Err(std::sync::TryLockError::Poisoned(_)) => return Err("MCP session state poisoned".to_string()),
             };
             let Some(session) = active.as_mut() else {
                 return Ok(false);
             };
+            let session_epoch = session.disconnect_epoch;
+            if !side.disconnect_epoch_is_current(session_epoch)? {
+                return Ok(false);
+            }
             // 等授权的会话直接算「在」：子进程活着，只是握手还没做完。这里**不能**去 ping
             // 它——ping 不会有人答，攒够三次超时就把 mcp-remote 和它的 OAuth 回调服务器一起
             // 杀了，用户点完浏览器回来发现要重头再来。面板另有 mcp_pending_auth 区分这两种
@@ -2857,7 +3289,16 @@ async fn status_at(key: SessionKey) -> Result<bool, String> {
             if dead {
                 (false, active.take())
             } else {
+                let operation = match side.begin_operation_for(session_epoch) {
+                    Ok(operation) => operation,
+                    Err(OperationStartError::Disconnected) => return Ok(false),
+                    Err(OperationStartError::Poisoned) => {
+                        return Err("MCP operation state poisoned".into());
+                    }
+                };
                 let ping = session.request("ping", json!({}), 3);
+                let _ = operation.finish();
+                let disconnected = !side.disconnect_epoch_is_current(session_epoch)?;
                 // **`ping` 回错误 ≠ 服务死了。** `ping` 在 MCP 里不是必须实现的方法，一个完全
                 // 正常的服务合规地回 `-32601 Method not found` 是常见的；旧代码把任何 `Err`
                 // 都当成死亡判据，于是这批服务会在用户用得好好的时候突然掉线——会话被收走、
@@ -2871,13 +3312,16 @@ async fn status_at(key: SessionKey) -> Result<bool, String> {
                 let dead_now = !session.wire.is_alive();
                 // 活着但连着这么多次不回话，和死了对用户是一回事（见 MAX_CONSECUTIVE_TIMEOUTS）。
                 let wedged = session.consecutive_timeouts >= MAX_CONSECUTIVE_TIMEOUTS;
-                if unhealthy || dead_now || wedged {
+                if disconnected || unhealthy || dead_now || wedged {
                     (false, active.take())
                 } else {
                     (true, None)
                 }
             }
         };
+        if let Some(session) = retired.as_ref() {
+            side.clear_published_epoch(session.disconnect_epoch);
+        }
         drop(retired);
         Ok(running)
     })
@@ -2887,14 +3331,17 @@ async fn status_at(key: SessionKey) -> Result<bool, String> {
 
 /// 放弃当前这条在飞的请求，**但把服务留着**。
 ///
-/// 两个坑，踩中任何一个这条命令就是废的：
+/// 三个坑，踩中任何一个这条命令就是废的：
 ///
 /// 一、前端给不出请求 id——id 是 `Session` 私有的，前端从来看不到，也不该看到。所以能取消的
-/// 只有「此刻在飞的那一条」。判断依据是槽位的锁：请求从头到尾握着它，所以**锁拿得到就说明
-/// 没有请求在飞**，这时候把标志立起来只会误伤下一次调用（用户点了停，然后下一次点什么都直接
-/// 失败）。
+/// 只有「此刻登记在册的那一个操作」。操作代次在持锁期间一直有效；没有活动操作时不立标志，
+/// 否则会误伤下一次调用。
 ///
 /// 二、标志本身不能放在会话那把锁后面（见 `Session::cancel`）。
+///
+/// 三、连接在最终发布会话前必须与取消在同一把门锁下判定：取消返回 true 后，迟到连接不能再
+/// 把会话写进槽位；连接先发布时，取消只能返回 false。等待浏览器授权而停在槽位里的会话没有
+/// 活动操作，但用户点取消时也要真正回收，不能只把前端徽标抹掉。
 ///
 /// 返回值是「有没有真的取消到东西」，面板据此决定要不要给用户一句反馈。
 #[tauri::command]
@@ -2911,10 +3358,26 @@ async fn cancel_at(key: SessionKey) -> Result<bool, String> {
         let Some(slot) = find_session_slot(&key)? else {
             return Ok(false);
         };
-        if slot.try_lock().is_ok() {
+        let side = side_channel(&key)?;
+        if side.cancel_active_operation()? {
+            return Ok(true);
+        }
+        let mut active = match slot.try_lock() {
+            Ok(active) => active,
+            Err(std::sync::TryLockError::WouldBlock) => return Ok(false),
+            Err(std::sync::TryLockError::Poisoned(_)) => {
+                return Err("MCP session state poisoned".into())
+            }
+        };
+        if !active.as_ref().is_some_and(|session| session.awaiting_auth) {
             return Ok(false);
         }
-        side_channel(&key)?.cancel.store(true, Ordering::SeqCst);
+        let session = active.take();
+        if let Some(session) = &session {
+            side.clear_published_epoch(session.disconnect_epoch);
+        }
+        drop(active);
+        drop(session);
         Ok(true)
     })
     .await
@@ -3281,10 +3744,220 @@ fn read_capped(path: &std::path::Path) -> Option<String> {
     std::fs::read_to_string(path).ok()
 }
 
+const MCP_CONFIG_CONFLICT: &str = "MCP_CONFIG_CONFLICT";
+
+pub(crate) fn lock_user_config_transaction(
+) -> Result<std::sync::MutexGuard<'static, ()>, String> {
+    USER_CONFIG_LOCK
+        .lock()
+        .map_err(|_| "MCP 配置写锁已损坏，拒绝继续写入".to_string())
+}
+
+pub(crate) fn lock_rea_skill_transaction(
+) -> Result<std::sync::MutexGuard<'static, ()>, String> {
+    REA_SKILL_LOCK
+        .lock()
+        .map_err(|_| "REA Skill 写锁已损坏，拒绝继续写入".to_string())
+}
+
+fn user_config_backup_path(path: &Path) -> std::path::PathBuf {
+    let mut backup_name = path.as_os_str().to_owned();
+    backup_name.push(".bak");
+    std::path::PathBuf::from(backup_name)
+}
+
+fn read_user_config_bytes(path: &Path) -> Result<Option<Vec<u8>>, String> {
+    match std::fs::metadata(path) {
+        Ok(meta) => {
+            if !meta.is_file() {
+                return Err(format!("MCP config is not a regular file: {}", path.display()));
+            }
+            if meta.len() > MAX_USER_CONFIG_BYTES {
+                return Err(format!(
+                    "MCP config exceeds the {} byte limit: {}",
+                    MAX_USER_CONFIG_BYTES,
+                    path.display()
+                ));
+            }
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Ok(None);
+        }
+        Err(error) => {
+            return Err(format!(
+                "MCP config unreadable: {error}"
+            ));
+        }
+    }
+    let bytes = std::fs::read(path)
+        .map_err(|error| format!("MCP config unreadable: {error}"))?;
+    Ok(Some(bytes))
+}
+
+fn user_config_revision_from_bytes(bytes: Option<&[u8]>) -> String {
+    match bytes {
+        Some(bytes) => format!("sha256:{}", sha256_hex(bytes)),
+        None => "missing".to_string(),
+    }
+}
+
+fn user_config_revision(path: &Path) -> Result<String, String> {
+    let bytes = read_user_config_bytes(path)?;
+    Ok(user_config_revision_from_bytes(bytes.as_deref()))
+}
+
+fn protect_user_config_file(path: &Path, scope: &str, label: &str) -> Result<(), String> {
+    match std::fs::read(path) {
+        Ok(bytes) => {
+            if let Ok(mut value) = serde_json::from_slice::<Value>(&bytes) {
+                let original = value.clone();
+                crate::keychain_store::protect_config(&mut value, scope)?;
+                if value != original {
+                    crate::config_io::atomic_json(path, &value)?;
+                }
+            }
+            Ok(())
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(format!("{label} unreadable; original preserved: {error}")),
+    }
+}
+
+fn protect_user_config_files(path: &Path) -> Result<(), String> {
+    let scope = path.to_string_lossy();
+    let backup = user_config_backup_path(path);
+    protect_user_config_file(&backup, &scope, "MCP backup")?;
+    protect_user_config_file(path, &scope, "MCP config")?;
+    Ok(())
+}
+
+fn recover_and_protect_user_config_locked(path: &Path) -> Result<(), String> {
+    let scope = path.to_string_lossy();
+    let backup = user_config_backup_path(path);
+    protect_user_config_file(&backup, &scope, "MCP backup")?;
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            // Keep the quarantine guard from config_io: if a previous recovery
+            // left a `.corrupt-*` file without restoring a primary, silently
+            // returning an empty config would let the next save overwrite it.
+            let _ = crate::config_io::read_json(path)?;
+            return Ok(());
+        }
+        Err(error) => {
+            return Err(format!("MCP config unreadable; original preserved: {error}"));
+        }
+    };
+    if bytes.iter().all(u8::is_ascii_whitespace) {
+        return Ok(());
+    }
+    match serde_json::from_slice::<Value>(&bytes) {
+        Ok(mut value) => {
+            let original = value.clone();
+            crate::keychain_store::protect_config(&mut value, &scope)?;
+            if value != original {
+                crate::config_io::atomic_json(path, &value)?;
+            }
+            Ok(())
+        }
+        Err(_) => {
+            // Only invoke config_io's quarantine/restore path when a healthy
+            // backup actually exists. With no healthy backup, leave the
+            // original bytes untouched so the UI can report `parseError` and
+            // an explicit `force` save remains possible.
+            let healthy_backup = match std::fs::read(&backup) {
+                Ok(bytes) => serde_json::from_slice::<Value>(&bytes).is_ok(),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+                Err(error) => {
+                    return Err(format!(
+                        "MCP backup unreadable; original preserved: {error}"
+                    ));
+                }
+            };
+            if healthy_backup {
+                if let Some(mut value) = crate::config_io::read_json(path)? {
+                    let original = value.clone();
+                    crate::keychain_store::protect_config(&mut value, &scope)?;
+                    if value != original {
+                        crate::config_io::atomic_json(path, &value)?;
+                    }
+                }
+                return Ok(());
+            }
+            // Non-UTF-8 cannot be represented as `parseError`; refuse instead
+            // of allowing it to look like an empty configuration.
+            String::from_utf8(bytes)
+                .map(|_| ())
+                .map_err(|error| format!("MCP config is not valid UTF-8: {error}"))
+        }
+    }
+}
+
+fn read_user_config_text(path: &Path) -> Result<Option<String>, String> {
+    read_user_config_bytes(path)?
+        .map(|bytes| {
+            String::from_utf8(bytes)
+                .map_err(|error| format!("MCP config is not valid UTF-8: {error}"))
+        })
+        .transpose()
+}
+
+fn write_raw_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let dir = path
+        .parent()
+        .ok_or_else(|| format!("无法确定 {} 的父目录", path.display()))?;
+    std::fs::create_dir_all(dir).map_err(|e| format!("无法创建 {}：{e}", dir.display()))?;
+    let _ = restrict_to_current_user(dir, true);
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("config");
+    let temp = dir.join(format!(".{name}.{}.tmp", uuid::Uuid::new_v4()));
+    let result = (|| -> Result<(), String> {
+        let mut options = std::fs::OpenOptions::new();
+        options.create_new(true).write(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options
+            .open(&temp)
+            .map_err(|e| format!("创建临时文件失败：{e}"))?;
+        file.write_all(bytes)
+            .map_err(|e| format!("写入临时文件失败：{e}"))?;
+        file.sync_all()
+            .map_err(|e| format!("同步临时文件失败：{e}"))?;
+        restrict_to_current_user(&temp, false)?;
+        std::fs::rename(&temp, path)
+            .map_err(|e| format!("无法保存 {}：{e}", path.display()))?;
+        let _ = restrict_to_current_user(path, false);
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    result
+}
+
+fn backup_existing_user_config(path: &Path) -> Result<(), String> {
+    match std::fs::read(path) {
+        Ok(existing) if serde_json::from_slice::<Value>(&existing).is_ok() => {
+            write_raw_atomic(&user_config_backup_path(path), &existing)
+        }
+        Ok(_) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(format!("MCP config unreadable; refusing overwrite: {error}")),
+    }
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct McpUserConfig {
     path: String,
+    /// 当前磁盘字节（经过 `protect_config` 最终写回后）的摘要。保存时带回来做 CAS，
+    /// 两个窗口或 MCP/REA 并发读改写时，后提交者会收到冲突而不是覆盖先提交者。
+    revision: String,
     servers: Value,
     /// 用户在本 IDE 里停用的服务名。这里记的是**仓库自带**的 `.mcp.json` 里那些服务——
     /// 它们跟着 git clone 来，想少加载一个不该去改仓库里的文件，所以停用记在自己这儿。
@@ -3296,10 +3969,28 @@ pub struct McpUserConfig {
 
 /// 本 IDE 自己那份配置的投影。路径作参数的理由和 `save_user_config_at` 一样：只为了能在
 /// 测试里对着临时目录验，命令本身不接受调用方给路径。
-fn own_user_config(path: &std::path::Path) -> McpUserConfig {
-    let text = read_capped(path);
-    McpUserConfig {
+fn own_user_config_with_reader<F>(
+    path: &std::path::Path,
+    read_bytes: F,
+) -> Result<McpUserConfig, String>
+where
+    F: FnOnce(&std::path::Path) -> Result<Option<Vec<u8>>, String>,
+{
+    // Projection and revision must describe the same bytes. Reading them in
+    // two separate syscalls lets an external writer change the file between
+    // them and produces an old projection paired with the new revision, which
+    // would then let CAS overwrite that external update.
+    let bytes = read_bytes(path)?;
+    let revision = user_config_revision_from_bytes(bytes.as_deref());
+    let text = bytes
+        .map(|bytes| {
+            String::from_utf8(bytes)
+                .map_err(|error| format!("MCP config is not valid UTF-8: {error}"))
+        })
+        .transpose()?;
+    Ok(McpUserConfig {
         path: path.to_string_lossy().into_owned(),
+        revision,
         servers: text
             .as_deref()
             .map(servers_subtree)
@@ -3311,7 +4002,11 @@ fn own_user_config(path: &std::path::Path) -> McpUserConfig {
         // 文件**不存在**照旧不算错（下面那段注释说的第一次使用：servers 为空、可写、无报错）。
         // 只有「文件在、但解析不了」才报——那正是空投影会骗人的那一种。
         parse_error: text.as_deref().and_then(config_parse_error),
-    }
+    })
+}
+
+fn own_user_config(path: &std::path::Path) -> Result<McpUserConfig, String> {
+    own_user_config_with_reader(path, read_user_config_bytes)
 }
 
 /// 用户级 MCP 配置：本 IDE 自己的 `~/.openlumind/mcp.json`，**只有这一份**。
@@ -3324,26 +4019,9 @@ fn own_user_config(path: &std::path::Path) -> McpUserConfig {
 #[tauri::command]
 pub fn mcp_user_config() -> Result<McpUserConfig, String> {
     let path = user_config_path()?;
-    let mut backup_name = path.as_os_str().to_owned();
-    backup_name.push(".bak");
-    let backup = std::path::PathBuf::from(backup_name);
-    match std::fs::read(&backup) {
-        Ok(bytes) => {
-            if let Ok(mut value) = serde_json::from_slice::<Value>(&bytes) {
-                let original = value.clone();
-                crate::keychain_store::protect_config(&mut value, &path.to_string_lossy())?;
-                if value != original { crate::config_io::atomic_json(&backup, &value)?; }
-            }
-        },
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {},
-        Err(error) => return Err(format!("MCP backup unreadable; original preserved: {error}")),
-    }
-    if let Some(mut value) = crate::config_io::read_json(&path)? {
-        let original = value.clone();
-        crate::keychain_store::protect_config(&mut value, &path.to_string_lossy())?;
-        if value != original { crate::config_io::atomic_json(&path, &value)?; }
-    }
-    Ok(own_user_config(&path))
+    let _guard = lock_user_config_transaction()?;
+    recover_and_protect_user_config_locked(&path)?;
+    own_user_config(&path)
 }
 
 /// 覆盖写 `~/.openlumind/mcp.json`，返回它的绝对路径。
@@ -3354,19 +4032,92 @@ pub fn mcp_user_config() -> Result<McpUserConfig, String> {
 /// `force` 缺省即 false：面板正常保存不传，撞上「磁盘上那份读不懂」时会被拒绝并拿到报错；
 /// 用户看过报错、确认要用面板里这份覆盖掉它，前端才带 `force: true` 再来一次。
 #[tauri::command]
-pub fn mcp_save_user_config(text: String, force: Option<bool>) -> Result<String, String> {
+pub fn mcp_save_user_config(
+    text: String,
+    force: Option<bool>,
+    expected_revision: Option<String>,
+) -> Result<String, String> {
     let path = user_config_path()?;
-    if !force.unwrap_or(false) { mcp_user_config()?; }
-    let mut protected: Value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
-    crate::keychain_store::protect_config(&mut protected, &path.to_string_lossy())?;
-    save_user_config_at(&path, &protected.to_string(), force.unwrap_or(false))
+    save_user_config_protected_if_revision_at(
+        &path,
+        &text,
+        force.unwrap_or(false),
+        expected_revision.as_deref(),
+        true,
+    )
 }
 
 /// 真正落盘的那一段。路径作参数是为了能在测试里用临时目录跑完整往返——命令本身
 /// 不接受调用方给路径（那会把 HOME 底下任意文件变成可写目标）。
 fn save_user_config_at(path: &std::path::Path, text: &str, force: bool) -> Result<String, String> {
+    save_user_config_if_revision_at(path, text, force, None, false)
+}
+
+fn save_user_config_if_revision_at(
+    path: &std::path::Path,
+    text: &str,
+    force: bool,
+    expected_revision: Option<&str>,
+    recover_corrupt: bool,
+) -> Result<String, String> {
+    let _guard = lock_user_config_transaction()?;
+    save_user_config_locked_at(
+        path,
+        text,
+        force,
+        expected_revision,
+        recover_corrupt,
+        false,
+    )
+}
+
+/// Command-path save. Input credentials are protected only after the CAS
+/// check succeeds, so a stale save cannot leave orphaned keychain entries.
+fn save_user_config_protected_if_revision_at(
+    path: &std::path::Path,
+    text: &str,
+    force: bool,
+    expected_revision: Option<&str>,
+    recover_corrupt: bool,
+) -> Result<String, String> {
+    let _guard = lock_user_config_transaction()?;
+    save_user_config_locked_at(
+        path,
+        text,
+        force,
+        expected_revision,
+        recover_corrupt,
+        true,
+    )
+}
+
+fn save_user_config_locked_at(
+    path: &std::path::Path,
+    text: &str,
+    force: bool,
+    expected_revision: Option<&str>,
+    recover_corrupt: bool,
+    protect_input: bool,
+) -> Result<String, String> {
     // 拒绝写坏文件：这一份被所有项目共用，写坏了是把全部 MCP 一起弄丢。
-    serde_json::from_str::<Value>(text).map_err(|e| format!("MCP 配置不是合法 JSON：{e}"))?;
+    let mut parsed_input =
+        serde_json::from_str::<Value>(text).map_err(|e| format!("MCP 配置不是合法 JSON：{e}"))?;
+    // CAS must be a zero-write failure. Compare the raw bytes currently on
+    // disk before recovery/protection, because those steps may rewrite a
+    // concurrently written plaintext config or its `.bak`.
+    if let Some(expected) = expected_revision.map(str::trim).filter(|value| !value.is_empty()) {
+        let current = user_config_revision(path)?;
+        if current != expected {
+            return Err(format!(
+                "{MCP_CONFIG_CONFLICT}: MCP 配置已被其他操作更新（期望 {expected}，当前 {current}），请重新读取后重试。"
+            ));
+        }
+    }
+    if recover_corrupt && !force {
+        recover_and_protect_user_config_locked(path)?;
+    } else {
+        protect_user_config_files(path)?;
+    }
     match std::fs::read(path) {
         Ok(_) => {},
         Err(error) if error.kind() == io::ErrorKind::NotFound => {},
@@ -3382,18 +4133,19 @@ fn save_user_config_at(path: &std::path::Path, text: &str, force: bool) -> Resul
     if !force {
         // 空文件（`touch` 出来的、上一次崩在半路的）里没有任何用户数据，拦下来只会变成一个
         // 谁也修不了的死结，所以它不算「读不懂」。
-        let existing = std::fs::read_to_string(path)
-            .ok()
-            .filter(|on_disk| !on_disk.trim().is_empty());
+        let existing = match std::fs::read(path) {
+            Ok(bytes) => Some(bytes),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => {
+                return Err(format!("MCP config unreadable; refusing overwrite: {error}"));
+            }
+        }
+        .filter(|bytes| !bytes.iter().all(u8::is_ascii_whitespace));
         if let Some(existing) = existing {
-            if let Some(reason) = config_parse_error(&existing) {
-                let mut backup = path.as_os_str().to_os_string();
-                backup.push(".bak");
-                let backup = std::path::PathBuf::from(backup);
-                std::fs::write(&backup, existing.as_bytes())
-                    .map_err(|e| format!("无法备份 {}：{e}", path.display()))?;
-                // 备份里同样有 API Key，权限跟正本一致。Windows 上以前整段跳过。
-                let _ = restrict_to_current_user(&backup, false);
+            if let Err(parse_error) = serde_json::from_slice::<Value>(&existing) {
+                let reason = parse_error.to_string();
+                let backup = user_config_backup_path(path);
+                write_raw_atomic(&backup, &existing)?;
                 return Err(format!(
                     "{} 现在不是合法 JSON（{reason}），已备份到 {}。\
                      直接保存会用面板里这份把它整个替换掉，里面的服务和 API Key 会一起丢失，\
@@ -3404,31 +4156,461 @@ fn save_user_config_at(path: &std::path::Path, text: &str, force: bool) -> Resul
             }
         }
     }
-    let dir = path
-        .parent()
-        .ok_or_else(|| "无法确定配置目录".to_string())?
-        .to_path_buf();
-    std::fs::create_dir_all(&dir).map_err(|e| format!("无法创建 {}：{e}", dir.display()))?;
-    let _ = restrict_to_current_user(&dir, true);
-    let temp = dir.join(format!("{USER_CONFIG_FILE}.tmp"));
-    std::fs::write(&temp, text.as_bytes()).map_err(|e| format!("写入失败：{e}"))?;
-    // rename 之前就设好权限，避免出现"已经在最终路径、权限还是宽的"的窗口。
-    // 失败直接返回错误：这份文件里有 API Key，收不紧就不该写下去。
-    restrict_to_current_user(&temp, false)?;
-    if let Ok(existing) = std::fs::read(path) {
-        if serde_json::from_slice::<Value>(&existing).is_ok() {
-            let mut backup = path.as_os_str().to_owned();
-            backup.push(".bak");
-            let backup = std::path::PathBuf::from(backup);
-            std::fs::write(&backup, &existing).map_err(|error| error.to_string())?;
-            restrict_to_current_user(&backup, false)?;
+    let write_text = if protect_input {
+        crate::keychain_store::protect_config(
+            &mut parsed_input,
+            &path.to_string_lossy(),
+        )?;
+        parsed_input.to_string()
+    } else {
+        text.to_string()
+    };
+    backup_existing_user_config(path)?;
+    write_raw_atomic(path, write_text.as_bytes())?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+/// REA 与 MCP 面板共用同一把写锁。调用方必须先持有 `lock_user_config_transaction()`。
+pub(crate) fn prepare_user_config_document_at(path: &Path) -> Result<Option<Value>, String> {
+    recover_and_protect_user_config_locked(path)?;
+    match read_user_config_text(path)? {
+        Some(raw) if raw.trim().is_empty() => Ok(Some(json!({}))),
+        Some(raw) => serde_json::from_str::<Value>(&raw)
+            .map(Some)
+            .map_err(|error| format!("mcp.json 当前不是合法 JSON：{error}")),
+        None => Ok(None),
+    }
+}
+
+/// 写回已经由 `prepare_user_config_document_at()` 校验过的完整文档。
+/// 调用方必须持有 `lock_user_config_transaction()`；未知顶层键会原样保留。
+pub(crate) fn write_user_config_document_at_locked(
+    path: &Path,
+    document: &mut Value,
+) -> Result<(), String> {
+    write_user_config_document_at_locked_with_hook(path, document, || Ok(()))
+}
+
+/// 与普通写入相同，但允许测试在 `.bak` 已更新、primary 尚未替换时注入失败。
+pub(crate) fn write_user_config_document_at_locked_with_hook<F>(
+    path: &Path,
+    document: &mut Value,
+    after_backup: F,
+) -> Result<(), String>
+where
+    F: FnOnce() -> Result<(), String>,
+{
+    crate::keychain_store::protect_config(document, &path.to_string_lossy())?;
+    let text = serde_json::to_string_pretty(document)
+        .map_err(|error| format!("序列化 mcp.json 失败：{error}"))?;
+    backup_existing_user_config(path)?;
+    after_backup()?;
+    write_raw_atomic(path, text.as_bytes())
+}
+
+pub(crate) fn snapshot_user_config_files_at_locked(
+    path: &Path,
+) -> Result<(Option<Vec<u8>>, Option<Vec<u8>>), String> {
+    fn read_optional(path: &Path) -> Result<Option<Vec<u8>>, String> {
+        match std::fs::read(path) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(format!("读取 {} 失败：{error}", path.display())),
         }
     }
-    std::fs::rename(&temp, path).map_err(|e| {
-        let _ = std::fs::remove_file(&temp);
-        format!("无法保存 {}：{e}", path.display())
-    })?;
-    Ok(path.to_string_lossy().into_owned())
+    Ok((
+        read_optional(path)?,
+        read_optional(&user_config_backup_path(path))?,
+    ))
+}
+
+pub(crate) fn restore_user_config_files_at_locked(
+    path: &Path,
+    primary: Option<&[u8]>,
+    backup: Option<&[u8]>,
+) -> Result<(), String> {
+    fn restore(path: &Path, bytes: Option<&[u8]>) -> Result<(), String> {
+        match bytes {
+            Some(bytes) => write_raw_atomic(path, bytes),
+            None => match std::fs::remove_file(path) {
+                Ok(()) => Ok(()),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+                Err(error) => Err(format!("删除 {} 失败：{error}", path.display())),
+            },
+        }
+    }
+    // A failed restore of one file must not prevent the other from being
+    // attempted. Both writes are independent safety nets for rollback.
+    let backup_result = restore(&user_config_backup_path(path), backup);
+    let primary_result = restore(path, primary);
+    match (backup_result, primary_result) {
+        (Ok(()), Ok(())) => Ok(()),
+        (Err(error), Ok(())) | (Ok(()), Err(error)) => Err(error),
+        (Err(backup_error), Err(primary_error)) => {
+            Err(format!("{backup_error}；{primary_error}"))
+        }
+    }
+}
+
+#[cfg(test)]
+mod config_integrity_tests {
+    use super::*;
+    use std::sync::{Arc, Barrier};
+
+    fn temp_config(tag: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!(
+            "openlumind-mcp-integrity-{tag}-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("mcp.json");
+        (dir, path)
+    }
+
+    fn temp_files(dir: &Path) -> Vec<String> {
+        std::fs::read_dir(dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.starts_with(".mcp.json.") && name.ends_with(".tmp"))
+            .collect()
+    }
+
+    #[test]
+    fn revision_tracks_final_protected_bytes_and_is_stable() {
+        let (dir, path) = temp_config("revision");
+        std::fs::write(
+            &path,
+            r#"{"mcpServers":{"svc":{"env":{"API_KEY":"plain-secret"}}}}"#,
+        )
+        .unwrap();
+        let _guard = lock_user_config_transaction().unwrap();
+        recover_and_protect_user_config_locked(&path).unwrap();
+        let first_bytes = std::fs::read(&path).unwrap();
+        let first_revision = user_config_revision(&path).unwrap();
+        assert!(
+            !String::from_utf8_lossy(&first_bytes).contains("plain-secret"),
+            "revision must be computed after protect_config rewrites plaintext"
+        );
+        assert!(String::from_utf8_lossy(&first_bytes).contains("keychain:"));
+
+        recover_and_protect_user_config_locked(&path).unwrap();
+        let second_bytes = std::fs::read(&path).unwrap();
+        let second_revision = user_config_revision(&path).unwrap();
+        assert_eq!(first_bytes, second_bytes);
+        assert_eq!(first_revision, second_revision);
+        assert_eq!(own_user_config(&path).unwrap().revision, second_revision);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn own_user_config_projection_and_revision_come_from_one_snapshot() {
+        let (dir, path) = temp_config("single-snapshot");
+        let original =
+            br#"{"mcpServers":{"alpha":{"command":"alpha"}},"disabled":["alpha"]}"#;
+        let replacement = br#"{"mcpServers":{"beta":{"command":"beta"}}}"#;
+        std::fs::write(&path, original).unwrap();
+
+        let snapshot = own_user_config_with_reader(&path, |path| {
+            let bytes = read_user_config_bytes(path)?;
+            // Simulate another process replacing the file immediately after
+            // the one snapshot read has completed.
+            std::fs::write(path, replacement).unwrap();
+            Ok(bytes)
+        })
+        .unwrap();
+        assert!(snapshot.servers.get("alpha").is_some());
+        assert!(snapshot.servers.get("beta").is_none());
+        assert_eq!(
+            snapshot.revision,
+            user_config_revision_from_bytes(Some(original))
+        );
+        assert_ne!(
+            snapshot.revision,
+            user_config_revision(&path).unwrap(),
+            "disk changed after the snapshot, so the revision must describe the old bytes"
+        );
+
+        let error = save_user_config_if_revision_at(
+            &path,
+            r#"{"mcpServers":{"stale":{"command":"stale"}}}"#,
+            false,
+            Some(&snapshot.revision),
+            true,
+        )
+        .unwrap_err();
+        assert!(error.contains(MCP_CONFIG_CONFLICT), "{error}");
+        assert_eq!(std::fs::read(&path).unwrap(), replacement);
+        assert!(temp_files(&dir).is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn same_revision_concurrent_saves_have_one_winner_and_one_conflict() {
+        let (dir, path) = temp_config("cas-race");
+        std::fs::write(
+            &path,
+            r#"{"mcpServers":{"base":{"command":"node","args":["base.js"]}}}"#,
+        )
+        .unwrap();
+        let revision = user_config_revision(&path).unwrap();
+        let barrier = Arc::new(Barrier::new(2));
+        let mut handles = Vec::new();
+        for name in ["alpha", "beta"] {
+            let path = path.clone();
+            let revision = revision.clone();
+            let barrier = Arc::clone(&barrier);
+            handles.push(std::thread::spawn(move || {
+                let text = format!(
+                    r#"{{"mcpServers":{{"{name}":{{"command":"node","args":["{name}.js"]}}}}}}"#
+                );
+                barrier.wait();
+                save_user_config_if_revision_at(
+                    &path,
+                    &text,
+                    false,
+                    Some(&revision),
+                    true,
+                )
+            }));
+        }
+        let results: Vec<_> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+        assert_eq!(results.iter().filter(|result| result.is_ok()).count(), 1);
+        let conflicts: Vec<_> = results
+            .iter()
+            .filter_map(|result| result.as_ref().err())
+            .collect();
+        assert_eq!(conflicts.len(), 1);
+        assert!(conflicts[0].contains(MCP_CONFIG_CONFLICT), "{conflicts:?}");
+        let disk: Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        let servers = disk["mcpServers"].as_object().unwrap();
+        assert_eq!(servers.len(), 1, "one CAS winner only: {servers:?}");
+        assert!(servers.contains_key("alpha") || servers.contains_key("beta"));
+        assert!(temp_files(&dir).is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn stale_revision_conflict_is_zero_write_even_with_force() {
+        let (dir, path) = temp_config("cas-zero-write");
+        std::fs::write(&path, r#"{"mcpServers":{"old":{"command":"old"}}}"#).unwrap();
+        let stale_revision = user_config_revision(&path).unwrap();
+        let external_primary =
+            br#"{"mcpServers":{"external":{"env":{"API_TOKEN":"plain-secret"}}}}"#;
+        let external_backup =
+            br#"{"mcpServers":{"backup":{"env":{"API_TOKEN":"backup-secret"}}}}"#;
+        std::fs::write(&path, external_primary).unwrap();
+        std::fs::write(user_config_backup_path(&path), external_backup).unwrap();
+
+        let error = save_user_config_if_revision_at(
+            &path,
+            r#"{"mcpServers":{"new":{"command":"new"}}}"#,
+            true,
+            Some(&stale_revision),
+            true,
+        )
+        .unwrap_err();
+        assert!(error.contains(MCP_CONFIG_CONFLICT), "{error}");
+        assert_eq!(std::fs::read(&path).unwrap(), external_primary);
+        assert_eq!(
+            std::fs::read(user_config_backup_path(&path)).unwrap(),
+            external_backup,
+            "failed CAS must not protect/rewrite either primary or backup"
+        );
+        assert!(temp_files(&dir).is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn stale_command_save_does_not_write_input_credentials_to_keychain() {
+        use sha2::{Digest, Sha256};
+
+        let (dir, path) = temp_config("cas-keychain");
+        std::fs::write(&path, r#"{"mcpServers":{"old":{"command":"old"}}}"#).unwrap();
+        let stale_revision = user_config_revision(&path).unwrap();
+        let external = br#"{"mcpServers":{"external":{"command":"external"}}}"#;
+        std::fs::write(&path, external).unwrap();
+
+        let plaintext = "input-token-that-must-not-be-stored-on-conflict";
+        let input = json!({
+            "mcpServers": {
+                "new": {
+                    "env": { "API_TOKEN": plaintext }
+                }
+            }
+        })
+        .to_string();
+        let location = format!(
+            "{}/mcpServers/new/env/API_TOKEN",
+            path.to_string_lossy()
+        );
+        let key_name = format!(
+            "{:x}",
+            Sha256::digest(format!("{location}\0{plaintext}").as_bytes())
+        );
+
+        let error = save_user_config_protected_if_revision_at(
+            &path,
+            &input,
+            true,
+            Some(&stale_revision),
+            true,
+        )
+        .unwrap_err();
+        assert!(error.contains(MCP_CONFIG_CONFLICT), "{error}");
+        assert_eq!(std::fs::read(&path).unwrap(), external);
+        assert!(!user_config_backup_path(&path).exists());
+        assert!(
+            crate::keychain_store::resolve(&format!("keychain:{key_name}")).is_err(),
+            "stale CAS must not write the submitted credential into keychain"
+        );
+
+        let current_revision = user_config_revision(&path).unwrap();
+        save_user_config_protected_if_revision_at(
+            &path,
+            &input,
+            false,
+            Some(&current_revision),
+            true,
+        )
+        .unwrap();
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert!(!saved.contains(plaintext));
+        assert!(saved.contains("keychain:"));
+        assert_eq!(
+            crate::keychain_store::resolve(&format!("keychain:{key_name}")).unwrap(),
+            plaintext
+        );
+        assert!(temp_files(&dir).is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn restore_attempts_both_files_when_either_target_cannot_be_restored() {
+        let (dir, path) = temp_config("restore-matrix");
+        let backup = user_config_backup_path(&path);
+
+        std::fs::write(&path, b"old-primary").unwrap();
+        std::fs::create_dir(&backup).unwrap();
+        let error = restore_user_config_files_at_locked(
+            &path,
+            Some(b"restored-primary"),
+            Some(b"restored-backup"),
+        )
+        .unwrap_err();
+        assert!(error.contains("mcp.json.bak"), "{error}");
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            b"restored-primary",
+            "primary restoration must still run when backup restoration fails"
+        );
+        assert!(temp_files(&dir).is_empty());
+        std::fs::remove_dir(&backup).unwrap();
+
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        std::fs::write(&backup, b"old-backup").unwrap();
+        let error = restore_user_config_files_at_locked(
+            &path,
+            Some(b"restored-primary"),
+            Some(b"restored-backup"),
+        )
+        .unwrap_err();
+        assert!(error.contains("mcp.json"), "{error}");
+        assert_eq!(
+            std::fs::read(&backup).unwrap(),
+            b"restored-backup",
+            "backup restoration must still run when primary restoration fails"
+        );
+        assert!(temp_files(&dir).is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn corrupt_primary_recovers_healthy_backup_and_save_preserves_backup() {
+        let (dir, path) = temp_config("corrupt-recover");
+        std::fs::write(&path, r#"{"mcpServers":{"broken":}"#).unwrap();
+        let healthy_backup =
+            r#"{"mcpServers":{"keep":{"command":"node","args":["keep.js"]}}}"#;
+        std::fs::write(user_config_backup_path(&path), healthy_backup).unwrap();
+
+        {
+            let _guard = lock_user_config_transaction().unwrap();
+            recover_and_protect_user_config_locked(&path).unwrap();
+        }
+        let recovered: Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(recovered["mcpServers"]["keep"]["args"][0], "keep.js");
+        assert!(std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .any(|entry| entry.file_name().to_string_lossy().contains(".corrupt-")));
+
+        let revision = user_config_revision(&path).unwrap();
+        save_user_config_if_revision_at(
+            &path,
+            r#"{"mcpServers":{"keep":{"command":"node","args":["keep.js"]},"new":{"command":"new"}}}"#,
+            false,
+            Some(&revision),
+            true,
+        )
+        .unwrap();
+        let primary: Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        let backup: Value = serde_json::from_slice(
+            &std::fs::read(user_config_backup_path(&path)).unwrap(),
+        )
+        .unwrap();
+        assert!(primary["mcpServers"]["keep"].is_object());
+        assert!(primary["mcpServers"]["new"].is_object());
+        assert_eq!(
+            backup["mcpServers"]["keep"]["args"][0], "keep.js",
+            "healthy backup must remain the pre-save configuration"
+        );
+        assert!(temp_files(&dir).is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn prepare_document_uses_same_backup_recovery_chain() {
+        let (dir, path) = temp_config("prepare-recover");
+        std::fs::write(&path, b"{broken").unwrap();
+        std::fs::write(
+            user_config_backup_path(&path),
+            r#"{"mcpServers":{"keep":{"command":"keep"}},"extra":{"preserved":true}}"#,
+        )
+        .unwrap();
+        let _guard = lock_user_config_transaction().unwrap();
+        let doc = prepare_user_config_document_at(&path).unwrap().unwrap();
+        assert_eq!(doc["mcpServers"]["keep"]["command"], "keep");
+        assert_eq!(doc["extra"]["preserved"], true);
+        drop(_guard);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn non_utf8_primary_is_rejected_instead_of_becoming_empty() {
+        let (dir, path) = temp_config("non-utf8");
+        let raw = [0xff, 0xfe, 0x00, 0x7b];
+        std::fs::write(&path, raw).unwrap();
+        let _guard = lock_user_config_transaction().unwrap();
+        let error = recover_and_protect_user_config_locked(&path).unwrap_err();
+        assert!(error.contains("UTF-8"), "{error}");
+        assert!(own_user_config(&path).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), raw);
+        drop(_guard);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn atomic_write_failure_leaves_no_uuid_temp_file() {
+        let (dir, target) = temp_config("atomic-cleanup");
+        std::fs::create_dir(&target).unwrap();
+        assert!(write_raw_atomic(&target, b"{}").is_err());
+        assert!(temp_files(&dir).is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }
 
 // ── 用户规则：跨项目的长期要求 ────────────────────────────────────────────────
@@ -4549,6 +5731,10 @@ pub fn skills_dir() -> Result<String, String> {
 /// 往技能库里写一个文件。`name` 是技能目录名，`rel` 是技能目录**内**的相对路径。
 #[tauri::command]
 pub fn skills_write_file(name: String, rel: String, text: String) -> Result<String, String> {
+    let _guard = name
+        .eq_ignore_ascii_case("rea-reverse-engineering")
+        .then(lock_rea_skill_transaction)
+        .transpose()?;
     skills_write_at(&skills_root()?, &name, &rel, &text)
 }
 
@@ -4570,14 +5756,17 @@ fn skills_write_at(
         .ok_or_else(|| "无法确定技能目录".to_string())?
         .to_path_buf();
     std::fs::create_dir_all(&dir).map_err(|e| format!("无法创建 {}：{e}", dir.display()))?;
-    std::fs::write(&path, text.as_bytes())
-        .map_err(|e| format!("无法写入 {}：{e}", path.display()))?;
+    write_raw_atomic(&path, text.as_bytes())?;
     Ok(path.to_string_lossy().into_owned())
 }
 
 /// 删掉一个技能目录。名字同样只收一段，路径由这里拼——技能库外面的东西这条命令碰不到。
 #[tauri::command]
 pub fn skills_delete(name: String) -> Result<String, String> {
+    let _guard = name
+        .eq_ignore_ascii_case("rea-reverse-engineering")
+        .then(lock_rea_skill_transaction)
+        .transpose()?;
     skills_delete_at(&skills_root()?, &name)
 }
 
@@ -4971,17 +6160,29 @@ pub async fn mcp_disconnect(
     disconnect_at(session_key(&window, &root, &name)).await
 }
 
+fn disconnect_blocking(key: SessionKey) -> Result<(), String> {
+    // 必须在拿会话槽锁之前推进断开信号：OAuth 握手可能正握着那把锁等数分钟。
+    // 代次不随后面的请求复位，因而 initialize 返回与下一轮 list 请求之间的窗口
+    // 也逃不掉。signal_disconnect 与请求登记、send_line 共用门锁，保证严格线性化。
+    let side = side_channel(&key)?;
+    let current_epoch = side.signal_disconnect()?;
+    #[cfg(test)]
+    side.pause_disconnect_after_signal();
+    let Some(slot) = find_session_slot(&key)? else {
+        return Ok(());
+    };
+    let session = take_stale_slot_value(&slot, current_epoch)?;
+    if let Some(session) = &session {
+        side.clear_published_epoch(session.disconnect_epoch);
+    }
+    drop(session);
+    Ok(())
+}
+
 async fn disconnect_at(key: SessionKey) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
-        let Some(slot) = find_session_slot(&key)? else {
-            return Ok(());
-        };
-        let session = take_slot_value(&slot)?;
-        drop(session);
-        Ok(())
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || disconnect_blocking(key))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]
@@ -5760,6 +6961,23 @@ mod tests {
         }
     }
 
+    fn session_test_gate() -> (
+        Arc<SessionTestGate>,
+        mpsc::Receiver<()>,
+        mpsc::Sender<()>,
+    ) {
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        (
+            Arc::new(SessionTestGate {
+                entered: entered_tx,
+                release: Mutex::new(release_rx),
+            }),
+            entered_rx,
+            release_tx,
+        )
+    }
+
     fn fixture_path() -> String {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("testdata")
@@ -6465,7 +7683,7 @@ mod tests {
         // 手写配置最常见的坏法：多一个逗号。
         std::fs::write(&path, r#"{"mcpServers":{"a":{}},}"#).unwrap();
 
-        let projected = own_user_config(&path);
+        let projected = own_user_config(&path).unwrap();
         assert_eq!(projected.servers, json!({}), "解析失败时投影本来就是空的");
         assert!(
             projected.parse_error.is_some(),
@@ -6473,14 +7691,14 @@ mod tests {
         );
 
         // 文件不存在是**第一次使用**，不是错误——面板要靠这条知道保存会写到哪里。
-        let fresh = own_user_config(&dir.join("never-written.json"));
+        let fresh = own_user_config(&dir.join("never-written.json")).unwrap();
         assert_eq!(fresh.servers, json!({}));
         assert_eq!(fresh.disabled, json!([]));
         assert!(fresh.parse_error.is_none(), "文件不存在不该报错");
 
         // 正常的一份同样不报错。
         std::fs::write(&path, r#"{"mcpServers":{"a":{"command":"x"}}}"#).unwrap();
-        assert!(own_user_config(&path).parse_error.is_none());
+        assert!(own_user_config(&path).unwrap().parse_error.is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -6674,7 +7892,17 @@ mod tests {
             .iter()
             .map(|tool| tool.name.as_str())
             .collect::<Vec<_>>();
-        assert_eq!(names, vec!["echo", "resource_echo", "delay_echo", "exit", "error_fixture"]);
+        assert_eq!(
+            names,
+            vec![
+                "echo",
+                "resource_echo",
+                "delay_echo",
+                "elicit_once",
+                "exit",
+                "error_fixture"
+            ]
+        );
         assert!(mcp_status(session_name.clone()).await.unwrap());
 
         let echo = mcp_call(
@@ -6897,7 +8125,7 @@ mod tests {
         let discovery = connect_fixture_full(&session_name)
             .await
             .expect("full MCP discovery should connect");
-        assert_eq!(discovery.tools.len(), 5);
+        assert_eq!(discovery.tools.len(), 6);
         assert_eq!(discovery.resources.len(), 1);
         assert_eq!(discovery.resource_templates.len(), 1);
         assert_eq!(discovery.prompts.len(), 1);
@@ -7252,6 +8480,79 @@ mod tests {
         let _ = std::fs::remove_file(&started_path);
     }
 
+    #[tokio::test]
+    async fn cancel_during_elicitation_still_sends_the_cancel_result_to_the_server() {
+        let session_name = format!("fixture-elicit-cancel-{}", uuid::Uuid::new_v4());
+        let session_key = key(&session_name);
+        let log_path = std::env::temp_dir().join(format!("mcp-elicit-cancel-{session_name}"));
+        let _ = std::fs::remove_file(&log_path);
+        connect_fixture(
+            &session_name,
+            Some(HashMap::from([(
+                "MCP_FIXTURE_ELICITATION_LOG".to_string(),
+                log_path.to_string_lossy().into_owned(),
+            )])),
+        )
+        .await
+        .unwrap();
+
+        let call_key = session_key.clone();
+        let in_flight = tokio::task::spawn_blocking(move || {
+            call_on_session(&call_key, "elicit_once".into(), None)
+        });
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let pending = ELICITATIONS
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|item| item.server == session_name && item.answer.is_none());
+                if pending {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("服务应先挂起一条 elicitation 请求");
+
+        assert!(
+            cancel_at(session_key.clone()).await.unwrap(),
+            "挂起 elicitation 时必须能取消正在等待的 tools/call"
+        );
+        let error = tokio::time::timeout(Duration::from_secs(5), in_flight)
+            .await
+            .expect("取消后不应继续等待 elicitation 超时")
+            .unwrap()
+            .expect_err("被取消的 tools/call 必须返回错误");
+        assert!(error.contains(CANCELLED_ERROR), "{error}");
+
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while std::fs::read_to_string(&log_path).unwrap_or_default().trim().is_empty() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("取消 elicitation 后服务必须收到显式 cancel 结果");
+        assert_eq!(std::fs::read_to_string(&log_path).unwrap().trim(), "cancel");
+        assert!(
+            !ELICITATIONS
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|item| item.server == session_name),
+            "取消后必须释放挂起槽位"
+        );
+        assert!(mcp_status(session_name.clone()).await.unwrap());
+        let echo = mcp_call(session_name.clone(), "echo".into(), Some(json!({"text":"仍可用"})))
+            .await
+            .unwrap();
+        assert_eq!(echo, "仍可用");
+
+        mcp_disconnect(session_name).await.unwrap();
+        let _ = std::fs::remove_file(&log_path);
+    }
+
     /// 服务说「我的清单变了」之后，要能拿到新清单——而且是在**同一个进程**上。
     #[tokio::test]
     async fn a_list_changed_notice_survives_until_the_next_ping_and_rediscovers_in_place() {
@@ -7570,8 +8871,557 @@ mod tests {
         assert!(local_error.contains("MCP 请求超时"), "{local_error}");
         assert!(!pending_auth_at(key(&local_name)).await.unwrap());
 
-        disconnect_at(session_key).await.unwrap();
+        assert!(
+            cancel_at(session_key.clone()).await.unwrap(),
+            "停在等授权里的会话也必须由取消真正回收"
+        );
+        assert!(!status_at(session_key).await.unwrap());
         disconnect_at(key(&local_name)).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn cancel_between_requests_is_not_swallowed_by_the_next_request() {
+        let session_name = format!("fixture-cancel-between-{}", uuid::Uuid::new_v4());
+        let session_key = key(&session_name);
+        connect_fixture(&session_name, None).await.unwrap();
+
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+        let (go_tx, go_rx) = std::sync::mpsc::channel();
+        let operation_key = session_key.clone();
+        let operation = tokio::task::spawn_blocking(move || {
+            on_session(&operation_key, |session| {
+                session.request("ping", json!({}), 5)?;
+                ready_tx.send(()).unwrap();
+                go_rx.recv().unwrap();
+                session.request("ping", json!({}), 5)
+            })
+        });
+        ready_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("第一次请求完成后应停在两次请求之间");
+
+        assert!(cancel_at(session_key.clone()).await.unwrap());
+        go_tx.send(()).unwrap();
+        let error = tokio::time::timeout(Duration::from_secs(2), operation)
+            .await
+            .expect("取消不应等第二次请求超时")
+            .unwrap()
+            .expect_err("第二次请求前已有取消，不能继续发出并报告成功");
+        assert!(error.contains(CANCELLED_ERROR), "{error}");
+
+        let echo = mcp_call(
+            session_name.clone(),
+            "echo".into(),
+            Some(json!({"text":"下一次仍可用"})),
+        )
+        .await
+        .expect("取消后下一个独立操作应清掉旧标记并正常使用原会话");
+        assert_eq!(echo, "下一次仍可用");
+        mcp_disconnect(session_name).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn cancel_during_connect_never_publishes_a_session() {
+        let session_name = format!("fixture-cancel-connect-{}", uuid::Uuid::new_v4());
+        let session_key = key(&session_name);
+        let connect_key = session_key.clone();
+        let connecting = tokio::task::spawn_blocking(move || {
+            connect_full_within(
+                connect_key,
+                "node".into(),
+                Some(vec![fixture_path()]),
+                Some(HashMap::from([(
+                    "MCP_FIXTURE_IGNORE_INITIALIZE".to_string(),
+                    "1".to_string(),
+                )])),
+                Some(env!("CARGO_MANIFEST_DIR").into()),
+                true,
+                180,
+            )
+        });
+
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let active = side_channel(&session_key)
+                    .unwrap()
+                    .operation
+                    .lock()
+                    .unwrap()
+                    .active_id
+                    .is_some();
+                if active {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("连接应先登记操作代次");
+
+        assert!(cancel_at(session_key.clone()).await.unwrap());
+        let error = tokio::time::timeout(Duration::from_secs(2), connecting)
+            .await
+            .expect("取消应立刻打断 180 秒连接预算")
+            .unwrap()
+            .expect_err("被取消的连接不能报告成功");
+        assert!(error.contains(CANCELLED_ERROR), "{error}");
+        assert!(!status_at(session_key.clone()).await.unwrap());
+        assert!(
+            find_session_slot(&session_key)
+                .unwrap()
+                .unwrap()
+                .lock()
+                .unwrap()
+                .is_none(),
+            "取消返回 true 后，迟到连接不得把会话写回槽位"
+        );
+        assert!(
+            !cancel_at(session_key).await.unwrap(),
+            "被取消连接的旧标记不得顺延到下一次操作"
+        );
+
+        connect_fixture(&session_name, None)
+            .await
+            .expect("下一次连接必须不被上一次取消标记误伤");
+        mcp_disconnect(session_name).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn cancel_and_final_session_publish_are_linearized() {
+        let session_name = format!("fixture-cancel-publish-{}", uuid::Uuid::new_v4());
+        let session_key = key(&session_name);
+        connect_fixture(&session_name, None).await.unwrap();
+
+        let slot = find_session_slot(&session_key).unwrap().unwrap();
+        let session = slot.lock().unwrap().take().unwrap();
+        let side = side_channel(&session_key).unwrap();
+        let epoch = side.disconnect_generation.load(Ordering::SeqCst);
+        let operation = side.begin_operation_for(epoch).unwrap();
+
+        assert!(cancel_at(session_key.clone()).await.unwrap());
+        let mut delayed_publish_slot = None;
+        let (session, error) = match operation.publish_session(&mut delayed_publish_slot, session) {
+            Err(rejected) => rejected,
+            Ok(_) => panic!("取消已经先到时，最终发布会话必须失败"),
+        };
+        assert!(error.contains(CANCELLED_ERROR), "{error}");
+        assert!(delayed_publish_slot.is_none());
+        let state = side.operation.lock().unwrap();
+        assert_eq!(state.active_id, None, "拒绝发布后必须归还活动操作");
+        assert_eq!(state.active_epoch, None);
+        assert!(!state.cancelled);
+        drop(state);
+        drop(session);
+        assert!(!status_at(session_key).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn rejected_publish_allows_reconnect_while_old_session_is_still_dropping() {
+        let session_name = format!("fixture-cancel-publish-drop-{}", uuid::Uuid::new_v4());
+        let session_key = key(&session_name);
+        connect_fixture(&session_name, None).await.unwrap();
+
+        let slot = find_session_slot(&session_key).unwrap().unwrap();
+        let mut old_session = slot.lock().unwrap().take().unwrap();
+        let old_pid = old_session.wire.pid();
+        let side = side_channel(&session_key).unwrap();
+        let operation = side
+            .begin_operation_for(old_session.disconnect_epoch)
+            .unwrap();
+
+        assert!(cancel_at(session_key.clone()).await.unwrap());
+        let (gate, entered_rx, release_tx) = session_test_gate();
+        old_session.drop_gate = Some(gate);
+
+        let mut active = slot.lock().unwrap();
+        let (old_session, error) = match operation.publish_session(&mut active, old_session) {
+            Err(rejected) => rejected,
+            Ok(_) => panic!("取消已经先到时，最终发布会话必须失败"),
+        };
+        assert!(error.contains(CANCELLED_ERROR), "{error}");
+        {
+            let state = side.operation.lock().unwrap();
+            assert_eq!(
+                state.active_id, None,
+                "拒绝发布必须在释放会话槽锁前归还活动操作"
+            );
+            assert_eq!(state.active_epoch, None);
+            assert!(!state.cancelled);
+        }
+        assert!(!side.cancel.load(Ordering::SeqCst));
+        drop(active);
+
+        let dropping = std::thread::spawn(move || drop(old_session));
+        entered_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("旧会话应进入销毁阶段");
+
+        let reconnect = tokio::time::timeout(
+            Duration::from_secs(5),
+            connect_fixture_at(&session_key, env!("CARGO_MANIFEST_DIR"), None),
+        )
+        .await;
+        release_tx.send(()).unwrap();
+        dropping.join().unwrap();
+
+        let tools = reconnect
+            .expect("重连不得等待旧会话 kill + wait")
+            .expect("旧会话销毁期间也应能立即重连");
+        assert!(tools.iter().any(|tool| tool.name == "echo"));
+        assert!(status_at(session_key.clone()).await.unwrap());
+        let new_pid = slot_child_pid(&session_key);
+        assert_ne!(new_pid, old_pid, "重连应启动新进程");
+        disconnect_at(session_key).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn disconnect_signal_rejects_queued_call_and_reports_status_offline() {
+        let session_name = format!("fixture-disconnect-queued-call-{}", uuid::Uuid::new_v4());
+        let session_key = key(&session_name);
+        connect_fixture(&session_name, None).await.unwrap();
+        let started_path = std::env::temp_dir().join(format!(
+            "mcp-disconnect-queued-call-started-{session_name}"
+        ));
+        let _ = std::fs::remove_file(&started_path);
+
+        let slot = find_session_slot(&session_key).unwrap().unwrap();
+        let side = side_channel(&session_key).unwrap();
+        let slot_guard = slot.lock().unwrap();
+        let session_epoch = slot_guard.as_ref().unwrap().disconnect_epoch;
+
+        let (thread_started_tx, thread_started_rx) = mpsc::channel();
+        let (done_tx, done_rx) = mpsc::channel();
+        let closure_entered = Arc::new(AtomicBool::new(false));
+        let worker_entered = Arc::clone(&closure_entered);
+        let worker_key = session_key.clone();
+        let started = started_path.to_string_lossy().into_owned();
+        let worker = std::thread::spawn(move || {
+            thread_started_tx.send(()).unwrap();
+            let result = on_session(&worker_key, |session| {
+                worker_entered.store(true, Ordering::SeqCst);
+                session.request_with_progress(
+                    "tools/call",
+                    json!({
+                        "name":"delay_echo",
+                        "arguments":{
+                            "text":"断开先推进时绝不能发送",
+                            "delay_ms":5_000,
+                            "started_path":started,
+                        }
+                    }),
+                    5,
+                    5,
+                )
+            });
+            done_tx.send(result).unwrap();
+        });
+        thread_started_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("排队调用线程应启动");
+
+        side.signal_disconnect().unwrap();
+        assert!(!side.disconnect_epoch_is_current(session_epoch).unwrap());
+        assert!(
+            !status_at(session_key.clone()).await.unwrap(),
+            "槽锁仍被旧操作占着时，断开代次推进后 status 也必须报 false"
+        );
+
+        drop(slot_guard);
+        let result = tokio::task::spawn_blocking(move || {
+            done_rx.recv_timeout(Duration::from_secs(5))
+        })
+        .await
+        .unwrap()
+        .expect("排队调用应在获得槽锁后立即返回");
+        worker.join().unwrap();
+        let error = result.expect_err("断开信号先到时，排队调用不能执行");
+        assert!(error.contains(CANCELLED_ERROR), "{error}");
+        assert!(
+            !closure_entered.load(Ordering::SeqCst),
+            "代次校验必须发生在进入调用闭包之前"
+        );
+        assert!(!started_path.is_file(), "被拒绝的调用不得向旧进程发送 tools/call");
+        assert!(!status_at(session_key.clone()).await.unwrap());
+
+        disconnect_at(session_key).await.unwrap();
+        let _ = std::fs::remove_file(started_path);
+    }
+
+    #[tokio::test]
+    async fn disconnect_waits_for_an_in_progress_send_before_retiring_the_session() {
+        let session_name = format!("fixture-disconnect-send-order-{}", uuid::Uuid::new_v4());
+        let session_key = key(&session_name);
+        connect_fixture(&session_name, None).await.unwrap();
+        let started_path = std::env::temp_dir().join(format!(
+            "mcp-disconnect-send-order-started-{session_name}"
+        ));
+        let _ = std::fs::remove_file(&started_path);
+
+        let slot = find_session_slot(&session_key).unwrap().unwrap();
+        let side = side_channel(&session_key).unwrap();
+        let (gate, entered_rx, release_tx) = session_test_gate();
+        slot.lock().unwrap().as_mut().unwrap().after_send_gate = Some(gate);
+
+        let call_key = session_key.clone();
+        let started = started_path.to_string_lossy().into_owned();
+        let call = tokio::task::spawn_blocking(move || {
+            on_session(&call_key, |session| {
+                session.request_with_progress(
+                    "tools/call",
+                    json!({
+                        "name":"delay_echo",
+                        "arguments":{
+                            "text":"发送先完成时允许断开随后到达",
+                            "delay_ms":5_000,
+                            "started_path":started,
+                        }
+                    }),
+                    5,
+                    5,
+                )
+            })
+        });
+        entered_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("调用应先进入持有操作门锁的发送阶段");
+        assert!(
+            matches!(
+                side.operation.try_lock(),
+                Err(std::sync::TryLockError::WouldBlock)
+            ),
+            "发送阶段必须持有与 disconnect 共用的操作门锁"
+        );
+        tokio::time::timeout(Duration::from_secs(3), async {
+            while !started_path.is_file() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("发送先完成时，服务应确实收到带副作用的 tools/call");
+
+        let generation_before = side.disconnect_generation.load(Ordering::SeqCst);
+        let disconnect_key = session_key.clone();
+        let (disconnect_started_tx, disconnect_started_rx) = mpsc::channel();
+        let disconnecting = std::thread::spawn(move || {
+            disconnect_started_tx.send(()).unwrap();
+            disconnect_blocking(disconnect_key)
+        });
+        disconnect_started_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("disconnect 线程应启动");
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(!disconnecting.is_finished());
+        assert_eq!(
+            side.disconnect_generation.load(Ordering::SeqCst),
+            generation_before,
+            "发送临界区尚未完成时，disconnect 不得先推进代次"
+        );
+
+        release_tx.send(()).unwrap();
+        let error = tokio::time::timeout(Duration::from_secs(5), call)
+            .await
+            .expect("发送完成且断开推进后，调用应及时收口")
+            .unwrap()
+            .expect_err("断开应中断已发出请求的等待");
+        assert!(error.contains(CANCELLED_ERROR), "{error}");
+        tokio::task::spawn_blocking(move || disconnecting.join().unwrap())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(!status_at(session_key).await.unwrap());
+        let _ = std::fs::remove_file(started_path);
+    }
+
+    #[tokio::test]
+    async fn disconnect_interrupts_a_handshake_without_waiting_for_its_budget() {
+        let session_name = format!("fixture-disconnect-handshake-{}", std::process::id());
+        let session_key = key(&session_name);
+        let connect_key = session_key.clone();
+        let connecting = tokio::task::spawn_blocking(move || {
+            connect_full_within(
+                connect_key,
+                "node".into(),
+                Some(vec![fixture_path()]),
+                Some(HashMap::from([(
+                    "MCP_FIXTURE_IGNORE_INITIALIZE".to_string(),
+                    "1".to_string(),
+                )])),
+                Some(env!("CARGO_MANIFEST_DIR").into()),
+                true,
+                180,
+            )
+        });
+
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if let Some(slot) = find_session_slot(&session_key).unwrap() {
+                    if matches!(
+                        slot.try_lock(),
+                        Err(std::sync::TryLockError::WouldBlock)
+                    ) {
+                        break;
+                    }
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("连接应当先拿到会话锁并进入握手");
+
+        let started = Instant::now();
+        tokio::time::timeout(Duration::from_secs(2), disconnect_at(session_key.clone()))
+            .await
+            .expect("disconnect 不应等待 180 秒的 OAuth 握手预算")
+            .unwrap();
+        assert!(started.elapsed() < Duration::from_secs(2));
+
+        let error = tokio::time::timeout(Duration::from_secs(2), connecting)
+            .await
+            .expect("被断开的握手应当很快返回")
+            .unwrap()
+            .expect_err("被断开的握手不能报告成功");
+        assert!(error.contains(CANCELLED_ERROR), "{error}");
+        assert!(!status_at(session_key).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn disconnect_invalidates_a_connect_queued_behind_an_in_flight_call() {
+        let session_name = format!("fixture-disconnect-queued-{}", std::process::id());
+        let session_key = key(&session_name);
+        connect_fixture(&session_name, None).await.unwrap();
+        let started_path = std::env::temp_dir().join(format!(
+            "mcp-disconnect-queued-started-{session_name}"
+        ));
+        let _ = std::fs::remove_file(&started_path);
+
+        let stuck = {
+            let key = session_key.clone();
+            let started = started_path.to_string_lossy().into_owned();
+            tokio::task::spawn_blocking(move || {
+                call_on_session(
+                    &key,
+                    "delay_echo".into(),
+                    Some(json!({"text":"waiting","delay_ms":30_000,"started_path":started})),
+                )
+            })
+        };
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !started_path.is_file() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("慢调用应当先占住会话槽锁");
+
+        let queued_key = session_key.clone();
+        let queued = tokio::task::spawn_blocking(move || {
+            connect_full_within(
+                queued_key,
+                "node".into(),
+                Some(vec![fixture_path()]),
+                None,
+                Some(env!("CARGO_MANIFEST_DIR").into()),
+                false,
+                5,
+            )
+        });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        tokio::time::timeout(Duration::from_secs(3), disconnect_at(session_key.clone()))
+            .await
+            .expect("disconnect 应当先打断在飞调用")
+            .unwrap();
+
+        let call_error = stuck.await.unwrap().expect_err("在飞调用应被断开");
+        assert!(call_error.contains(CANCELLED_ERROR), "{call_error}");
+        let connect_error = queued
+            .await
+            .unwrap()
+            .expect_err("排在断开之前发起的连接不得在断开后悄悄建立");
+        assert!(connect_error.contains(CANCELLED_ERROR), "{connect_error}");
+        assert!(!status_at(session_key).await.unwrap());
+        let _ = std::fs::remove_file(started_path);
+    }
+
+    #[tokio::test]
+    async fn delayed_disconnect_cleanup_does_not_remove_a_reconnected_session() {
+        let session_name = format!("fixture-disconnect-reconnect-{}", uuid::Uuid::new_v4());
+        let session_key = key(&session_name);
+        connect_fixture(&session_name, None).await.unwrap();
+        let old_pid = session_child_pid(&session_name);
+        let side = side_channel(&session_key).unwrap();
+        let (gate, entered_rx, release_tx) = session_test_gate();
+        side.set_disconnect_gate(gate);
+
+        let disconnect_key = session_key.clone();
+        let disconnecting =
+            tokio::task::spawn_blocking(move || disconnect_blocking(disconnect_key));
+        entered_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("断开应先推进代次并停在清理前");
+
+        connect_fixture(&session_name, None)
+            .await
+            .expect("断开信号推进后，新连接应按新代次成功发布");
+        release_tx.send(()).unwrap();
+        disconnecting
+            .await
+            .expect("断开任务不应崩溃")
+            .expect("延迟完成的断开清理应成功");
+
+        assert!(
+            status_at(session_key.clone()).await.unwrap(),
+            "延迟执行的旧断开清理不得取走新代次已发布的会话"
+        );
+        assert_ne!(session_child_pid(&session_name), old_pid);
+        let echo = mcp_call(session_name.clone(), "echo".into(), Some(json!({"text":"新会话"})))
+            .await
+            .unwrap();
+        assert_eq!(echo, "新会话");
+
+        disconnect_at(session_key).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn overlapping_disconnect_cleanup_cannot_remove_a_later_generation_session() {
+        let session_name = format!("fixture-disconnect-overlap-{}", uuid::Uuid::new_v4());
+        let session_key = key(&session_name);
+        connect_fixture(&session_name, None).await.unwrap();
+        let side = side_channel(&session_key).unwrap();
+        let (gate, entered_rx, release_tx) = session_test_gate();
+        side.set_disconnect_gate(gate);
+
+        let first_key = session_key.clone();
+        let first_disconnect =
+            tokio::task::spawn_blocking(move || disconnect_blocking(first_key));
+        entered_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("第一次断开应推进代次并停在清理前");
+
+        // 第二次断开推进到更晚代次，清掉旧会话；随后新连接以更晚代次发布。
+        disconnect_at(session_key.clone()).await.unwrap();
+        connect_fixture(&session_name, None)
+            .await
+            .expect("第二次断开后应按最新代次重连");
+        release_tx.send(()).unwrap();
+        first_disconnect
+            .await
+            .expect("第一次断开任务不应崩溃")
+            .expect("第一次断开延迟清理应成功");
+
+        assert!(
+            status_at(session_key.clone()).await.unwrap(),
+            "较早的断开清理不得删除更晚代次发布的会话"
+        );
+        let echo = mcp_call(
+            session_name.clone(),
+            "echo".into(),
+            Some(json!({"text":"重叠断开后仍可用"})),
+        )
+        .await
+        .unwrap();
+        assert_eq!(echo, "重叠断开后仍可用");
+
+        disconnect_at(session_key).await.unwrap();
     }
 
     #[tokio::test]

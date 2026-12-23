@@ -22,6 +22,7 @@ import {
 import type { createSecurityDomain } from "../../core/ipc/domains/security";
 import type {
   DiscoveredModelEntry,
+  GroupRatioEntry,
   ModelDiscoveryResult,
   ModelProtocol,
   RemoteModelFetchOptions,
@@ -200,6 +201,45 @@ export function extractModelsAndContexts(payload: unknown): {
   return { models, contexts };
 }
 
+/**
+ * 解析模型服务随清单返回的分组倍率，对齐原版 ol_model_discovery.js。
+ * 支持 `groups` 与 `data.groups`，分组既可以是对象数组，也可以是 `{name: ratio}` 映射。
+ */
+export function extractGroupRatios(payload: unknown): GroupRatioEntry[] {
+  const record =
+    payload && typeof payload === "object" ? (payload as Record<string, unknown>) : null;
+  const data =
+    record?.data && typeof record.data === "object" && !Array.isArray(record.data)
+      ? (record.data as Record<string, unknown>)
+      : null;
+  const groups = record?.groups || data?.groups;
+
+  let entries: unknown[];
+  if (Array.isArray(groups)) {
+    entries = groups;
+  } else if (groups && typeof groups === "object") {
+    entries = Object.entries(groups as Record<string, unknown>).map(([name, ratio]) => ({
+      name,
+      ratio,
+    }));
+  } else {
+    return [];
+  }
+
+  const ratios: GroupRatioEntry[] = [];
+  for (const raw of entries) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+    const group = raw as Record<string, unknown>;
+    const ratio = Number(group.rate_multiplier ?? group.ratio ?? group.multiplier);
+    const rawName = group.name || group.id || "";
+    const name = rawName === "" ? "" : String(rawName);
+    if (name && Number.isFinite(ratio) && ratio > 0 && ratio <= 100) {
+      ratios.push({ name, ratio });
+    }
+  }
+  return ratios;
+}
+
 function formatAuthError(status: 401 | 403, detail?: string): string {
   const base =
     status === 401
@@ -375,11 +415,13 @@ export async function fetchRemoteModels(
       }
 
       const parsed = JSON.parse(relay.body) as unknown;
+      const groupRatios = extractGroupRatios(parsed);
       const extracted = extractModelsAndContexts(parsed);
       if (!extracted || extracted.models.length === 0) {
         return {
           models: [],
           contexts: extracted?.contexts ?? {},
+          ...(groupRatios.length > 0 ? { groupRatios } : {}),
           error: "模型服务没有返回模型，可以手填模型名",
         };
       }
@@ -389,6 +431,7 @@ export async function fetchRemoteModels(
       return {
         models,
         contexts: extracted.contexts,
+        ...(groupRatios.length > 0 ? { groupRatios } : {}),
       };
     }
 
@@ -455,11 +498,13 @@ async function fetchModelsViaGateway(
       options.signal,
     );
 
+    const groupRatios = extractGroupRatios(payload);
     const extracted = extractModelsAndContexts(payload);
     if (!extracted || extracted.models.length === 0) {
       return {
         models: [],
         contexts: extracted?.contexts ?? {},
+        ...(groupRatios.length > 0 ? { groupRatios } : {}),
         error: "模型服务没有返回模型，可以手填模型名",
       };
     }
@@ -467,6 +512,7 @@ async function fetchModelsViaGateway(
     return {
       models: buildDiscoveredEntries(extracted, base, provider, protocol),
       contexts: extracted.contexts,
+      ...(groupRatios.length > 0 ? { groupRatios } : {}),
     };
   } catch (err) {
     if (err instanceof GatewaySecurityError) {
@@ -522,6 +568,7 @@ export async function discoverAllModels(params: {
   const combined: DiscoveredModelEntry[] = [];
   const seen = new Set<string>();
   const contexts: Record<string, number> = {};
+  let groupRatios: readonly GroupRatioEntry[] | undefined;
   const errors: string[] = [];
   let authStatus: 401 | 403 | undefined;
 
@@ -545,6 +592,9 @@ export async function discoverAllModels(params: {
       }
     }
     Object.assign(contexts, remoteResult.value.contexts);
+    if (remoteResult.value.groupRatios?.length) {
+      groupRatios = remoteResult.value.groupRatios;
+    }
     if (remoteResult.value.error) {
       errors.push(remoteResult.value.error);
     }
@@ -559,6 +609,7 @@ export async function discoverAllModels(params: {
   return {
     models: combined,
     contexts,
+    ...(groupRatios ? { groupRatios } : {}),
     ...(errors.length > 0 ? { error: errors.join("；") } : {}),
     ...(authStatus ? { authStatus } : {}),
   };

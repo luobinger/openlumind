@@ -48,8 +48,14 @@ const {
 const { ModelsSettingsView } = await import(
   "../src-next/features/models/ModelDialog.tsx"
 );
-const { ModelTable, SendingPage, providerState } = await import(
+const { ModelTable, SendingPage, paneFor, providerState } = await import(
   "../src-next/features/models/ModelPages.tsx"
+);
+const { discoverAllModels, extractGroupRatios, fetchRemoteModels } = await import(
+  "../src-next/features/models/modelDiscovery.ts"
+);
+const { SETTINGS_ITEM_INDEX } = await import(
+  "../src-next/features/settings/settingsItemIndex.ts"
 );
 
 afterEach(() => {
@@ -118,6 +124,7 @@ describe("R01 Step 2: 跨源密钥防泄漏与倍率清空", () => {
     assert.equal(parseOptionalGroupRatio(""), null);
     assert.equal(parseOptionalGroupRatio("   "), null);
     assert.equal(parseOptionalGroupRatio("1.25"), 1.25);
+    assert.equal(parseOptionalGroupRatio("0.335"), 0.335);
     assert.equal(parseOptionalGroupRatio("100"), 100);
     for (const bad of ["0", "-1", "100.01", "abc", "Infinity"]) {
       assert.throws(() => parseOptionalGroupRatio(bad), /整家倍率/);
@@ -171,14 +178,52 @@ describe("R01 Step 2: 跨源密钥防泄漏与倍率清空", () => {
 
 describe("R01 Step 3 & Step 4: 发送方式说明、测试结果状态与防竞态", () => {
   test("发送方式说明明确本机独立版仅直连，ModelTable 暴露 ok/err 测试结果状态属性", () => {
+    const groupRatios = [{ name: "discount", ratio: 0.8 }];
     const sendingRoot = mount(SendingPage, {
       en: false,
       provider: providerState(),
       change: () => {},
       proxy: "",
       setProxy: () => {},
+      groupRatios,
     });
     assert.match(sendingRoot.textContent, /本机独立版.*仅直连|不经过第三方服务器转发/);
+    assert.ok(sendingRoot.querySelector(".cm-group-ratio"), "应保留原版倍率输入框");
+    const ratioButton = sendingRoot.querySelector('[data-group-ratio="0.8"]');
+    assert.equal(ratioButton?.textContent.trim(), "discount ×0.8");
+    assert.equal(ratioButton?.getAttribute("type"), "button");
+    assert.match(readSource("features/models/ModelPages.tsx"), /ratio:String\(group\.ratio\)/);
+
+    const fractionalRoot = mount(SendingPage, {
+      en: false,
+      provider: providerState({ groupRatio: 0.335 }),
+      change: () => {},
+      proxy: "",
+      setProxy: () => {},
+    });
+    const fractionalInput = fractionalRoot.querySelector(".cm-group-ratio");
+    assert.equal(fractionalInput?.getAttribute("value"), "0.335");
+    assert.equal(
+      fractionalInput?.getAttribute("step"),
+      "any",
+      "0.335 是解析器接受的有效倍率，不能被原生 step=.01 的 stepMismatch 拦截",
+    );
+    assert.doesNotMatch(
+      readSource("features/models/ModelPages.tsx"),
+      /type="number"[^>]*step="\.01"/,
+    );
+    assert.doesNotMatch(
+      readSource("features/models/ModelDialog.tsx"),
+      /type="number"[^>]*step="\.01"/,
+    );
+
+    const ratioSearchItem = SETTINGS_ITEM_INDEX.models.find(
+      (entry) => entry.anchor === "models:field:groupRatio",
+    );
+    assert.ok(ratioSearchItem, "设置搜索应保留倍率字段入口");
+    assert.equal(paneFor(ratioSearchItem.anchor), "via");
+    assert.equal(paneFor("models:field:proxy"), "via");
+    assert.equal(paneFor("models:field:baseUrl"), "api");
 
     const tableRoot = mount(ModelTable, {
       en: false,
@@ -207,6 +252,88 @@ describe("R01 Step 3 & Step 4: 发送方式说明、测试结果状态与防竞�
     assert.match(source, /originChangedFromStored/);
     assert.match(source, /shouldClearMovedSecret/);
     assert.match(source, /\/api\/byo\/price-table/);
+  });
+
+  test("分组倍率解析与原版一致，并随中继、网关拉取和本地聚合结果返回", async () => {
+    assert.deepEqual(
+      extractGroupRatios({
+        groups: [
+          { name: "standard", rate_multiplier: "1.25" },
+          { id: "discount", ratio: 0.8 },
+          { name: "from-multiplier", multiplier: 100 },
+          { name: "overflow", ratio: 100.01 },
+          { name: "zero", ratio: 0 },
+          null,
+        ],
+      }),
+      [
+        { name: "standard", ratio: 1.25 },
+        { name: "discount", ratio: 0.8 },
+        { name: "from-multiplier", ratio: 100 },
+      ],
+    );
+    assert.deepEqual(
+      extractGroupRatios({ data: { groups: { discount: 0.75, invalid: -1 } } }),
+      [{ name: "discount", ratio: 0.75 }],
+    );
+
+    const relayPort = {
+      async relayFetchModels() {
+        return {
+          status: 200,
+          headers: {},
+          body: JSON.stringify({
+            data: [{ id: "gpt-parity" }],
+            groups: [{ name: "team", rate_multiplier: 1.5 }],
+          }),
+        };
+      },
+      async listModelsViaGateway() {
+        return {
+          data: [{ id: "gateway-parity" }],
+          groups: [{ name: "gateway-group", ratio: 2 }],
+        };
+      },
+    };
+    const relayed = await fetchRemoteModels(
+      { baseUrl: "https://api.example.com/v1", apiKey: "sk-test" },
+      relayPort,
+    );
+    assert.deepEqual(relayed.groupRatios, [{ name: "team", ratio: 1.5 }]);
+
+    const emptyButRated = await fetchRemoteModels(
+      { baseUrl: "https://api.example.com/v1", apiKey: "sk-test" },
+      {
+        async relayFetchModels() {
+          return {
+            status: 200,
+            headers: {},
+            body: JSON.stringify({
+              data: [],
+              groups: [{ name: "empty-list", multiplier: 0.9 }],
+            }),
+          };
+        },
+      },
+    );
+    assert.equal(emptyButRated.models.length, 0);
+    assert.deepEqual(emptyButRated.groupRatios, [{ name: "empty-list", ratio: 0.9 }]);
+    assert.match(emptyButRated.error ?? "", /没有返回模型/);
+
+    const viaGateway = await fetchRemoteModels(
+      {
+        baseUrl: "https://api.example.com/v1",
+        useStoredCredential: true,
+      },
+      relayPort,
+    );
+    assert.deepEqual(viaGateway.groupRatios, [{ name: "gateway-group", ratio: 2 }]);
+
+    const combined = await discoverAllModels({
+      port: relayPort,
+      remote: { baseUrl: "https://api.example.com/v1", apiKey: "sk-test" },
+    });
+    assert.deepEqual(combined.groupRatios, [{ name: "team", ratio: 1.5 }]);
   });
 });
 

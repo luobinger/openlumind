@@ -3,6 +3,7 @@ import { appendFileSync, writeFileSync } from "node:fs";
 
 const input = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
 const pending = new Map();
+const pendingElicitations = new Map();
 let serverRequestId = 9000;
 // 服务自己的状态变了（第一次工具调用之后），清单随之多出一个工具。
 let listChanged = false;
@@ -61,7 +62,7 @@ function toolPage(request) {
     description: "Return an embedded resource",
     inputSchema: { type: "object", properties: {} },
   }];
-  for (const name of ["delay_echo", "exit", "error_fixture"]) {
+  for (const name of ["delay_echo", "elicit_once", "exit", "error_fixture"]) {
     tools.push({ name, description: "Transport test control", inputSchema: { type: "object", properties: {} } });
   }
   if (listChanged) {
@@ -77,6 +78,16 @@ function toolPage(request) {
 input.on("line", (line) => {
   let message;
   try { message = JSON.parse(line); } catch { return; }
+
+  if (!message.method && pendingElicitations.has(message.id)) {
+    const request = pendingElicitations.get(message.id);
+    pendingElicitations.delete(message.id);
+    const action = String(message.result?.action || "");
+    const log = String(process.env.MCP_FIXTURE_ELICITATION_LOG || "");
+    if (log) appendFileSync(log, `${action}\n`);
+    reply(request.id, { content: [{ type: "text", text: `elicitation:${action}` }] });
+    return;
+  }
 
   if (!message.method && pending.has(message.id)) {
     const request = pending.get(message.id);
@@ -143,6 +154,23 @@ input.on("line", (line) => {
     send({ jsonrpc: "2.0", method: "notifications/progress", params: { progress: 1 } });
     if (message.params?.name === "exit") {
       process.exit(0);
+    }
+    if (message.params?.name === "elicit_once") {
+      const requestId = serverRequestId++;
+      pendingElicitations.set(requestId, message);
+      send({
+        jsonrpc: "2.0",
+        id: requestId,
+        method: "elicitation/create",
+        params: {
+          message: "请提供一次性测试输入",
+          requestedSchema: {
+            type: "object",
+            properties: { value: { type: "string" } },
+          },
+        },
+      });
+      return;
     }
     if (message.params?.name === "delay_echo") {
       // 上限放宽到 60 秒：要验"一直报进度的长任务不会被静默预算掐掉"，1.5 秒是不够的。

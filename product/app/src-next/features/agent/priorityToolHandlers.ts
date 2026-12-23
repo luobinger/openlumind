@@ -93,11 +93,16 @@ export interface DesktopLspIpcPort {
 export interface DesktopMcpServerConfigPort {
   userConfig?(): Promise<{
     path?: string;
+    revision?: string;
     servers?: unknown;
     disabled?: unknown;
     parseError?: string | null;
   }>;
-  saveUserConfig?(args: { text: string; force?: boolean | null }): Promise<string>;
+  saveUserConfig?(args: {
+    text: string;
+    force?: boolean | null;
+    expectedRevision?: string | null;
+  }): Promise<string>;
 }
 
 /**
@@ -174,6 +179,7 @@ export async function handleFsTool(
 
 interface McpUserConfigLike {
   readonly path?: string;
+  readonly revision?: string;
   readonly servers?: unknown;
   readonly disabled?: unknown;
   readonly parseError?: string | null;
@@ -190,6 +196,60 @@ function cloneJsonRecord(value: unknown): Record<string, unknown> {
   } catch {
     return { ...(value as Record<string, unknown>) };
   }
+}
+
+const MCP_CONFIG_CONFLICT = "MCP_CONFIG_CONFLICT";
+const MCP_CONFIG_CAS_ATTEMPTS = 5;
+
+function isMcpConfigConflict(error: unknown): boolean {
+  return String(error instanceof Error ? error.message : error).includes(
+    MCP_CONFIG_CONFLICT,
+  );
+}
+
+function disabledTargetsServer(
+  entry: string,
+  serverName: string,
+  serverNames: readonly string[],
+): boolean {
+  if (entry === serverName) {
+    return true;
+  }
+  if (serverNames.includes(entry)) {
+    return false;
+  }
+  const lowered = entry.toLowerCase();
+  const matches = serverNames.filter((name) => name.toLowerCase() === lowered);
+  return matches.length === 1 && matches[0] === serverName;
+}
+
+function isDisabled(
+  serverName: string,
+  disabled: readonly string[],
+  serverNames: readonly string[],
+): boolean {
+  return disabled.some((entry) =>
+    disabledTargetsServer(entry, serverName, serverNames),
+  );
+}
+
+function removeDisabledForServer(
+  disabled: readonly string[],
+  serverName: string,
+  serverNames: readonly string[],
+): string[] {
+  const lowered = serverName.toLowerCase();
+  return disabled.filter((entry) => {
+    if (disabledTargetsServer(entry, serverName, serverNames)) {
+      return false;
+    }
+    if (entry.toLowerCase() !== lowered) {
+      return true;
+    }
+    return serverNames.some(
+      (name) => name !== serverName && name.toLowerCase() === lowered,
+    );
+  });
 }
 
 /**
@@ -218,7 +278,6 @@ export async function handleMcpServerConfigTool(
   const parseError = typeof cfg.parseError === "string" && cfg.parseError.trim() ? cfg.parseError : null;
 
   if (action === "list") {
-    const off = new Set(disabled.map((item) => item.toLowerCase()));
     const names = Object.keys(servers).sort();
     const lines = names.map((name) => {
       const entry = asPlainRecord(servers[name]) ?? {};
@@ -227,7 +286,7 @@ export async function handleMcpServerConfigTool(
       const command = typeof entry.command === "string" ? entry.command : "";
       const how = url || [command, ...args].filter(Boolean).join(" ");
       const meta = asPlainRecord(entry.__openlumind) ?? {};
-      const marks = [off.has(name.toLowerCase()) ? "已停用" : "已启用"];
+      const marks = [isDisabled(name, disabled, names) ? "已停用" : "已启用"];
       if (String(meta.approve ?? "").toLowerCase() === "ask") marks.push("每次调用先问用户");
       if (String(meta.addedBy ?? "") === "agent") marks.push("由 Agent 添加");
       return `- ${name}: ${how || "(没写命令/URL)"} [${marks.join("、")}]`;
@@ -260,12 +319,8 @@ export async function handleMcpServerConfigTool(
   const name = pickStr(h.raw, "name");
   if (!name) return makeInvalidArgumentsReceipt(h.operationId, h.toolName, h.call, "missing required argument: name");
 
-  const save = async (nextServers: Record<string, unknown>, nextDisabled: string[]) => {
-    const doc: Record<string, unknown> = { mcpServers: nextServers };
-    if (nextDisabled.length > 0) doc.disabled = nextDisabled;
-    return await mcp.saveUserConfig!({ text: JSON.stringify(doc, null, 2), force: null });
-  };
-
+  let entry: Record<string, unknown> | null = null;
+  let existed = false;
   if (action === "add") {
     const command = pickStr(h.raw, "command");
     const url = pickStr(h.raw, "url");
@@ -277,7 +332,7 @@ export async function handleMcpServerConfigTool(
         "mcp_server add requires exactly one of command or url",
       );
     }
-    const entry: Record<string, unknown> = url
+    entry = url
       ? { url }
       : {
           command,
@@ -289,64 +344,183 @@ export async function handleMcpServerConfigTool(
     if (env && Object.keys(env).length > 0) entry.env = env;
     // 与 Legacy 一致：Agent 新增的服务默认每次调用先问用户，并标记来源。
     entry.__openlumind = { approve: "ask", addedBy: "agent" };
-    const existed = Object.prototype.hasOwnProperty.call(servers, name);
-    const nextServers = { ...servers, [name]: entry };
-    try {
-      const savedPath = await save(nextServers, disabled);
-      return h.ok(
-        `${existed ? "已覆盖" : "已加入"}服务「${name}」（写在 ${savedPath || cfgPath}）。它的工具下一轮才会进入注册表；每次调用它的工具会先询问用户。`,
-        { mutated: true, raw: { command: "mcp_save_user_config", path: savedPath || cfgPath, name, existed } },
-      );
-    } catch (error) {
-      return h.fail("MCP_CONFIG_WRITE_FAILED", `写你的 MCP 配置失败：${String(error)}`, { attempted: true });
-    }
+    existed = Object.prototype.hasOwnProperty.call(servers, name);
   }
 
-  if (action === "remove") {
-    if (!Object.prototype.hasOwnProperty.call(servers, name)) {
+  if (
+    action === "remove" &&
+    !Object.prototype.hasOwnProperty.call(servers, name)
+  ) {
+    return h.fail(
+      "MCP_SERVER_NOT_FOUND",
+      `你自己的配置里没有「${name}」。仓库自带的服务不由这个工具删——它们跟着 git 仓库来，要停用请用 action=disable。`,
+      { attempted: false },
+    );
+  }
+
+  for (let attempt = 1; attempt <= MCP_CONFIG_CAS_ATTEMPTS; attempt += 1) {
+    let current: McpUserConfigLike;
+    try {
+      current = ((await mcp.userConfig()) ?? {}) as McpUserConfigLike;
+    } catch (error) {
       return h.fail(
-        "MCP_SERVER_NOT_FOUND",
-        `你自己的配置里没有「${name}」。仓库自带的服务不由这个工具删——它们跟着 git 仓库来，要停用请用 action=disable。`,
+        "MCP_CONFIG_READ_FAILED",
+        `读取用户 MCP 配置失败：${String(error)}`,
+        { attempted: true },
+      );
+    }
+    const currentServers = cloneJsonRecord(current.servers);
+    const currentDisabled = Array.isArray(current.disabled)
+      ? current.disabled.map((item) => String(item ?? "").trim()).filter(Boolean)
+      : [];
+    const currentPath =
+      typeof current.path === "string" && current.path.trim()
+        ? current.path
+        : cfgPath;
+    const currentParseError =
+      typeof current.parseError === "string" && current.parseError.trim()
+        ? current.parseError
+        : null;
+    if (currentParseError) {
+      return h.fail(
+        "MCP_CONFIG_PARSE_ERROR",
+        `磁盘上的 mcp.json 存在解析错误，已拒绝覆盖写入以免丢失配置：${currentParseError}`,
         { attempted: false },
       );
     }
-    const nextServers = { ...servers };
-    delete nextServers[name];
+
+    const serverNames = Object.keys(currentServers);
+    let nextServers = currentServers;
+    let nextDisabled = currentDisabled;
+    let changed = true;
+
+    if (action === "add") {
+      const caseCollision = serverNames.find(
+        (serverName) =>
+          serverName !== name && serverName.toLowerCase() === name.toLowerCase(),
+      );
+      if (caseCollision) {
+        return h.fail(
+          "MCP_CONFIG_NAME_CONFLICT",
+          `服务「${name}」与现有服务「${caseCollision}」仅大小写不同，已拒绝创建重复服务。`,
+          { attempted: false },
+        );
+      }
+      if (!existed && Object.prototype.hasOwnProperty.call(currentServers, name)) {
+        return h.fail(
+          "MCP_CONFIG_CONFLICT",
+          `服务「${name}」在你读取后被另一个操作创建，已拒绝覆盖。`,
+          { attempted: true },
+        );
+      }
+      nextServers = { ...currentServers, [name]: entry! };
+    } else if (action === "remove") {
+      if (!Object.prototype.hasOwnProperty.call(currentServers, name)) {
+        return h.fail(
+          "MCP_SERVER_NOT_FOUND",
+          `服务「${name}」已被另一个操作删除。`,
+          { attempted: true },
+        );
+      }
+      nextServers = { ...currentServers };
+      delete nextServers[name];
+      nextDisabled = removeDisabledForServer(
+        currentDisabled,
+        name,
+        serverNames,
+      );
+    } else {
+      const wantDisabled = action === "disable";
+      const present = isDisabled(name, currentDisabled, serverNames);
+      if (present === wantDisabled) {
+        return h.ok(
+          `服务「${name}」已经是${wantDisabled ? "停用" : "启用"}状态（${currentPath}）。`,
+          {
+            mutated: false,
+            raw: {
+              command: "mcp_save_user_config",
+              path: currentPath,
+              name,
+              changed: false,
+            },
+          },
+        );
+      }
+      nextDisabled = wantDisabled
+        ? [...currentDisabled, name]
+        : removeDisabledForServer(currentDisabled, name, serverNames);
+    }
+
+    const doc: Record<string, unknown> = { mcpServers: nextServers };
+    if (nextDisabled.length > 0) doc.disabled = nextDisabled;
+    const revision =
+      typeof current.revision === "string" && current.revision.trim()
+        ? current.revision.trim()
+        : null;
+    let savedPath: string;
     try {
-      const savedPath = await save(nextServers, disabled);
-      return h.ok(`已从 ${savedPath || cfgPath} 删掉服务「${name}」。已经连上的进程要到下次启动才完全退出。`, {
-        mutated: true,
-        raw: { command: "mcp_save_user_config", path: savedPath || cfgPath, name },
+      savedPath = await mcp.saveUserConfig!({
+        text: JSON.stringify(doc, null, 2),
+        force: null,
+        ...(revision ? { expectedRevision: revision } : {}),
       });
     } catch (error) {
-      return h.fail("MCP_CONFIG_WRITE_FAILED", `写你的 MCP 配置失败：${String(error)}`, { attempted: true });
+      if (isMcpConfigConflict(error) && attempt < MCP_CONFIG_CAS_ATTEMPTS) {
+        continue;
+      }
+      return h.fail(
+        isMcpConfigConflict(error) ? "MCP_CONFIG_CONFLICT" : "MCP_CONFIG_WRITE_FAILED",
+        isMcpConfigConflict(error)
+          ? `MCP 配置并发冲突重试耗尽：${String(error)}`
+          : `写你的 MCP 配置失败：${String(error)}`,
+        { attempted: true },
+      );
     }
-  }
 
-  // enable / disable：只改 disabled 清单，不碰任何服务条目。
-  const wantDisabled = action === "disable";
-  const lowered = name.toLowerCase();
-  const present = disabled.some((item) => item.toLowerCase() === lowered);
-  const nextDisabled = wantDisabled
-    ? present
-      ? disabled
-      : [...disabled, name]
-    : disabled.filter((item) => item.toLowerCase() !== lowered);
-  if (present === wantDisabled) {
-    return h.ok(`服务「${name}」已经是${wantDisabled ? "停用" : "启用"}状态（${cfgPath}）。`, {
-      mutated: false,
-      raw: { command: "mcp_save_user_config", path: cfgPath, name, changed: false },
-    });
+    if (action === "add") {
+      return h.ok(
+        `${existed ? "已覆盖" : "已加入"}服务「${name}」（写在 ${savedPath || currentPath}）。它的工具下一轮才会进入注册表；每次调用它的工具会先询问用户。`,
+        {
+          mutated: true,
+          raw: {
+            command: "mcp_save_user_config",
+            path: savedPath || currentPath,
+            name,
+            existed,
+          },
+        },
+      );
+    }
+    if (action === "remove") {
+      return h.ok(
+        `已从 ${savedPath || currentPath} 删掉服务「${name}」。已经连上的进程要到下次启动才完全退出。`,
+        {
+          mutated: true,
+          raw: {
+            command: "mcp_save_user_config",
+            path: savedPath || currentPath,
+            name,
+          },
+        },
+      );
+    }
+    const wantDisabled = action === "disable";
+    return h.ok(
+      `服务「${name}」已${wantDisabled ? "停用" : "启用"}（写在 ${savedPath || currentPath} 的 disabled 清单）。下一轮生效。`,
+      {
+        mutated: true,
+        raw: {
+          command: "mcp_save_user_config",
+          path: savedPath || currentPath,
+          name,
+          changed,
+        },
+      },
+    );
   }
-  try {
-    const savedPath = await save(servers, nextDisabled);
-    return h.ok(`服务「${name}」已${wantDisabled ? "停用" : "启用"}（写在 ${savedPath || cfgPath} 的 disabled 清单）。下一轮生效。`, {
-      mutated: true,
-      raw: { command: "mcp_save_user_config", path: savedPath || cfgPath, name, changed: true },
-    });
-  } catch (error) {
-    return h.fail("MCP_CONFIG_WRITE_FAILED", `写你的 MCP 配置失败：${String(error)}`, { attempted: true });
-  }
+  return h.fail("MCP_CONFIG_CONFLICT", "MCP 配置并发冲突重试耗尽。", {
+    attempted: true,
+  });
 }
 
 /**

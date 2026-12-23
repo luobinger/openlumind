@@ -47,6 +47,7 @@ import { useQuickMenuPosition } from "./modelQuickMenuPosition";
 import {
   STORED_IN_VAULT_PLACEHOLDER,
   type DiscoveredModelEntry,
+  type GroupRatioEntry,
   type ModelDefinition,
 } from "./types";
 
@@ -159,6 +160,7 @@ function ModelsWorkspaceContent({
   const [providerChanged,setProviderChanged] = useState(false);
   const [prices,setPrices] = useState<Prices>({});
   const [results,setResults] = useState<Record<string,string>>({});
+  const [groupRatios,setGroupRatios] = useState<readonly GroupRatioEntry[]>([]);
   const [revision,setRevision] = useState(0);
   const pages = useRef<HTMLDivElement>(null);
   useEffect(() => { pages.current?.scrollTo(0,0); }, [pane]);
@@ -230,6 +232,7 @@ function ModelsWorkspaceContent({
     if ("baseUrl" in values || "protocol" in values || "apiKey" in values || "proxy" in values) {
       bumpRequestGen();
       setDiscoveredList([]);
+      setGroupRatios([]);
     }
     setResults({});
     setForm((prev) => ({ ...prev, ...values }));
@@ -250,6 +253,7 @@ function ModelsWorkspaceContent({
     setShowSecret(false);
     setErrors({});
     setDiscoveredList([]);
+    setGroupRatios([]);
     setStatusMessage(null);
     setConfirmDeleteId(null);
     setConfirmDeleteGroup(false);
@@ -502,6 +506,7 @@ function ModelsWorkspaceContent({
     if (!validEndpoint()) return;
     const reqGen = bumpRequestGen();
     setDiscoveredList([]);
+    setGroupRatios([]);
     setDiscovering(true);
     setStatusMessage(null);
     try {
@@ -523,6 +528,7 @@ function ModelsWorkspaceContent({
         discoveryPort,
       );
       if (!isCurrentRequest(reqGen)) return;
+      setGroupRatios(result.groupRatios ?? []);
       if (result.error) {
         setStatusMessage({ tone: "err", text: result.error });
         return;
@@ -755,7 +761,7 @@ function ModelsWorkspaceContent({
           </section>
           <section data-pane="via" hidden={pane !== "via"}>
             <SendingPage en={en} provider={provider} change={value => {setProvider(value);setProviderChanged(true);}}
-              proxy={form.proxy} setProxy={proxy => patch({proxy})}/>
+              proxy={form.proxy} setProxy={proxy => patch({proxy})} groupRatios={groupRatios}/>
           </section>
           <section data-pane="models" hidden={pane !== "models"}>
             <ModelTable key={revision} en={en} value={form.displayName} update={displayName => patch({displayName})}
@@ -779,7 +785,7 @@ function ModelsWorkspaceContent({
               </details>;
             })}
             <div className="cm-box">
-              <label>{en ? "Multiplier" : "整家倍率"}<input type="number" min=".01" max="100" step=".01" placeholder={en ? "Auto" : "自动"}
+              <label>{en ? "Multiplier" : "整家倍率"}<input type="number" min=".01" max="100" step="any" placeholder={en ? "Auto" : "自动"}
                 value={provider.ratio} onChange={e => {setProvider({...provider,ratio:e.target.value});setProviderChanged(true);}}/></label>
               {([["id","模型 ID","Model ID","id"],["upstreamModel","上游模型 ID","Upstream model ID","upstreamModel"],
                  ["reportedContext","上下文窗口","Context window","context"]] as const).map(([key,zh,english,anchor]) =>

@@ -155,6 +155,29 @@ export function createRuntimeReaIpcPort(): ReaIpcPort {
       };
       return { ...previewState };
     },
+    async updateSettingsTransactional(patch) {
+      previewState = {
+        ...previewState,
+        compliance_accepted_version:
+          patch.compliance_accepted_version ?? previewState.compliance_accepted_version,
+        require_confirm_non_readonly:
+          patch.require_confirm_non_readonly ?? previewState.require_confirm_non_readonly,
+        auto_disable_on_exit:
+          patch.auto_disable_on_exit ?? previewState.auto_disable_on_exit,
+        active_session_dirty:
+          patch.active_session_dirty ?? previewState.active_session_dirty,
+        source_mode: patch.source_mode ?? previewState.source_mode,
+        custom_entry_path: patch.custom_entry_path ?? previewState.custom_entry_path,
+        pinned_version: patch.pinned_version ?? previewState.pinned_version,
+      };
+      if (previewState.enabled && patch.auto_disable_on_exit != null) {
+        previewState.active_session_dirty = previewState.auto_disable_on_exit;
+      }
+      if (previewState.enabled && previewState.auto_disable_on_exit) {
+        previewState.active_session_dirty = true;
+      }
+      return { state: { ...previewState }, warning: null };
+    },
     async probeEnv() {
       return {
         node_supported: false,
@@ -217,7 +240,7 @@ export function createRuntimeMcpIpcPort(): McpIpcPort {
     new Error("非 Tauri 桌面环境无法操作本地 MCP 服务，请在 OpenLumind 桌面端中使用。");
   return {
     async userConfig() {
-      return { path: "", servers: {}, disabled: [] };
+      return { path: "", revision: "missing", servers: {}, disabled: [] };
     },
     async saveUserConfig() {
       throw unavailable();

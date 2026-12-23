@@ -108,7 +108,11 @@ export interface GeneralSettingsPort {
   readonly saveUiLanguage?: (language: UiLanguage) => Promise<unknown>;
   readonly readCountry?: () => Promise<unknown>;
   readonly getProxyStatus?: () => Promise<ProxyStatus>;
-  readonly setSystemProxy?: (args: { enable: boolean; port: number }) => Promise<void>;
+  readonly setSystemProxy?: (args: {
+    enable: boolean;
+    port: number;
+    generation: number;
+  }) => Promise<void>;
   readonly onChange?: (next: GeneralSettingsState) => void;
 }
 

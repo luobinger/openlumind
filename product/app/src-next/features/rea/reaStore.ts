@@ -13,6 +13,7 @@ import type {
   ReaInstallResult,
   ReaModulePatch,
   ReaModuleState,
+  ReaTransitionResult,
 } from "../../core/ipc";
 import { DisposableStore, type Disposable } from "../../shared/disposable";
 import {
@@ -52,8 +53,22 @@ export interface ReaIpcPort {
   installManaged(args?: { version?: string | null }): Promise<ReaInstallResult>;
   uninstallManaged(): Promise<void>;
   runDoctor(args?: { customEntry?: string | null }): Promise<ReaDoctorReport>;
+  setEnabledTransactional?(args: {
+    enabled: boolean;
+    acceptCompliance?: boolean | null;
+    nodePath?: string | null;
+    entryPath?: string | null;
+    skillText?: string | null;
+  }): Promise<ReaTransitionResult>;
+  updateSettingsTransactional?(
+    patch: ReaModulePatch,
+  ): Promise<ReaTransitionResult>;
   getMcpUserConfig?(): Promise<McpUserConfig>;
-  saveMcpUserConfig?(args: { text: string; force?: boolean | null }): Promise<string>;
+  saveMcpUserConfig?(args: {
+    text: string;
+    force?: boolean | null;
+    expectedRevision?: string | null;
+  }): Promise<string>;
   disconnectMcp?(args: { name: string; root: string }): Promise<void>;
   rediscoverMcp?(args: { name: string; root: string }): Promise<unknown>;
   writeSkillFile?(args: { name: string; rel: string; text: string }): Promise<string>;
@@ -68,6 +83,9 @@ export function createDefaultReaIpcPort(): ReaIpcPort {
     installManaged: (args) => ipc.reaModule.reaInstallManaged(args),
     uninstallManaged: () => ipc.reaModule.reaUninstallManaged(),
     runDoctor: (args) => ipc.reaModule.reaRunDoctor(args),
+    setEnabledTransactional: (args) => ipc.reaModule.setEnabled(args),
+    updateSettingsTransactional: (patch) =>
+      ipc.reaModule.updateSettings({ patch }),
     getMcpUserConfig: () => ipc.mcp.userConfig(),
     saveMcpUserConfig: (args) => ipc.mcp.saveUserConfig(args),
     disconnectMcp: (args) => ipc.mcp.disconnect(args),
@@ -217,41 +235,22 @@ function buildReaServerEntry(opts: {
   };
 }
 
-function mergeReaIntoMcpConfig(
-  userConfig: McpUserConfig,
-  opts: { nodePath: string; entryPath: string; requireConfirmNonReadonly: boolean },
-): { mcpServers: Record<string, unknown>; disabled: string[] } {
-  const rawServers = userConfig.servers;
-  const servers: Record<string, unknown> =
-    rawServers && typeof rawServers === "object" && !Array.isArray(rawServers)
-      ? { ...(rawServers as Record<string, unknown>) }
-      : {};
-  const rawDisabled = Array.isArray(userConfig.disabled) ? userConfig.disabled : [];
-  const disabled = rawDisabled
-    .map((item) => String(item ?? "").trim())
-    .filter((name) => name.length > 0 && name.toLowerCase() !== REA_SERVER_NAME);
-
-  servers[REA_SERVER_NAME] = buildReaServerEntry(opts);
-  return { mcpServers: servers, disabled };
+function readMcpConfigError(userConfig: McpUserConfig | null | undefined): string {
+  if (!userConfig || typeof userConfig !== "object") {
+    return "";
+  }
+  const raw = userConfig as unknown as Record<string, unknown>;
+  const camel = typeof raw.parseError === "string" ? raw.parseError.trim() : "";
+  const snake = typeof raw.parse_error === "string" ? raw.parse_error.trim() : "";
+  return camel || snake;
 }
 
-function disableReaInMcpConfig(userConfig: McpUserConfig): {
-  mcpServers: Record<string, unknown>;
-  disabled: string[];
-} {
-  const rawServers = userConfig.servers;
-  const servers: Record<string, unknown> =
-    rawServers && typeof rawServers === "object" && !Array.isArray(rawServers)
-      ? { ...(rawServers as Record<string, unknown>) }
-      : {};
-  const rawDisabled = Array.isArray(userConfig.disabled) ? userConfig.disabled : [];
-  const disabled = rawDisabled.map((item) => String(item ?? "").trim()).filter(Boolean);
-  const hasRea = Object.keys(servers).some((k) => k.toLowerCase() === REA_SERVER_NAME);
-  const alreadyDisabled = disabled.some((k) => k.toLowerCase() === REA_SERVER_NAME);
-  if (hasRea && !alreadyDisabled) {
-    disabled.push(REA_SERVER_NAME);
-  }
-  return { mcpServers: servers, disabled };
+function brokenMcpConfigMessage(parseError: string, consequence: string): string {
+  return `~/.openlumind/mcp.json 当前存在语法错误（${parseError}）；${consequence}。本次未覆盖原文件。`;
+}
+
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
 }
 
 export interface ReaStore extends Disposable {
@@ -428,26 +427,60 @@ export function createReaStore(port: ReaIpcPort = createDefaultReaIpcPort()): Re
     }
   }
 
-  async function setSourceMode(mode: "managed" | "custom", customEntryPath?: string): Promise<ReaModuleState> {
-    const patch: ReaModulePatch = {
-      source_mode: mode,
-      ...(customEntryPath !== undefined ? { custom_entry_path: customEntryPath } : {}),
-    };
-    const next = await port.saveState(patch);
-    setState({ moduleState: next, error: null });
-    return next;
+  async function applySettingsTransaction(
+    patch: ReaModulePatch,
+    subject: string,
+  ): Promise<ReaModuleState> {
+    if (!port.updateSettingsTransactional) {
+      throw new Error(
+        `当前后端不支持 ${subject} 原子同步，已拒绝分步写入 REA 状态与 MCP 配置。`,
+      );
+    }
+    try {
+      const transition = await port.updateSettingsTransactional(patch);
+      setState({
+        moduleState: transition.state,
+        error: transition.warning ?? null,
+      });
+      return transition.state;
+    } catch (err) {
+      const message = errorMessage(err);
+      setState({ error: message });
+      throw err;
+    }
   }
 
-  async function setConfirmPolicy(requireConfirmNonReadonly: boolean): Promise<ReaModuleState> {
-    const next = await port.saveState({ require_confirm_non_readonly: requireConfirmNonReadonly });
-    setState({ moduleState: next, error: null });
-    return next;
+  async function setSourceMode(
+    mode: "managed" | "custom",
+    customEntryPath?: string,
+  ): Promise<ReaModuleState> {
+    return applySettingsTransaction(
+      {
+        source_mode: mode,
+        ...(customEntryPath !== undefined
+          ? { custom_entry_path: customEntryPath }
+          : {}),
+      },
+      "运行来源设置",
+    );
   }
 
-  async function setAutoDisableOnExit(autoDisableOnExit: boolean): Promise<ReaModuleState> {
-    const next = await port.saveState({ auto_disable_on_exit: autoDisableOnExit });
-    setState({ moduleState: next, error: null });
-    return next;
+  async function setConfirmPolicy(
+    requireConfirmNonReadonly: boolean,
+  ): Promise<ReaModuleState> {
+    return applySettingsTransaction(
+      { require_confirm_non_readonly: requireConfirmNonReadonly },
+      "分级审批策略",
+    );
+  }
+
+  async function setAutoDisableOnExit(
+    autoDisableOnExit: boolean,
+  ): Promise<ReaModuleState> {
+    return applySettingsTransaction(
+      { auto_disable_on_exit: autoDisableOnExit },
+      "退出自动关闭策略",
+    );
   }
 
   async function enable(options?: { acceptCompliance?: boolean; workspaceRoot?: string }): Promise<ReaModuleState> {
@@ -465,47 +498,65 @@ export function createReaStore(port: ReaIpcPort = createDefaultReaIpcPort()): Re
       if (!resolved.ok) {
         throw new Error(resolved.error);
       }
+      if (!port.setEnabledTransactional) {
+        throw new Error(
+          "当前后端不支持 REA 原子启用，已拒绝分步写入 MCP、Skill 与模块状态。",
+        );
+      }
 
-      if (port.getMcpUserConfig && port.saveMcpUserConfig) {
+      let mcpConfigParseError = "";
+      if (port.getMcpUserConfig) {
         const currentCfg = await port.getMcpUserConfig();
-        const merged = mergeReaIntoMcpConfig(currentCfg, {
-          nodePath: resolved.nodePath,
-          entryPath: resolved.entryPath,
-          requireConfirmNonReadonly: state.moduleState.require_confirm_non_readonly,
-        });
-        await port.saveMcpUserConfig({ text: JSON.stringify(merged, null, 2), force: true });
+        mcpConfigParseError = readMcpConfigError(currentCfg);
+        if (mcpConfigParseError) {
+          throw new Error(
+            brokenMcpConfigMessage(
+              mcpConfigParseError,
+              "已阻止启用 REA，请修复文件后重试",
+            ),
+          );
+        }
       }
 
-      if (port.writeSkillFile) {
-        await port.writeSkillFile({
-          name: REA_SKILL_NAME,
-          rel: "SKILL.md",
-          text: REA_SKILL_TEMPLATE,
-        });
-      }
-
-      const saved = await port.saveState({
+      const transition = await port.setEnabledTransactional({
         enabled: true,
-        compliance_accepted_version: REA_COMPLIANCE_VERSION,
-        active_session_dirty: true,
+        acceptCompliance: accepted,
+        nodePath: resolved.nodePath,
+        entryPath: resolved.entryPath,
+        skillText: REA_SKILL_TEMPLATE,
       });
-
-      if (port.rediscoverMcp) {
-        await port.rediscoverMcp({
-          name: REA_SERVER_NAME,
-          root: options?.workspaceRoot || "",
-        });
-      }
+      const saved = transition.state;
 
       setState({
         moduleState: saved,
-        skillInjected: true,
+        skillInjected: Boolean(saved.enabled),
+        error: transition.warning ?? null,
+      });
+
+      let rediscoverWarning: string | null = null;
+      if (port.rediscoverMcp) {
+        try {
+          await port.rediscoverMcp({
+            name: REA_SERVER_NAME,
+            root: options?.workspaceRoot || "",
+          });
+        } catch (err) {
+          rediscoverWarning = `REA 已启用并保存，但 MCP 重连接失败：${errorMessage(err)}。修复 MCP 配置后可重新开启以重试连接。`;
+        }
+      }
+      const warnings = [transition.warning, rediscoverWarning].filter(
+        (item): item is string => Boolean(item),
+      );
+
+      setState({
+        moduleState: saved,
+        skillInjected: Boolean(saved.enabled),
         toggling: false,
-        error: null,
+        error: warnings.length > 0 ? warnings.join("；") : null,
       });
       return saved;
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = errorMessage(err);
       setState({ toggling: false, error: message });
       throw err;
     }
@@ -514,27 +565,32 @@ export function createReaStore(port: ReaIpcPort = createDefaultReaIpcPort()): Re
   async function disable(workspaceRoot = ""): Promise<ReaModuleState> {
     setState({ toggling: true, error: null });
     try {
-      if (port.disconnectMcp) {
-        await port.disconnectMcp({ name: REA_SERVER_NAME, root: workspaceRoot }).catch(() => {});
+      if (!port.setEnabledTransactional) {
+        throw new Error(
+          "当前后端不支持 REA 原子停用，已拒绝分步写入 MCP、Skill 与模块状态。",
+        );
       }
-      if (port.getMcpUserConfig && port.saveMcpUserConfig) {
-        const currentCfg = await port.getMcpUserConfig();
-        const updated = disableReaInMcpConfig(currentCfg);
-        await port.saveMcpUserConfig({ text: JSON.stringify(updated, null, 2), force: true });
-      }
-      if (port.deleteSkill) {
-        await port.deleteSkill({ name: REA_SKILL_NAME }).catch(() => "");
-      }
-      const saved = await port.saveState({
+      const transition = await port.setEnabledTransactional({
         enabled: false,
-        active_session_dirty: false,
       });
+      const saved = transition.state;
+      let disconnectWarning: string | null = null;
+      if (port.disconnectMcp) {
+        try {
+          await port.disconnectMcp({ name: REA_SERVER_NAME, root: workspaceRoot });
+        } catch (err) {
+          disconnectWarning = `REA 已关闭并保存，但旧 MCP 会话断开失败：${errorMessage(err)}。`;
+        }
+      }
+      const warnings = [transition.warning, disconnectWarning].filter(
+        (item): item is string => Boolean(item),
+      );
       setState({
         moduleState: saved,
-        skillInjected: false,
+        skillInjected: Boolean(saved.enabled),
         toggling: false,
-        turnToolSync: createTurnToolSyncState(),
-        error: null,
+        ...(!saved.enabled ? { turnToolSync: createTurnToolSyncState() } : {}),
+        error: warnings.length > 0 ? warnings.join("；") : null,
       });
       return saved;
     } catch (err) {

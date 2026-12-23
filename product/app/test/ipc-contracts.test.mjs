@@ -11,12 +11,12 @@ import { verifyIpcContracts } from "../scripts/verify-ipc-contracts.mjs";
 const APP_ROOT = fileURLToPath(new URL("../", import.meta.url));
 const IPC_DIR = join(APP_ROOT, "src-next", "core", "ipc");
 
-test("verifyIpcContracts passes with 100% coverage across 557 commands and 77 modules", () => {
+test("verifyIpcContracts passes with 100% coverage across 559 commands and 77 modules", () => {
   const result = verifyIpcContracts();
   assert.equal(result.ok, true, `Expected ok, got errors: ${result.errors.join("; ")}`);
-  assert.equal(result.stats.totalCommands, 557);
+  assert.equal(result.stats.totalCommands, 559);
   assert.equal(result.stats.topModuleCount, 77);
-  assert.equal(result.domainCommandCount, 557);
+  assert.equal(result.domainCommandCount, 559);
 });
 
 test("Tauri 2 rename_all rules convert camelCase by default and preserve snake_case when requested", () => {
@@ -30,7 +30,7 @@ test("typed SDK dispatches exact command names, camelCase payload keys, and wrap
   const ipcMod = await tsImport("../src-next/core/ipc/index.ts", import.meta.url);
   const { createIpcClient, invokeCommand, IpcError, IPC_COMMAND_SPECS, IPC_COMMAND_COUNT, IPC_MODULE_COUNT } = ipcMod;
 
-  assert.equal(IPC_COMMAND_COUNT, 557);
+  assert.equal(IPC_COMMAND_COUNT, 559);
   assert.equal(IPC_MODULE_COUNT, 77);
   assert.deepEqual(IPC_COMMAND_SPECS.chat_mirror_write.params, ["part", "savedAt", "body"]);
   assert.deepEqual(IPC_COMMAND_SPECS.chat_mirror_write.requiredParams, ["part", "body"]);
