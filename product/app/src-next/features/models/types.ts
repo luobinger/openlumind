@@ -9,7 +9,13 @@ export type ModelSource = "managed" | "custom" | "local";
 
 export const STORED_IN_VAULT_PLACEHOLDER = "[STORED_IN_VAULT]" as const;
 
-export interface ModelDefinition {
+export interface ModelOptions {
+  readonly routing?: {allow_fallbacks: boolean; data_collection: "deny" | "allow"; order: string[]};
+  readonly advisor?: boolean;
+  readonly price?: {in: number; out: number; cacheRead?: number; cacheWrite?: number} | null;
+}
+
+export interface ModelDefinition extends ModelOptions {
   readonly id: string;
   readonly provider: string;
   readonly displayName: string;
@@ -49,7 +55,7 @@ export interface PersistedModelRegistryCache {
   readonly models: readonly PersistedModelSnapshot[];
 }
 
-export interface ModelInput {
+export interface ModelInput extends ModelOptions {
   readonly id?: string;
   readonly provider?: string;
   readonly displayName: string;

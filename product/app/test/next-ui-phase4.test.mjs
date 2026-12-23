@@ -64,7 +64,7 @@ const {
   EMPTY_MODEL_FORM,
   applyDiscoveredModelToForm,
   formatModelSavedMessage,
-  modelInputFromForm,
+  modelInputFromForm, modelBatchFromForm, toggleModelName,
   modelToFormState,
 } = await import("../src-next/features/models/modelForm.ts");
 const { ModelsSettingsView } = await import(
@@ -320,6 +320,39 @@ describe("U4 模型字段与网关同步", () => {
     assert.equal(cleared.apiKey, STORED_IN_VAULT_PLACEHOLDER);
   });
 
+  // 同名模型可能分别走两个端点，选择器必须保留独立 ID，旧中文 ID 编辑不能丢失。
+  test("批量加入去重、跨组不覆盖、编辑保留已有选择器", () => {
+    const existing = [{id:"custom:a-b"},{id:"custom:中文"}];
+    const form = {...EMPTY_MODEL_FORM, displayName:"a/b；a-b，中文; a/b", group:"一组"};
+    const rows = modelBatchFromForm(form,existing);
+    assert.deepEqual(rows.map(row => row.displayName),["a/b","a-b","中文"]);
+    assert.equal(new Set(rows.map(row => row.id)).size,3);
+    assert.ok(rows.every(row => row.id !== "a-b" && /^[ -~]+$/.test(row.id)));
+    assert.equal(modelBatchFromForm({...form,editingId:"custom:中文"},existing)[0].id,"custom:中文");
+    assert.equal(toggleModelName("手填, other","other"),"手填");
+    assert.throws(() => modelBatchFromForm({...form,id:"a-b"},existing),/已存在/);
+  });
+
+  test("未填模型 ID 时从中文显示名生成稳定 ASCII ID", () => {
+    const base = {
+      ...EMPTY_MODEL_FORM,
+      displayName: "Agent自定义回归",
+      baseUrl: "http://127.0.0.1:3425/v1",
+    };
+    const first = modelInputFromForm(base);
+    const second = modelInputFromForm(base);
+    assert.match(first.id, /^Agent-[0-9a-f]{8}$/);
+    assert.equal(first.id, second.id);
+    assert.equal(/[^\x00-\x7F]/.test(first.id), false);
+
+    const ascii = modelInputFromForm({
+      ...EMPTY_MODEL_FORM,
+      displayName: "DeepSeek V4",
+      baseUrl: "https://api.example.com/v1",
+    });
+    assert.equal(ascii.id, "DeepSeek-V4");
+  });
+
   test("网关保存 payload 携带分组/上游模型/代理，并能显式发送空串清空", async () => {
     const storage = new MemoryStorage();
     const store = new ModelStore({ storage, vaultPort: createMemoryModelVaultPort() });
@@ -384,6 +417,20 @@ describe("U4 模型字段与网关同步", () => {
 });
 
 describe("U4 已存密钥发现", () => {
+  // relay-fetch 只接受 HTTPS，回环 HTTP 需要走专用模型列表入口。
+  test("本机 HTTP 空密钥能直接拉取模型，不能发送占位密钥", async () => {
+    const baseUrl="http://127.0.0.1:3425/v1";
+    const result=await fetchRemoteModels({baseUrl,apiKey:""},{
+      async relayFetchModels(){throw new Error("HTTP 不走 HTTPS 中继");},
+      async listModelsViaGateway(headers){
+        assert.equal(headers.byoBase,baseUrl);
+        assert.equal(headers.byoKey,undefined);
+        return {data:[{id:"provider/model"}]};
+      }
+    });
+    assert.deepEqual(result.models.map(m=>m.id),["provider/model"]);
+  });
+
   test("已存密钥走网关 /v1/models 并只发送占位符，不泄露明文", async () => {
     const received = [];
     const gateway = {
@@ -517,7 +564,7 @@ describe("U4 模型交互安全", () => {
     assert.match(cleared, /已清空密钥/);
   });
 
-  test("错误状态用 role=alert 呈现；删除需二次确认且保存/删除/选择互斥防重复", () => {
+  test("错误状态用 role=alert 呈现", () => {
     const store = new ModelStore({
       storage: new MemoryStorage(),
       vaultPort: createMemoryModelVaultPort(),
@@ -532,13 +579,7 @@ describe("U4 模型交互安全", () => {
       store.dispose();
     }
 
-    const dialogSource = readSource("features/models/ModelDialog.tsx");
-    assert.match(dialogSource, /confirmDeleteId === model\.id \?/, "删除应先出现确认步骤");
-    assert.match(dialogSource, /onClick=\{\(\) => requestDelete\(model\.id\)\}/);
-    assert.match(dialogSource, /if \(formSaving\) return;/);
-    assert.match(dialogSource, /if \(deletingId\) return;/);
-    assert.match(dialogSource, /if \(selectingId\) return;/);
-    assert.match(dialogSource, /role=\{statusIsError \? "alert" : "status"\}/);
+    // 删除确认和取消由 next-component-lifecycle 在实际弹窗点击验证。
   });
 });
 

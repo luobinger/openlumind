@@ -332,7 +332,8 @@ test("快速模型菜单：真实 App 页面 390×800 / 1440×900 贴按钮、�
             return Boolean(
               dialog &&
                 !dialog.classList.contains("wb-model-menu") &&
-                (dialog.textContent || "").includes("模型配置与 0600 凭据库"),
+                dialog.querySelector(".cm-title")?.textContent === "自定义模型" &&
+                dialog.querySelectorAll(".cm-nav button").length === 4,
             );
           },
           null,
@@ -343,7 +344,7 @@ test("快速模型菜单：真实 App 页面 390×800 / 1440×900 贴按钮、�
         for (const property of ["left", "top", "bottom", "width", "maxHeight"]) {
           assert.equal(full.inline[property], "", `切完整设置后内联样式 ${property} 应被清空`);
         }
-        const expectedWidth = Math.min(520, viewport.width * 0.92);
+        const expectedWidth = viewport.width <= 800 ? viewport.width : Math.min(1040, viewport.width - 48);
         assertNear(full.dialog.width, expectedWidth, 1.2, "完整设置对话框宽度");
         assertNear(full.dialog.left, (viewport.width - full.dialog.width) / 2, 1.2, "完整设置应水平居中");
         assertNear(full.dialog.top, (viewport.height - full.dialog.height) / 2, 1.2, "完整设置应垂直居中");
@@ -521,7 +522,7 @@ test("快速模型菜单：切到完整设置后恢复普通居中对话框语�
         for (const property of ["left", "top", "bottom", "width", "maxHeight"]) {
           assert.equal(full.inline[property], "", `切完整设置后内联样式 ${property} 应被清空`);
         }
-        const expectedWidth = Math.min(520, viewport.width * 0.92);
+        const expectedWidth = viewport.width <= 800 ? viewport.width : Math.min(1040, viewport.width - 48);
         assertNear(full.dialog.width, expectedWidth, 1.2, "完整设置对话框宽度");
         assertNear(full.dialog.left, (viewport.width - full.dialog.width) / 2, 1.2, "完整设置应水平居中");
         assertNear(full.dialog.top, (viewport.height - full.dialog.height) / 2, 1.2, "完整设置应垂直居中");
@@ -563,11 +564,13 @@ test("快速模型菜单：锚点移动、窗口滚动与容器滚动都会跟�
       });
       await settle(page);
       const afterMove = await readGeometry(page);
-      assertAnchoredToTrigger(afterMove, { side: "top" });
+      // 分组标题和管理按钮增加了菜单高度，移到上缘后必须翻到下方。
+      assert.ok(afterMove.menu.height > afterMove.trigger.top - 16);
+      assertAnchoredToTrigger(afterMove, { side: "bottom" });
       assert.ok(afterMove.trigger.x < initial.trigger.x - 50, "锚点应已横向移动");
       assert.ok(afterMove.trigger.y < initial.trigger.y - 100, "锚点应已纵向移动");
       assert.ok(afterMove.menu.x < initial.menu.x, "菜单应跟随锚点横向移动");
-      assert.ok(afterMove.menu.y < initial.menu.y - 100, "菜单应跟随锚点纵向移动");
+      assert.ok(afterMove.menu.y < initial.menu.y, "翻转后菜单应仍跟随锚点上移");
 
       await page.evaluate((original) => {
         document.querySelector(".wb-composer").style.cssText = original;

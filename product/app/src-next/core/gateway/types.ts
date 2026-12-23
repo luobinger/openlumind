@@ -355,6 +355,8 @@ export interface CustomModelsListResponse {
 }
 
 export interface CustomModelUpsertPayload {
+  provider?: {allow_fallbacks: boolean; data_collection: "deny" | "allow"; order: string[]};
+  price?: {in: number; out: number; cacheRead?: number; cacheWrite?: number} | null;
   id: string;
   name: string;
   group?: string;
@@ -370,7 +372,7 @@ export interface CustomModelUpsertPayload {
   proxy?: string;
   responsesFirst?: boolean;
   advisor?: boolean;
-  groupRatio?: number;
+  groupRatio?: number | null;
 }
 
 export interface CustomModelUpsertResponse {

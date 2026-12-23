@@ -106,6 +106,7 @@ export function sanitizeModelForCache(model: ModelDefinition): PersistedModelSna
     isLocal: Boolean(model.isLocal),
     group: model.group,
     groupRatio: model.groupRatio,
+    routing: model.routing, advisor: model.advisor, price: model.price,
     maskedPreview: model.hasSecret ? STORED_IN_VAULT_PLACEHOLDER : "",
   };
 
@@ -256,6 +257,7 @@ export class ModelStore implements Disposable {
       source: input.source,
       isLocal: Boolean(input.isLocal),
       ...(input.group ? { group: input.group } : {}),
+      routing: input.routing, advisor: input.advisor, price: input.price,
       ...(typeof input.groupRatio === "number" ? { groupRatio: input.groupRatio } : {}),
     };
   }
@@ -471,6 +473,9 @@ export class ModelStore implements Disposable {
         isLocal: input.isLocal ?? existing?.isLocal ?? false,
         group: input.group ?? existing?.group,
         groupRatio: input.groupRatio ?? existing?.groupRatio,
+        advisor: input.advisor ?? existing?.advisor,
+        routing: input.routing ?? existing?.routing,
+        price: input.price === undefined ? existing?.price : input.price,
       });
 
       const nextModels = existing

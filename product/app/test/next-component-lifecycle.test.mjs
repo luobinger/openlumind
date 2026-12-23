@@ -439,21 +439,21 @@ test("ModelsSettingsView：设置搜索定位仍能切页签、聚焦真实控�
       query: "case=models-anchor&external=host&anchor=models:field:displayName&tab=editor",
       anchor: "models:field:displayName",
       selector: '[data-ol-settings-anchor="models:field:displayName"]',
-      tabAnchor: "models:tab:editor",
+      tabAnchor: "models",
       label: "编辑器字段定位（外部 store）",
     },
     {
       query: "case=models-anchor&external=none&anchor=models:field:displayName&tab=editor",
       anchor: "models:field:displayName",
       selector: '[data-ol-settings-anchor="models:field:displayName"]',
-      tabAnchor: "models:tab:editor",
+      tabAnchor: "models",
       label: "编辑器字段定位（组件自建实例）",
     },
     {
       query: "case=models-anchor&external=host&anchor=models:discover:local&tab=discover",
       anchor: "models:discover:local",
       selector: '[data-ol-settings-anchor="models:discover:local"]',
-      tabAnchor: "models:tab:discover",
+      tabAnchor: "api",
       label: "一键发现按钮定位",
     },
   ];
@@ -472,13 +472,13 @@ test("ModelsSettingsView：设置搜索定位仍能切页签、聚焦真实控�
       const state = await page.evaluate(
         ({ selector, tabAnchor }) => {
           const el = document.querySelector(selector);
-          const tab = document.querySelector(`[data-ol-settings-anchor="${tabAnchor}"]`);
+          const tab = document.querySelector(`.cm-nav [data-pane="${tabAnchor}"]`);
           return {
             focused: document.activeElement === el,
             revealed: el?.getAttribute("data-ol-settings-revealed"),
             highlighted: el?.getAttribute("data-ol-settings-highlight"),
             tabSelected:
-              tab?.getAttribute("aria-selected") ?? tab?.getAttribute("data-state") ?? null,
+              tab?.getAttribute("aria-current"),
           };
         },
         { selector: item.selector, tabAnchor: item.tabAnchor },
@@ -487,7 +487,7 @@ test("ModelsSettingsView：设置搜索定位仍能切页签、聚焦真实控�
       assert.equal(state.revealed, item.anchor, `${item.label}：应写入定位标记`);
       assert.equal(state.highlighted, "1", `${item.label}：应写入高亮标记`);
       assert.ok(
-        state.tabSelected === "true" || state.tabSelected === "active",
+        state.tabSelected === "page",
         `${item.label}：应切换到对应子页签，实际 ${state.tabSelected}`,
       );
     });
@@ -543,14 +543,26 @@ test("ModelDialog：输入栏快速模型菜单可选择、切到自定义模型
     assert.equal(reopenedSelected[1].selected, "true", "再次打开应保持当前选中模型");
     await page.locator(".wb-model-options button", { hasText: "自定义模型" }).click();
     await page.waitForSelector('[data-ol-settings-anchor="models:tab:registry"]');
+    assert.deepEqual(await page.locator(".cm-nav__name").allTextContents(), ["接口","发送方式","模型","价格与上下文"]);
+    await page.locator('.cm-nav [data-pane="models"]').click();
+    await page.getByLabel("自己填模型名").fill("first；second, first");
+    await page.getByRole("button", {name:"加入",exact:true}).click();
+    assert.equal(await page.locator(".cm-mrow input:checked").count(), 3);
+    await page.locator('[data-ol-settings-anchor="models:tab:registry"]').click();
     await waitForText(page, "宿主模型A");
 
     const updated = await replaceHostModels(page, ["a", "b", "c"]);
     assert.ok(updated.notified >= 1);
     await waitForText(page, "宿主模型C");
-    await waitForText(page, "模型注册表 (3)");
+    assert.equal(await page.locator(".cm-row").count(), 3);
+    await page.locator(".cm-edit").first().click();
+    await page.getByRole("button", {name:"取消编辑"}).click();
+    await page.locator('.cm-head [data-ol-settings-anchor="models:tab:registry"]').click();
+    await page.locator(".cm-del").first().click();
+    await page.getByRole("button", {name:"取消",exact:true}).click();
+    assert.equal(await page.locator(".cm-row").count(), 3);
 
-    await page.locator('[role="dialog"] button', { hasText: /^关闭$/ }).click();
+    await page.getByRole("button", {name:"关闭自定义模型"}).click();
     await page.waitForFunction(() => !document.querySelector('[role="dialog"]'), null, {
       timeout: 3000,
     });

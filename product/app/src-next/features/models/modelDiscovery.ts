@@ -301,8 +301,9 @@ export async function fetchRemoteModels(
   // 先校验入参 URL（必须在任何网络调用之前执行）
   const base = normalizeValidatedBaseUrl(options.baseUrl);
 
-  if (options.useStoredCredential) {
-    return await fetchRemoteModelsWithStoredCredential(options, port, base);
+  // relay-fetch 只接受 HTTPS。本机 HTTP 和已存凭据都由网关 /v1/models 探测。
+  if (options.useStoredCredential || (base.startsWith("http://") && port.listModelsViaGateway)) {
+    return await fetchModelsViaGateway(options, port, base);
   }
 
   if (!port.relayFetchModels) {
@@ -426,7 +427,7 @@ export async function fetchRemoteModels(
  * `x-ide-byo-base` + 占位符密钥，由网关按 upstreamBase 从凭据库解析真实密钥。
  * 裸中继 `/api/byo/relay-fetch` 只能拿到请求里的密钥，无法使用已存凭据。
  */
-async function fetchRemoteModelsWithStoredCredential(
+async function fetchModelsViaGateway(
   options: RemoteModelFetchOptions,
   port: ModelDiscoveryPort,
   base: string,
@@ -447,7 +448,7 @@ async function fetchRemoteModelsWithStoredCredential(
     const payload = await port.listModelsViaGateway(
       {
         byoBase: base,
-        byoKey: STORED_CREDENTIAL_PROBE_KEY,
+        byoKey: options.useStoredCredential ? STORED_CREDENTIAL_PROBE_KEY : options.apiKey?.trim() || undefined,
         byoProto: protocol,
         ...(cleanProxy ? { byoProxy: cleanProxy } : {}),
       },

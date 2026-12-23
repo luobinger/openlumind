@@ -1,35 +1,22 @@
-/**
- * 托管/自定义模型配置弹窗与设置页视图（React）。
- * - 基于 shared/ui 的 Dialog、Button、Tabs、Badge、Separator 实现；
- * - 明确标注「密钥仅存入本机 0600 凭据库，不落盘明文」（ADR-003）；
- * - 全部颜色使用语义 CSS 变量（0 硬编码十六进制，禁止不安全 HTML 注入）；
- * - 外包 <ErrorBoundary scope="model-dialog" />。
- */
-
+import { ModelTable, SendingPage, paneFor, providerState, type Pane, type Prices } from "./ModelPages";
+import { isLocalUrl } from "../../core/gateway";
+import { ipc, isTauriRuntime } from "../../core/ipc";
+import { useLocale } from "../../shared/i18n";
 import { useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import type { GatewayClient } from "../../core/gateway";
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
 import { SolarIcon } from "../../shared/icons/solarIcons";
-import { useSettingsAnchorReveal } from "../../shared/settingsSearch";
+import { useSettingsAnchorReveal, useSettingsSearchTarget } from "../../shared/settingsSearch";
 import {
-  Badge,
-  Button,
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
-  DialogHeader,
   DialogTitle,
-  Separator,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
 } from "../../shared/ui";
 import {
   createModelDiscoveryPort,
   discoverLocalModels,
-  fetchRemoteModels,
+  fetchRemoteModels, normalizeValidatedBaseUrl,
   type ModelDiscoveryPort,
 } from "./modelDiscovery";
 import {
@@ -42,8 +29,7 @@ import {
 import {
   EMPTY_MODEL_FORM,
   applyDiscoveredModelToForm,
-  formatModelSavedMessage,
-  modelInputFromForm,
+  modelBatchFromForm, splitModelNames,
   modelToFormState,
   type ModelFormState,
 } from "./modelForm";
@@ -58,7 +44,6 @@ import {
   STORED_IN_VAULT_PLACEHOLDER,
   type DiscoveredModelEntry,
   type ModelDefinition,
-  type ModelProtocol,
 } from "./types";
 
 export interface ModelDialogProps {
@@ -77,7 +62,7 @@ export interface ModelsSettingsViewProps {
   readonly discoveryPort?: ModelDiscoveryPort;
   readonly onRefreshModels?: () => Promise<void>;
   readonly onTestConnection?: (model: ModelDefinition) => Promise<{ ok: boolean; message: string }>;
-  /** 设置搜索守卫在 SSR 下覆盖隐藏子页签的初始态；运行时默认 registry。 */
+  /** 兼容已有设置搜索入口，editor 直达时展开高级选项。 */
   readonly defaultTab?: "registry" | "editor" | "discover";
 }
 
@@ -161,16 +146,40 @@ function ModelsWorkspaceContent({
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
   const pageRootRef = useRef<HTMLDivElement | null>(null);
 
-  const [activeTab, setActiveTab] = useState<string>(defaultTab);
-
+  const settings = !onClose;
+  const en = useLocale() === "en-US";
+  const target = useSettingsSearchTarget();
+  const [pane, setPane] = useState<Pane>(() => target?.id === "models" ? paneFor(target.anchor)
+    : defaultTab === "registry" && settings ? "mine" : "api");
+  const [provider,setProvider] = useState(providerState());
+  const [providerChanged,setProviderChanged] = useState(false);
+  const [prices,setPrices] = useState<Prices>({});
+  const [results,setResults] = useState<Record<string,string>>({});
+  const [revision,setRevision] = useState(0);
+  const pages = useRef<HTMLDivElement>(null);
+  useEffect(() => { pages.current?.scrollTo(0,0); }, [pane]);
+  const groupInput = useRef<HTMLInputElement>(null);
+  const secretInput = useRef<HTMLInputElement>(null);
+  const [limits, setLimits] = useState<Record<string, string[]>>({});
+  const [errors, setErrors] = useState<{base?: string; key?: string; name?: string}>({});
+  const [localList, setLocalList] = useState<readonly DiscoveredModelEntry[]>([]);
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    void ipc.ai.protocols().then((rows) => {
+      const next: Record<string, string[]> = {};
+      for (const row of rows) {
+        if (row && typeof row === "object" && !Array.isArray(row) &&
+            typeof row.id === "string" && Array.isArray(row.unsupported)) {
+          next[row.id] = row.unsupported.map(String);
+        }
+      }
+      setLimits(next);
+    }).catch(() => setStatusMessage({tone: "err", text: "未能读取接口协议限制"}));
+  }, []);
   useSettingsAnchorReveal({
     pageId: "models",
     rootRef: pageRootRef,
-    prepare: (target) => {
-      if (target.tab === "registry" || target.tab === "editor" || target.tab === "discover") {
-        setActiveTab(target.tab);
-      }
-    },
+    prepare: ({anchor}) => setPane(paneFor(anchor)),
   });
   const [form, setForm] = useState<ModelFormState>(EMPTY_MODEL_FORM);
   const [statusMessage, setStatusMessage] = useState<{
@@ -186,33 +195,57 @@ function ModelsWorkspaceContent({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [showSecret, setShowSecret] = useState(false);
 
-  const handleEditModel = (model: ModelDefinition) => {
-    setForm(modelToFormState(model));
+  const busy = formSaving || deletingId !== null || selectingId !== null || discovering || testing;
+  const names = splitModelNames(form.displayName);
+  const patch = (values: Partial<ModelFormState>) => {
+    if ("baseUrl" in values || "protocol" in values || "apiKey" in values || "proxy" in values) setDiscoveredList([]);
+    setResults({});
+    setForm((prev) => ({ ...prev, ...values }));
+    setErrors({});
+    setStatusMessage(null);
+  };
+  const resetForm = (value = EMPTY_MODEL_FORM) => {
+    const existing = store.getModelById(value.editingId);
+    setProvider(providerState(existing ?? undefined));
+    setProviderChanged(false);
+    setPrices(existing?.price ? {[existing.displayName]: {input:String(existing.price.in), output:String(existing.price.out),context:value.reportedContext}} : {});
+    setRevision(n => n+1);
+    setResults({});
+    setPane("api");
+    setForm(value);
     setShowSecret(false);
+    setErrors({});
+    setDiscoveredList([]);
+    setStatusMessage(null);
     setConfirmDeleteId(null);
-    setStatusMessage(null);
-    setActiveTab("editor");
   };
 
-  const handleCreateNew = () => {
-    setForm(EMPTY_MODEL_FORM);
-    setShowSecret(false);
-    setStatusMessage(null);
-    setActiveTab("editor");
-  };
-
-  const cancelEditing = () => {
-    setForm(EMPTY_MODEL_FORM);
-    setShowSecret(false);
-    setStatusMessage(null);
-    if (onClose) {
-      onClose();
-      return;
-    }
-    setActiveTab("registry");
-    requestAnimationFrame(() => {
-      pageRootRef.current?.querySelector<HTMLButtonElement>('[data-ol-settings-anchor="models:tab:registry"]')?.focus();
+  const handleEditModel = (model: ModelDefinition) => {
+    const value = modelToFormState(model);
+    resetForm({
+      ...value,
+      protocol: value.protocol === "xai" ? "xai_responses" : value.protocol,
+      upstreamModel: value.displayName === value.upstreamModel ? "" : value.upstreamModel,
     });
+    requestAnimationFrame(() => groupInput.current?.focus());
+  };
+
+  const validEndpoint = () => {
+    try {
+      normalizeValidatedBaseUrl(form.baseUrl);
+    } catch {
+      setErrors({base: en ? "Enter a valid HTTP or HTTPS base URL" : "请填写有效的 http:// 或 https:// 对接地址"});
+      setPane("api");
+      requestAnimationFrame(() => pageRootRef.current?.querySelector<HTMLInputElement>(".cm-in-base")?.focus());
+      return false;
+    }
+    if (/^https?:\/\//i.test(form.apiKey.trim())) {
+      setErrors({key: en ? "Enter an API key, not a URL" : "密钥格里填的是网址，请检查对接密钥"});
+      setPane("api");
+      requestAnimationFrame(() => secretInput.current?.focus());
+      return false;
+    }
+    return true;
   };
 
   const handleRefreshList = async () => {
@@ -266,26 +299,49 @@ function ModelsWorkspaceContent({
 
   const handleSave = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (formSaving) return;
+    if (busy) return;
+    if (!names.length) {
+      setErrors({name: en ? "Enter a model name" : "请填写模型名称"});
+      setPane("models");
+      requestAnimationFrame(() => pageRootRef.current?.querySelector<HTMLInputElement>(".cm-in-name")?.focus());
+      return;
+    }
+    if (!validEndpoint()) return;
     setStatusMessage(null);
-    const modelInput = modelInputFromForm(form);
     setFormSaving(true);
+    let count = 0;
     try {
-      const saved = gatewayClient
-        ? await saveCustomModelToGateway({ client: gatewayClient, store, input: modelInput })
-        : await store.saveCustomModel(modelInput);
-      setStatusMessage({
-        tone: "ok",
-        text: formatModelSavedMessage(saved, form.clearSecret),
+      const inputs = modelBatchFromForm(form, snapshot.models).map(input => {
+        const name = input.displayName;
+        const draft = prices[name];
+        const context = draft?.context || discoveredList.find(item => item.id === name)?.reportedContext;
+        if (draft && Boolean(draft.input) !== Boolean(draft.output)) {
+          setPane("extra");
+          throw new Error("请同时填写输入和输出价格");
+        }
+        return {
+          ...input,
+          ...(context ? {reportedContext: Number(context)} : {}),
+          ...(draft ? {price: draft.input ? {...store.getModelById(input.id)?.price, in:Number(draft.input),out:Number(draft.output)} : null} : {}),
+          ...(providerChanged ? {
+            routing: {allow_fallbacks:provider.fallback,data_collection:provider.deny ? "deny" as const : "allow" as const,
+              order:splitModelNames(provider.order)},
+            advisor:provider.advisor,groupRatio:provider.ratio ? Number(provider.ratio) : undefined,
+          } : {}),
+        };
       });
-      setForm(EMPTY_MODEL_FORM);
-      setShowSecret(false);
-      setActiveTab("registry");
+      for (const modelInput of inputs) {
+        if (gatewayClient) await saveCustomModelToGateway({ client: gatewayClient, store, input: modelInput });
+        else await store.saveCustomModel(modelInput);
+        count++;
+      }
+      resetForm();
+      setStatusMessage({ tone: "ok", text: en ? "Saved" : form.editingId ? "已保存修改" : "已添加 " + count + " 个自定义模型" });
+      setPane("mine");
     } catch (err) {
-      setStatusMessage({
-        tone: "err",
-        text: err instanceof Error ? err.message : String(err),
-      });
+      // 前几项可能已经写入网关，保留未完成的名称供重试，避免再次添加前几项。
+      if (count) patch({editingId: null, id: "", displayName: names.slice(count).join(", "), upstreamModel: "", hasStoredSecret: false});
+      setStatusMessage({tone: "err", text: (count ? "已保存 " + count + " 个，剩余未完成。" : "") + (err instanceof Error ? err.message : String(err))});
     } finally {
       setFormSaving(false);
     }
@@ -310,6 +366,7 @@ function ModelsWorkspaceContent({
       } else {
         await store.deleteCustomModel(modelId);
       }
+      if (modelId === form.editingId) { resetForm(); setPane("mine"); }
       setConfirmDeleteId(null);
       setStatusMessage({ tone: "info", text: `已移除模型 ${modelId}` });
     } catch (err) {
@@ -337,7 +394,7 @@ function ModelsWorkspaceContent({
           setStatusMessage({ tone: "err", text: res.error });
           return;
         }
-        setDiscoveredList(res.models);
+        setLocalList(res.models);
         setStatusMessage({
           tone: res.models.length > 0 ? "ok" : "info",
           text:
@@ -348,7 +405,7 @@ function ModelsWorkspaceContent({
         return;
       }
       const items = await discoverLocalModels(discoveryPort!);
-      setDiscoveredList(items);
+      setLocalList(items);
       setStatusMessage({
         tone: items.length > 0 ? "ok" : "info",
         text: items.length > 0 ? `发现 ${items.length} 个本机模型` : "未检测到运行中的本机模型服务",
@@ -369,10 +426,8 @@ function ModelsWorkspaceContent({
       setStatusMessage({ tone: "err", text: "未注入模型发现端口，无法拉取远端模型" });
       return;
     }
-    if (!form.baseUrl.trim()) {
-      setStatusMessage({ tone: "err", text: "请先填写模型服务基址后再拉取模型列表" });
-      return;
-    }
+    if (!validEndpoint()) return;
+    setDiscoveredList([]);
     setDiscovering(true);
     setStatusMessage(null);
     try {
@@ -411,529 +466,242 @@ function ModelsWorkspaceContent({
   };
 
   const handleTestConnectivity = async () => {
-    if (testing) return;
+    if (busy || !validEndpoint()) return;
     setTesting(true);
     setStatusMessage(null);
+    setResults({});
     try {
-      if (onTestConnection) {
-        const probeModel: ModelDefinition = {
-          id: form.id.trim() || "probe",
-          provider: form.provider.trim() || "custom",
-          displayName: form.displayName.trim() || "Probe",
-          baseUrl: form.baseUrl.trim(),
-          upstreamBase: form.baseUrl.trim(),
-          ...(form.upstreamModel.trim() ? { upstreamModel: form.upstreamModel.trim() } : {}),
-          ...(form.proxy.trim() ? { proxy: form.proxy.trim() } : {}),
-          ...(form.group.trim() ? { group: form.group.trim() } : {}),
-          protocol: form.protocol,
-          hasSecret: Boolean(form.apiKey.trim()),
-          reportedContext: normalizeModelContextWindow(form.reportedContext),
-          managed: false,
-          source: "custom",
-          isLocal: false,
-        };
-        const res = await onTestConnection(probeModel);
-        setStatusMessage({ tone: res.ok ? "ok" : "err", text: res.message });
-        return;
+      const base = normalizeValidatedBaseUrl(form.baseUrl);
+      if (base === gatewayClient?.baseUrl.replace(/\/+$/, "")) throw new Error("请填写上游模型地址");
+      if (!form.apiKey.trim() && !isLocalUrl(base)) throw new Error("请先填写密钥");
+      for (const name of names) {
+        const model = name === names[0] && form.upstreamModel.trim() || name;
+        try {
+          if (onTestConnection) {
+            const result = await onTestConnection({id: form.id || model, displayName:name, upstreamModel:model,
+              baseUrl:base, upstreamBase:base, provider:form.provider, protocol:form.protocol, proxy:form.proxy,
+              managed:false, source:"custom", isLocal:isLocalUrl(base), hasSecret:!!form.apiKey});
+            if (!result.ok) throw new Error(result.message);
+          } else {
+            if (!gatewayClient) throw new Error("未连接本机网关");
+            await gatewayClient.testCustomModel(model, {byoBase:base, byoKey:stored ? "****" : form.apiKey.trim(),
+              byoProto:form.protocol, byoProxy:form.proxy.trim()}, AbortSignal.timeout(60000));
+          }
+          setResults(prev => ({...prev,[name]: en ? "OK" : "通过"}));
+        } catch (error) {
+          setResults(prev => ({...prev,[name]: en ? "Failed" : "失败"}));
+          setStatusMessage({tone:"err",text:name + " · " + (error instanceof Error ? error.message : String(error))});
+        }
       }
-      await handleDiscoverRemote();
-    } finally {
-      setTesting(false);
-    }
+    } catch (error) {
+      setStatusMessage({tone:"err",text:error instanceof Error ? error.message : String(error)});
+    } finally {setTesting(false);}
   };
 
-  const applyDiscoveredModel = (entry: DiscoveredModelEntry) => {
-    setForm((prev) => applyDiscoveredModelToForm(prev, entry));
-    setShowSecret(false);
-    setActiveTab("editor");
-  };
-
-  const statusTone = statusMessage?.tone ?? "err";
-  const statusIsError = statusTone === "err";
-
+  const statusIsError = statusMessage?.tone === "err" || (!statusMessage && !!snapshot.error);
+  const protocols = [
+    ["openai", en ? "OpenAI compatible" : "OpenAI 兼容", "https://api.example.com/v1"],
+    ["anthropic", en ? "Anthropic" : "Anthropic 协议", "https://api.anthropic.com"],
+    ["xai_responses", "xAI Responses", "https://api.x.ai/v1"],
+  ] as const;
+  const protocol = protocols.find(([id]) => id === form.protocol);
+  const gaps = limits[form.protocol] ?? [];
+  const stored = form.hasStoredSecret && !form.clearSecret && form.apiKey === STORED_IN_VAULT_PLACEHOLDER;
+  const prefix = settings ? "settings-cm-" : "cm-";
+  const routes = [
+    ["api",en ? "API" : "接口","plugin",protocol?.[1]],
+    ["via",en ? "Connection" : "发送方式","route",form.proxy || (en ? "This computer" : "从这台电脑连接")],
+    ["models",en ? "Models" : "模型","models",(en ? "Selected " : "已选 ") + names.length],
+    ["extra",en ? "Price & context" : "价格与上下文","receipt",en ? "Optional" : "选填"],
+  ] as const;
+  let host = "";
+  try {host = new URL(form.baseUrl).host;} catch { /* 地址输入中，校验留给提交 */ }
+  const mine = pane === "mine" || pane === "gateway";
   return (
-    <div className="flex flex-col gap-4" ref={pageRootRef}>
-      {!onClose && activeTab === "registry" && (
-        <div className="ol-model-overview">
-          <section>
-            <h3>模型列表</h3>
-            <p>{snapshot.models.length ? `已注册 ${snapshot.models.length} 个模型，其中 ${snapshot.models.filter(model => model.isLocal).length} 个来自本机。` : "尚未添加模型。可以手动配置服务，也可以从本机发现模型。"}</p>
-          </section>
-          <section>
-            <h3>本机模型</h3>
-            <p>启动 Ollama 或 LM Studio 后，检测正在运行的服务并选择要导入的模型。</p>
-            <Button type="button" variant="secondary" size="sm" disabled={discovering}
-              onClick={() => { setActiveTab("discover"); void handleDiscoverLocal(); }}>
-              检测本机模型
-            </Button>
-          </section>
-        </div>
-      )}
-      {activeTab === "editor" && (
-        <div role="note" className="flex items-center gap-2 text-xs text-[var(--ol-muted)]">
-          <SolarIcon name="shield" size={16} />
-          <span>密钥保存在本机凭据库中。保留原有占位符即可继续使用已存密钥。</span>
-        </div>
-      )}
-
-      {(statusMessage || snapshot.error) && (
-        <div
-          role={statusIsError ? "alert" : "status"}
-          className="rounded-[var(--ol-radius)] border px-3 py-2 text-xs"
-          style={{
-            borderColor:
-              statusIsError
-                ? "var(--ol-danger)"
-                : statusMessage?.tone === "ok"
-                  ? "var(--ol-success)"
-                  : "var(--border-subtle)",
-            background:
-              statusIsError
-                ? "var(--ol-danger-bg)"
-                : statusMessage?.tone === "ok"
-                  ? "var(--ol-success-bg)"
-                  : "var(--surface-paper)",
-            color:
-              statusIsError
-                ? "var(--ol-danger)"
-                : statusMessage?.tone === "ok"
-                  ? "var(--ol-success)"
-                  : "var(--text-primary)",
-          }}
-        >
-          {statusMessage?.text ?? snapshot.error}
-        </div>
-      )}
-
-      <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <div className="ol-models-toolbar flex items-center justify-between gap-2">
-          <TabsList className="ol-models-tabs">
-            <TabsTrigger value="registry" data-ol-settings-anchor="models:tab:registry">模型注册表 ({snapshot.models.length})</TabsTrigger>
-            <TabsTrigger value="editor" data-ol-settings-anchor="models:tab:editor">
-              {form.editingId ? "编辑模型" : "新增自定义模型"}
-            </TabsTrigger>
-            <TabsTrigger value="discover" data-ol-settings-anchor="models:tab:discover">一键发现</TabsTrigger>
-          </TabsList>
-          <div className="ol-models-actions flex items-center gap-1.5">
-            {(gatewayClient || onRefreshModels) && (
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                data-ol-settings-anchor="models:refresh"
-                disabled={snapshot.loading}
-                onClick={() => void handleRefreshList()}
-              >
-                {snapshot.loading ? "刷新中…" : "刷新列表"}
-              </Button>
-            )}
-            <Button
-              type="button"
-              size="sm"
-              variant="primary"
-              data-ol-settings-anchor="models:new"
-              onClick={handleCreateNew}
-            >
-              新增模型
-            </Button>
+    <div className="cm-body" ref={pageRootRef}>
+      <header className="cm-head">
+        {mine && <button type="button" aria-label={en ? "Back" : "返回"} onClick={() => setPane("api")}>←</button>}
+        {settings ? <h2 className="cm-title">{en ? "Custom models" : "自定义模型"}</h2> :
+          <DialogTitle className="cm-title">{en ? "Custom models" : "自定义模型"}</DialogTitle>}
+        <button type="button" data-ol-settings-anchor="models:tab:registry" disabled={busy} onClick={() => setPane("mine")}>
+          {en ? "My providers" : "我的中转"} {snapshot.models.filter(m => !m.managed).length || ""}
+        </button>
+        <button type="button" disabled={busy} onClick={() => setPane("gateway")}>{en ? "Gateway" : "网关配置"}</button>
+        {onClose && <button className="cm-close" type="button" aria-label={en ? "Close custom models" : "关闭自定义模型"} onClick={onClose}>
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>}
+      </header>
+      <div className="cm-pages" hidden={pane !== "mine"}>
+      <h3 className="cm-form-title">{en ? "Added" : "我的中转"}</h3>
+      <div className="cm-list" role="list" aria-label={en ? "Added models" : "我的中转的自定义模型"}>
+        {snapshot.models.filter(m => settings || !m.managed).map(model => (
+          <div key={model.id} className="cm-row" role="listitem">
+            <div className="cm-row__main">
+              <div className="cm-row__name">{model.group || (model.managed ? model.provider : en ? "Custom" : "自定义模型")} · {model.displayName}</div>
+              <div className="cm-row__meta">
+                {protocols.find(([id]) => id === model.protocol)?.[1] ?? model.protocol}　{model.upstreamBase || model.baseUrl}　{model.hasSecret ? (en ? "Key ••••" : "密钥 ••••") : (en ? "No key" : "无密钥")}
+              </div>
+            </div>
+            {<button type="button" disabled={busy || snapshot.activeModelId === model.id}
+              onClick={() => void handleSelectModel(model.id)}>{snapshot.activeModelId === model.id ? (en ? "Current" : "当前") : (en ? "Use" : "设为当前")}</button>}
+            {!model.managed && (confirmDeleteId === model.id ? <>
+              <button className="cm-del" type="button" disabled={busy} onClick={() => void handleDelete(model.id)}>{en ? "Confirm" : "确认删除"}</button>
+              <button type="button" disabled={busy} onClick={cancelDelete}>{en ? "Cancel" : "取消"}</button>
+            </> : <>
+              <button className="cm-edit" type="button" disabled={busy} onClick={() => handleEditModel(model)}>{en ? "Edit" : "编辑"}</button>
+              <button className="cm-del" type="button" disabled={busy} onClick={() => requestDelete(model.id)}>{en ? "Delete" : "删除"}</button>
+            </>)}
           </div>
+        ))}
+      </div>
+      {!snapshot.models.length && <p className="cm-field__hint">{en ? "No models yet" : "暂无已注册模型"}</p>}
+
+        <div className="cm-mtools">
+          <button type="button" data-ol-settings-anchor="models:refresh" disabled={busy || snapshot.loading} onClick={() => void handleRefreshList()}>{en ? "Refresh" : "刷新列表"}</button>
+          <button type="button" data-ol-settings-anchor="models:new" disabled={busy} onClick={() => resetForm()}>{en ? "Add custom model" : "新增自定义模型"}</button>
         </div>
-
-        <TabsContent value="registry" className="mt-3 flex flex-col gap-2">
-          {snapshot.models.length === 0 ? (
-            <div className="rounded-[var(--ol-radius)] border border-[var(--border-subtle)] bg-[var(--surface-paper)] p-5 text-center text-xs text-[var(--text-muted)]">
-              暂无已注册模型，可点击「新增模型」或前往「一键发现」导入本机/远端模型。
-            </div>
-          ) : (
-            <div className="flex max-h-[320px] flex-col gap-2 overflow-y-auto pr-1">
-              {snapshot.models.map((model) => {
-                const isActive = snapshot.activeModelId === model.id;
-                return (
-                  <div
-                    key={model.id}
-                    className="flex items-center justify-between gap-3 rounded-[var(--ol-radius)] border px-3 py-2.5"
-                    style={{
-                      borderColor: isActive ? "var(--accent-solid)" : "var(--border-subtle)",
-                      background: isActive ? "var(--surface-selected)" : "var(--surface-paper)",
-                    }}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="truncate text-sm font-medium text-[var(--text-primary)]">
-                          {model.displayName}
-                        </span>
-                        <Badge variant={isActive ? "accent" : "default"}>
-                          {formatContextBadge(model.reportedContext ?? model.context)}
-                        </Badge>
-                        {model.managed && <Badge variant="default">托管</Badge>}
-                        {model.isLocal && <Badge variant="success">本机</Badge>}
-                        {model.hasSecret && <Badge variant="warning">0600 凭据库</Badge>}
-                      </div>
-                      <div className="mt-0.5 truncate text-xs text-[var(--text-muted)]">
-                        {model.provider} · {model.protocol} · {model.upstreamBase || model.baseUrl}
-                      </div>
-                    </div>
-
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      {!isActive && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          disabled={
-                            selectingId !== null || deletingId !== null || formSaving
-                          }
-                          onClick={() => void handleSelectModel(model.id)}
-                        >
-                          {selectingId === model.id ? "切换中…" : "设为当前"}
-                        </Button>
-                      )}
-                      {!model.managed && (
-                        confirmDeleteId === model.id ? (
-                          <>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="danger"
-                              disabled={deletingId !== null}
-                              onClick={() => void handleDelete(model.id)}
-                            >
-                              {deletingId === model.id ? "删除中…" : "确认删除"}
-                            </Button>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="ghost"
-                              disabled={deletingId !== null}
-                              onClick={cancelDelete}
-                            >
-                              取消
-                            </Button>
-                          </>
-                        ) : (
-                          <>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="ghost"
-                              disabled={
-                                deletingId !== null || selectingId !== null || formSaving
-                              }
-                              onClick={() => handleEditModel(model)}
-                            >
-                              编辑
-                            </Button>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="ghost"
-                              disabled={
-                                deletingId !== null || selectingId !== null || formSaving
-                              }
-                              onClick={() => requestDelete(model.id)}
-                            >
-                              删除
-                            </Button>
-                          </>
-                        )
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </TabsContent>
-
-        <TabsContent value="editor" className="mt-3">
-          <form className="flex flex-col gap-3" onSubmit={(e) => void handleSave(e)}>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <label className="flex flex-col gap-1 text-xs">
-                <span className="font-medium text-[var(--text-secondary)]">显示名称</span>
-                <input
-                  type="text"
-                  required
-                  aria-label="显示名称"
-                  data-ol-settings-anchor="models:field:displayName"
-                  value={form.displayName}
-                  onChange={(e) => setForm((prev) => ({ ...prev, displayName: e.target.value }))}
-                  placeholder="例如：DeepSeek-V4"
-                  className="rounded-[var(--ol-radius)] border border-[var(--border-subtle)] bg-[var(--surface-paper)] px-2.5 py-1.5 text-sm text-[var(--text-primary)]"
-                />
-              </label>
-
-              <label className="flex flex-col gap-1 text-xs">
-                <span className="font-medium text-[var(--text-secondary)]">模型分组</span>
-                <input
-                  type="text"
-                  aria-label="模型分组"
-                  data-ol-settings-anchor="models:field:group"
-                  value={form.group}
-                  onChange={(e) => setForm((prev) => ({ ...prev, group: e.target.value }))}
-                  placeholder="例如：我的中转站（留空使用默认分组）"
-                  className="rounded-[var(--ol-radius)] border border-[var(--border-subtle)] bg-[var(--surface-paper)] px-2.5 py-1.5 text-sm text-[var(--text-primary)]"
-                />
-              </label>
-
-              <label className="flex flex-col gap-1 text-xs">
-                <span className="font-medium text-[var(--text-secondary)]">模型 ID</span>
-                <input
-                  type="text"
-                  aria-label="模型 ID"
-                  data-ol-settings-anchor="models:field:id"
-                  value={form.id}
-                  disabled={Boolean(form.editingId)}
-                  onChange={(e) => setForm((prev) => ({ ...prev, id: e.target.value }))}
-                  placeholder="留空则按显示名称生成"
-                  className="rounded-[var(--ol-radius)] border border-[var(--border-subtle)] bg-[var(--surface-paper)] px-2.5 py-1.5 text-sm text-[var(--text-primary)]"
-                />
-              </label>
-
-              <label className="flex flex-col gap-1 text-xs">
-                <span className="font-medium text-[var(--text-secondary)]">上游模型 ID</span>
-                <input
-                  type="text"
-                  aria-label="上游模型 ID"
-                  data-ol-settings-anchor="models:field:upstreamModel"
-                  value={form.upstreamModel}
-                  onChange={(e) =>
-                    setForm((prev) => ({ ...prev, upstreamModel: e.target.value }))
-                  }
-                  placeholder="发往上游的真实模型名；留空使用显示名称"
-                  className="rounded-[var(--ol-radius)] border border-[var(--border-subtle)] bg-[var(--surface-paper)] px-2.5 py-1.5 text-sm text-[var(--text-primary)]"
-                />
-              </label>
-
-              <label className="flex flex-col gap-1 text-xs">
-                <span className="font-medium text-[var(--text-secondary)]">协议类型</span>
-                <select
-                  aria-label="协议类型"
-                  data-ol-settings-anchor="models:field:protocol"
-                  value={form.protocol}
-                  onChange={(e) =>
-                    setForm((prev) => ({ ...prev, protocol: e.target.value as ModelProtocol }))
-                  }
-                  className="rounded-[var(--ol-radius)] border border-[var(--border-subtle)] bg-[var(--surface-paper)] px-2.5 py-1.5 text-sm text-[var(--text-primary)]"
-                >
-                  <option value="openai">OpenAI 兼容</option>
-                  <option value="anthropic">Anthropic Messages</option>
-                  <option value="xai">xAI Chat</option>
-                  <option value="xai_responses">Responses API</option>
-                </select>
-              </label>
-
-              <label className="flex flex-col gap-1 text-xs">
-                <span className="font-medium text-[var(--text-secondary)]">
-                  上下文窗口 (reportedContext)
-                </span>
-                <input
-                  type="number"
-                  min={1024}
-                  max={20000000}
-                  aria-label="上下文窗口"
-                  data-ol-settings-anchor="models:field:context"
-                  value={form.reportedContext}
-                  onChange={(e) => setForm((prev) => ({ ...prev, reportedContext: e.target.value }))}
-                  placeholder="例如：960000"
-                  className="rounded-[var(--ol-radius)] border border-[var(--border-subtle)] bg-[var(--surface-paper)] px-2.5 py-1.5 text-sm text-[var(--text-primary)]"
-                />
-              </label>
-            </div>
-
-            <label className="flex flex-col gap-1 text-xs">
-              <span className="font-medium text-[var(--text-secondary)]">服务基址 (Base URL)</span>
-              <input
-                type="url"
-                required
-                aria-label="服务基址"
-                data-ol-settings-anchor="models:field:baseUrl"
-                value={form.baseUrl}
-                onChange={(e) => setForm((prev) => ({ ...prev, baseUrl: e.target.value }))}
-                placeholder="https://api.example.com/v1"
-                className="rounded-[var(--ol-radius)] border border-[var(--border-subtle)] bg-[var(--surface-paper)] px-2.5 py-1.5 text-sm text-[var(--text-primary)]"
-              />
-            </label>
-
-            <label className="flex flex-col gap-1 text-xs">
-              <span className="font-medium text-[var(--text-secondary)]">网络代理（可选）</span>
-              <input
-                type="text"
-                aria-label="网络代理"
-                data-ol-settings-anchor="models:field:proxy"
-                value={form.proxy}
-                onChange={(e) => setForm((prev) => ({ ...prev, proxy: e.target.value }))}
-                placeholder="例如：http://127.0.0.1:7890；留空表示不使用代理"
-                className="rounded-[var(--ol-radius)] border border-[var(--border-subtle)] bg-[var(--surface-paper)] px-2.5 py-1.5 text-sm text-[var(--text-primary)]"
-              />
-            </label>
-
-            <div className="flex flex-col gap-1 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-medium text-[var(--text-secondary)]">
-                  API 密钥（仅存入本机 0600 凭据库，不落盘明文）
-                </span>
-                <div className="flex items-center gap-2">
-                  <Badge variant={form.hasStoredSecret && !form.clearSecret ? "warning" : "default"}>
-                    {form.clearSecret
-                      ? "保存后将清空"
-                      : form.hasStoredSecret
-                        ? "已存（0600 凭据库）"
-                        : "未存密钥"}
-                  </Badge>
-                  {form.hasStoredSecret && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      onClick={() =>
-                        setForm((prev) => ({
-                          ...prev,
-                          clearSecret: !prev.clearSecret,
-                          apiKey: !prev.clearSecret ? "" : STORED_IN_VAULT_PLACEHOLDER,
-                        }))
-                      }
-                    >
-                      {form.clearSecret ? "撤销清空" : "清空密钥"}
-                    </Button>
-                  )}
-                </div>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <input
-                  type={showSecret ? "text" : "password"}
-                  aria-label="API 密钥"
-                  data-ol-settings-anchor="models:field:apiKey"
-                  value={form.apiKey}
-                  disabled={form.clearSecret}
-                  autoComplete="off"
-                  spellCheck={false}
-                  onChange={(e) =>
-                    setForm((prev) => ({
-                      ...prev,
-                      clearSecret: false,
-                      apiKey: e.target.value,
-                    }))
-                  }
-                  placeholder="输入新密钥，或保留占位符维持原密钥（绝不回显明文）"
-                  className="min-w-0 flex-1 rounded-[var(--ol-radius)] border border-[var(--border-subtle)] bg-[var(--surface-paper)] px-2.5 py-1.5 text-sm text-[var(--text-primary)]"
-                />
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  data-ol-settings-anchor="models:field:apiKeyReveal"
-                  aria-pressed={showSecret}
-                  aria-label={showSecret ? "隐藏 API 密钥" : "显示 API 密钥"}
-                  disabled={form.clearSecret || !form.apiKey}
-                  onClick={() => setShowSecret((prev) => !prev)}
-                >
-                  {showSecret ? "隐藏" : "显示"}
-                </Button>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  data-ol-settings-anchor="models:test"
-                  disabled={testing || discovering || formSaving}
-                  onClick={() => void handleTestConnectivity()}
-                >
-                  {testing ? "测试中…" : "测试连通性"}
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  data-ol-settings-anchor="models:fetchRemote"
-                  disabled={discovering || testing || formSaving}
-                  onClick={() => void handleDiscoverRemote()}
-                >
-                  {discovering ? "拉取中…" : "拉取远端模型"}
-                </Button>
-              </div>
-              <div className="flex items-center gap-2">
-                <Button type="button" size="sm" variant="ghost" onClick={cancelEditing}
-                  disabled={snapshot.saving || formSaving || discovering || testing}>
-                  取消
-                </Button>
-                <Button
-                  type="submit"
-                  size="sm"
-                  variant="primary"
-                  data-ol-settings-anchor="models:save"
-                  disabled={snapshot.saving || formSaving || discovering || testing}
-                >
-                  {snapshot.saving || formSaving ? "保存中…" : "保存配置"}
-                </Button>
-              </div>
-            </div>
-          </form>
-        </TabsContent>
-
-        <TabsContent value="discover" className="mt-3 flex flex-col gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              size="sm"
-              variant="primary"
-              data-ol-settings-anchor="models:discover:local"
-              disabled={discovering || testing || formSaving}
-              onClick={() => void handleDiscoverLocal()}
-            >
-              {discovering ? "扫描中…" : "扫描本机模型 (Ollama / LM Studio)"}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              data-ol-settings-anchor="models:discover:remote"
-              disabled={discovering || testing || formSaving || !form.baseUrl.trim()}
-              onClick={() => void handleDiscoverRemote()}
-            >
-              拉取当前表单远端模型
-            </Button>
+      </div>
+      <div className="cm-pages" hidden={pane !== "gateway"}>
+        <h4 className="cm-sec__t">{en ? "Gateway" : "网关配置"}</h4>
+        <p className="cm-sec__d">{gatewayClient?.baseUrl} · {snapshot.gatewayStatus}</p>
+        <button type="button" disabled={busy || snapshot.loading} onClick={() => void handleRefreshList()}>{en ? "Sync models" : "同步模型"}</button>
+      </div>
+      <form className="cm-form" hidden={mine}
+        onInvalid={event => {
+          const page = (event.target as HTMLElement).closest<HTMLElement>("section[data-pane]")?.dataset.pane;
+          if (page) setPane(page as Pane);
+        }} onSubmit={handleSave} autoComplete="off" spellCheck={false} autoCorrect="off" autoCapitalize="off">
+        <aside className="cm-side">
+          <div className="cm-id">
+            <SolarIcon name="models" size={32}/>
+            <div><h3 className="cm-form-title" data-ol-settings-anchor="models:tab:editor">{form.group || (en ? "Add custom model" : "新增自定义模型")}</h3>
+              <span>{host}</span></div>
           </div>
-          <Separator />
-          {discoveredList.length === 0 ? (
-            <div className="rounded-[var(--ol-radius)] border border-[var(--border-subtle)] bg-[var(--surface-paper)] p-4 text-center text-xs text-[var(--text-muted)]">
-              暂无发现结果，请点击上方按钮扫描本机或远端服务。
+          <nav className="cm-nav" aria-label={en ? "Custom model pages" : "自定义模型的四页"}>
+            {routes.map(([id,label,icon,description]) => <button key={id} type="button" data-pane={id}
+              className={"cm-nav__i" + (pane === id ? " is-on" : "")} aria-current={pane === id ? "page" : undefined}
+              onClick={() => setPane(id)}>
+              <SolarIcon name={icon} size={16}/><span className="cm-nav__name">{label}</span>
+              <span className="cm-nav__d">{description}</span>
+            </button>)}
+          </nav>
+        </aside>
+        <div className="cm-pages" ref={pages}>
+          <fieldset disabled={busy}>
+          <section data-pane="api" hidden={pane !== "api"}>
+            <h4 className="cm-sec__t">{en ? "API" : "接口"}</h4>
+            <p className="cm-sec__d">{en ? "The group name appears in the model menu." : "这家的地址和密钥。分组名称就是模型菜单里这一组的名字。"}</p>
+            <div className="cm-local" data-ol-settings-anchor="models:tab:discover">
+              <button type="button" data-ol-settings-anchor="models:discover:local" onClick={() => void handleDiscoverLocal()}>{en ? "Discover local models" : "发现本机模型"}</button>
+              {localList.map(item => <button key={item.id} type="button"
+                onClick={() => { resetForm(applyDiscoveredModelToForm(EMPTY_MODEL_FORM, item)); setPane("models"); }}>{item.displayName} · {item.baseUrl}</button>)}
             </div>
-          ) : (
-            <div className="flex max-h-[260px] flex-col gap-1.5 overflow-y-auto">
-              {discoveredList.map((entry) => (
-                <div
-                  key={entry.id}
-                  className="flex items-center justify-between gap-2 rounded-[var(--ol-radius)] border border-[var(--border-subtle)] bg-[var(--surface-paper)] px-3 py-2"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5 text-sm font-medium text-[var(--text-primary)]">
-                      <span className="truncate">{entry.displayName}</span>
-                      {entry.reportedContext && (
-                        <Badge variant="accent">{formatContextBadge(entry.reportedContext)}</Badge>
-                      )}
-                    </div>
-                    <div className="truncate text-xs text-[var(--text-muted)]">
-                      {entry.provider} · {entry.baseUrl}
-                    </div>
-                  </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => applyDiscoveredModel(entry)}
-                  >
-                    填入表单
-                  </Button>
-                </div>
-              ))}
+            <div className="cm-box">
+          <div className="cm-field">
+            <label htmlFor={prefix+"group"}>{en ? "Model group" : "模型分组名称"}</label>
+            <input ref={groupInput} id={prefix+"group"} aria-label={en ? "Model group" : "模型分组名称"} data-ol-settings-anchor="models:field:group" maxLength={40}
+              placeholder={en ? "e.g. My gateway" : "例如：我的中转站"} value={form.group} onChange={e => patch({group: e.target.value})}/>
+          </div>
+          <div className="cm-field">
+            <span id={prefix+"proto"}>{en ? "API protocol" : "接口协议"}</span>
+            <div className="cm-choices" role="radiogroup" aria-labelledby={prefix+"proto"} aria-label={en ? "API protocol" : "接口协议"} data-ol-settings-anchor="models:field:protocol">
+              {protocols.map(([id, label]) => <label key={id}>
+                <input type="radio" name={prefix+"protocol"} value={id} checked={form.protocol === id} onChange={() => patch({protocol: id})}/>
+                <span className="cm-choice__card">
+                  <SolarIcon name={id === "openai" ? "plugin" : id === "anthropic" ? "brain" : "code"} size={18}/>
+                  <span>{label}</span>
+                  <span className="cm-choice__d">{id === "openai" ? (en ? "Most providers" : "多数中转站用这个") : id === "anthropic" ? (en ? "Claude API" : "Claude 官方接口") : (en ? "Responses API" : "Responses 接口")}</span>
+                </span>
+              </label>)}
             </div>
-          )}
-        </TabsContent>
-      </Tabs>
+            {gaps.length > 0 && <details key={form.protocol}>
+              <summary>{en ? "Protocol limitations" : "这个协议有 " + gaps.length + " 处限制"}</summary>
+              <ul>{gaps.map(gap => <li key={gap}>{gap}</li>)}</ul>
+            </details>}
+          </div>
+          <div className="cm-field">
+            <label htmlFor={prefix+"base"}>{en ? "Base URL" : "对接地址"}</label>
+            <input id={prefix+"base"} className="cm-in-base" aria-label={en ? "Base URL" : "对接地址"} data-ol-settings-anchor="models:field:baseUrl"
+              inputMode="url" maxLength={300} placeholder={protocol?.[2]} value={form.baseUrl} aria-invalid={!!errors.base}
+              onChange={e => patch({baseUrl: e.target.value})}/>
+            {errors.base && <p role="alert">{errors.base}</p>}
+          </div>
+          <div className="cm-field">
+            <label htmlFor={prefix+"key"}>{en ? "API key" : "对接密钥"}</label>
+            <div className="cm-key">
+              <input id={prefix+"key"} type={showSecret ? "text" : "password"} ref={secretInput}
+                autoComplete="off" data-1p-ignore="" data-lpignore="true" maxLength={500}
+                aria-label={en ? "API key" : "对接密钥"} data-ol-settings-anchor="models:field:apiKey" aria-invalid={!!errors.key}
+                placeholder={stored ? (en ? "Saved ••••" : "已保存 ••••") : "sk-…"} disabled={form.clearSecret}
+                value={stored ? "" : form.apiKey} onChange={e => patch({apiKey: e.target.value || (form.hasStoredSecret ? STORED_IN_VAULT_PLACEHOLDER : "")})}/>
+              <button type="button" className="cm-reveal" data-ol-settings-anchor="models:field:apiKeyReveal"
+                aria-label={showSecret ? (en ? "Hide key" : "隐藏密钥") : (en ? "Show key" : "显示密钥")}
+                aria-pressed={showSecret} aria-controls={prefix+"key"} disabled={form.clearSecret}
+                onClick={() => { setShowSecret(!showSecret); secretInput.current?.focus(); }}>
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                  <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>
+                  {showSecret && <path d="M3 3L21 21"/>}
+                </svg>
+              </button>
+            </div>
+            <p className="cm-field__hint">{en ? "Optional for some local services. Keys are stored on this device." : "部分本地服务可留空。"}
+              {form.hasStoredSecret && <button type="button" onClick={() => patch({clearSecret: !form.clearSecret, apiKey: form.clearSecret ? STORED_IN_VAULT_PLACEHOLDER : ""})}>
+                {form.clearSecret ? (en ? "Undo" : "撤销清空") : (en ? "Clear key" : "清空密钥")}
+              </button>}
+            </p>
+            {errors.key && <p role="alert">{errors.key}</p>}
+          </div>
+
+            </div>
+          </section>
+          <section data-pane="via" hidden={pane !== "via"}>
+            <SendingPage en={en} provider={provider} change={value => {setProvider(value);setProviderChanged(true);}}
+              proxy={form.proxy} setProxy={proxy => patch({proxy})}/>
+          </section>
+          <section data-pane="models" hidden={pane !== "models"}>
+            <ModelTable key={revision} en={en} value={form.displayName} update={displayName => patch({displayName})}
+              items={discoveredList} fetchModels={handleDiscoverRemote} fetching={discovering}
+              test={handleTestConnectivity} testing={testing} results={results} prices={prices}/>
+            {errors.name && <p role="alert">{errors.name}</p>}
+          </section>
+          <section data-pane="extra" hidden={pane !== "extra"}>
+            <h4 className="cm-sec__t">{en ? "Price & context" : "价格与上下文"}</h4>
+            <p className="cm-sec__d">{en ? "Optional settings for selected models." : "选填。点一行改这个模型的价格和上下文窗口。"}</p>
+            {!names.length && <p>{en ? "Select models first" : "先在「模型」那一页勾上要用的，这里会按模型列出价格和上下文窗口。"}</p>}
+            {names.map(name => {
+              const draft = prices[name] ?? {input:"",output:"",context:""};
+              return <details key={name} className="cm-box">
+                <summary>{name} · {draft.context || form.reportedContext}</summary>
+                {([["input","输入/M","Input/M"],["output","输出/M","Output/M"],["context","上下文","Context"]] as const).map(([key,zh,english]) =>
+                  <label key={key}>{en ? english : zh}
+                    <input type="number" min={key==="context"?1024:0} max={key==="context"?20000000:10000} step={key==="context"?1:"any"}
+                      value={draft[key]} onChange={e => setPrices({...prices,[name]:{...draft,[key]:e.target.value}})}/>
+                  </label>)}
+              </details>;
+            })}
+            <div className="cm-box">
+              <label>{en ? "Multiplier" : "整家倍率"}<input type="number" min=".01" max="100" step=".01" placeholder={en ? "Auto" : "自动"}
+                value={provider.ratio} onChange={e => {setProvider({...provider,ratio:e.target.value});setProviderChanged(true);}}/></label>
+              {([["id","模型 ID","Model ID","id"],["upstreamModel","上游模型 ID","Upstream model ID","upstreamModel"],
+                 ["reportedContext","上下文窗口","Context window","context"]] as const).map(([key,zh,english,anchor]) =>
+                <label key={key}>{en ? english : zh}
+                  <input data-ol-settings-anchor={"models:field:"+anchor} disabled={key === "id" && !!form.editingId}
+                    {...(key === "reportedContext" ? {type:"number", min:1024, max:20000000} : {type:"text"})}
+                    value={form[key]} onChange={e => patch({[key]: e.target.value})}/>
+                </label>)}
+            </div>
+          </section>
+          </fieldset>
+        </div>
+        <div className="cm-actions">
+          <div className="cm-sum">{form.group || (en ? "Custom models" : "自定义模型")} · {names.length} {en ? "models" : "个模型"} · {en ? "This computer" : "从这台电脑连接"}</div>
+          {form.editingId && <button type="button" disabled={busy} onClick={() => resetForm()}>{en ? "Cancel edit" : "取消编辑"}</button>}
+          <button type="submit" disabled={busy} data-ol-settings-anchor="models:save" className="cm-save">
+            {formSaving ? (en ? "Saving…" : "保存中…") : form.editingId ? (en ? "Save changes" : "保存修改") : (en ? "Add" : "添加")}
+          </button>
+        </div>
+      </form>
+      {(statusMessage || snapshot.error) && <p role={statusIsError ? "alert" : "status"} className="cm-status">{statusMessage?.text ?? snapshot.error}</p>}
     </div>
   );
 }
@@ -941,15 +709,7 @@ function ModelsWorkspaceContent({
 export function ModelsSettingsView(props: ModelsSettingsViewProps) {
   return (
     <ErrorBoundary scope="model-dialog">
-      <div className="ol-settings-hosted-page mx-auto flex w-full max-w-[880px] flex-col gap-4">
-        <header className="tool-head border-b border-[var(--border-subtle)] pb-3">
-          <h2 className="text-[22px] font-semibold leading-tight tracking-[-0.015em] text-[var(--ol-ink)]">
-            模型管理
-          </h2>
-          <p className="mt-1 text-[13px] text-[var(--ol-muted)]">
-            在这里选择对话使用的模型，管理服务地址、凭据和上下文窗口。
-          </p>
-        </header>
+      <div className="ol-settings-hosted-page cm-settings">
         <ModelsWorkspace {...props} />
       </div>
     </ErrorBoundary>
@@ -1009,13 +769,20 @@ function QuickModelMenu({
     }
   };
 
+  const en = useLocale() === "en-US";
+  const groups = new Map<string, ModelDefinition[]>();
+  for (const model of snapshot.models) {
+    const group = model.managed ? "" : model.group || (en ? "Custom" : "自定义模型");
+    if (!groups.has(group)) groups.set(group, []);
+    groups.get(group)!.push(model);
+  }
   const error = failure ?? snapshot.error;
   return (
     <div
       ref={menuContentRef}
       className="wb-model-options"
       onKeyDown={(event) => {
-        const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button:enabled"));
+        const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button:enabled:not(.cm-group-edit)"));
         if (!buttons.length) return;
         const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
         const last = buttons.length - 1;
@@ -1041,25 +808,32 @@ function QuickModelMenu({
       )}
       {snapshot.models.length > 0 && (
         <div role="listbox" aria-label="可用模型" aria-busy={selecting}>
-          {snapshot.models.map((model) => (
+          {[...groups].map(([group, models]) => <div key={group} role="group" aria-label={group || undefined}>
+            {group && <div className="cm-group"><span className="truncate">{group}</span>
+              <button type="button" className="cm-group-edit" disabled={selecting} onClick={onManage}
+                aria-label={en ? "Manage custom models" : "自定义模型"}><SolarIcon name="gear" size={14}/></button>
+            </div>}
+            {models.map((model) => (
             <button
               key={model.id}
               type="button"
               role="option"
+              title={formatContextBadge(model.reportedContext ?? model.context)}
               aria-selected={model.id === snapshot.activeModelId}
               disabled={selecting || snapshot.loading}
               onClick={() => void handleSelectModel(model.id)}
             >
               <span className="truncate">{model.displayName || model.id}</span>
-              <span>{formatContextBadge(model.reportedContext ?? model.context)}</span>
+              <span aria-hidden="true">{model.id === snapshot.activeModelId ? "✓" : ""}</span>
             </button>
-          ))}
+            ))}
+          </div>)}
         </div>
       )}
       <hr />
       <button type="button" onClick={onManage} disabled={selecting}>
         <SolarIcon name="gear" size={16} />
-        自定义模型
+        {en ? "Custom models" : "自定义模型"}
       </button>
     </div>
   );
@@ -1088,12 +862,14 @@ function OpenModelDialog({
   const fromOutside = useRef(false);
 
   const close = () => onOpenChange(false);
+  const en = useLocale() === "en-US";
   return (
     <Dialog open onOpenChange={onOpenChange} modal={!quick}>
       <DialogContent
         ref={menuRef}
         centered={!quick}
-        className={quick ? "wb-model-menu overflow-y-auto overscroll-contain" : "max-h-[90vh] max-w-[680px] overflow-auto"}
+        aria-modal={quick ? undefined : true}
+        className={quick ? "wb-model-menu overflow-y-auto overscroll-contain" : "cm-card is-form"}
         onOpenAutoFocus={(event) => {
           const selected = menuRef.current?.querySelector<HTMLElement>('[role="option"][aria-selected="true"]:enabled');
           if (selected) {
@@ -1115,12 +891,7 @@ function OpenModelDialog({
             <DialogDescription>选择当前模型或管理自定义模型</DialogDescription>
           </div>
         ) : (
-          <DialogHeader>
-            <DialogTitle>模型配置与 0600 凭据库</DialogTitle>
-            <DialogDescription>
-              密钥仅存入本机 0600 凭据库，不落盘明文；支持自定义上下文窗口与一键发现。
-            </DialogDescription>
-          </DialogHeader>
+          <DialogDescription className="sr-only">{en ? "Add or edit custom models" : "添加或编辑自定义模型"}</DialogDescription>
         )}
         {quick && workspace.store ? (
           <QuickModelMenu
@@ -1133,13 +904,6 @@ function OpenModelDialog({
           />
         ) : (
           <ModelsWorkspace {...workspace} onClose={close} />
-        )}
-        {!quick && (
-          <DialogFooter>
-            <Button type="button" size="sm" variant="ghost" onClick={close}>
-              关闭
-            </Button>
-          </DialogFooter>
         )}
       </DialogContent>
     </Dialog>

@@ -1,0 +1,125 @@
+import { isImeComposing } from "../../shared/keyboard";
+import { useState } from "react";
+import { splitModelNames, toggleModelName } from "./modelForm";
+import type { DiscoveredModelEntry, ModelOptions } from "./types";
+
+export type Pane = "api" | "via" | "models" | "extra" | "mine" | "gateway";
+export const paneFor = (anchor = ""): Pane => {
+  if (/registry|refresh|models:new/.test(anchor)) return "mine";
+  if (/proxy/.test(anchor)) return "via";
+  if (/context|upstreamModel|field:id/.test(anchor)) return "extra";
+  if (/displayName|test|fetchRemote/.test(anchor)) return "models";
+  return "api";
+};
+
+export interface ProviderState {
+  fallback: boolean;
+  deny: boolean;
+  order: string;
+  advisor: boolean;
+  ratio: string;
+}
+export function providerState(model?: ModelOptions & {groupRatio?: number}): ProviderState {
+  return {
+    fallback: model?.routing?.allow_fallbacks ?? true,
+    deny: model?.routing?.data_collection !== "allow",
+    order: model?.routing?.order.join(", ") ?? "",
+    advisor: model?.advisor === true,
+    ratio: String(model?.groupRatio ?? ""),
+  };
+}
+
+export function SendingPage({en, provider, change, proxy, setProxy}: {
+  en: boolean; provider: ProviderState; change: (value: ProviderState) => void;
+  proxy: string; setProxy: (value: string) => void;
+}) {
+  return <>
+    <fieldset className="cm-box cm-provider">
+      <legend>{en ? "OpenRouter providers" : "OpenRouter 供应商偏好"}</legend>
+      {([["fallback","允许供应商回退","Allow fallback"],["deny","禁止数据收集","Deny data collection"],
+        ["advisor","用作独立规划顾问（可能产生额外用量）","Use as an advisor (extra usage)"]] as const).map(([key, zh, english]) =>
+        <label key={key}><input type="checkbox" checked={provider[key]}
+          onChange={e => change({...provider,[key]: e.target.checked})}/> {en ? english : zh}</label>)}
+      <label>{en ? "Preferred providers" : "优先供应商（逗号分隔）"}<input type="text" value={provider.order}
+        onChange={e => change({...provider, order: e.target.value})}/></label>
+      <label>{en ? "sub2api group multiplier" : "sub2api 分组倍率"}<input type="number" min=".01" max="100" step=".01"
+        placeholder={en ? "Auto" : "自动"} value={provider.ratio} onChange={e => change({...provider, ratio:e.target.value})}/></label>
+    </fieldset>
+    <h4 className="cm-sec__t">{en ? "Connection" : "发送方式"}</h4>
+    <p className="cm-sec__d">{en ? "Where to send discovery, tests and chat requests." : "拉取、测试和聊天从哪里发出去。"}</p>
+    <div className="cm-box">
+      <div role="radiogroup" aria-label={en ? "Connection" : "连接方式"}>
+        <label><input type="radio" disabled/> {en ? "Server relay (unavailable)" : "经服务器转发（本机版不提供）"}</label>
+        <label><input type="radio" checked readOnly/> {en ? "From this computer" : "从这台电脑连接"}</label>
+      </div>
+      <label>{en ? "Proxy (optional)" : "代理（选填）"}
+        <input type="text" data-ol-settings-anchor="models:field:proxy" value={proxy} maxLength={200}
+          placeholder="http://127.0.0.1:7890" onChange={e => setProxy(e.target.value)}/>
+      </label>
+      <p className="cm-field__hint">{en ? "HTTP proxy only. Leave blank to connect directly." : "只支持 HTTP 代理，Clash、v2rayN 的 HTTP 端口都行。空着就直连。"}</p>
+    </div>
+  </>;
+}
+
+export interface PriceDraft { input: string; output: string; context: string }
+export type Prices = Record<string, PriceDraft>;
+export function ModelTable({en, value, update, items, fetchModels, fetching, test, testing, results, prices}: {
+  en: boolean; value: string; update: (next: string) => void; items: readonly DiscoveredModelEntry[];
+  fetchModels: () => void; fetching: boolean; test: () => void; testing: boolean;
+  results: Record<string,string>; prices: Prices;
+}) {
+  const [query,setQuery] = useState("");
+  const [typed,setTyped] = useState("");
+  const [manual,setManual] = useState<string[]>([]);
+  const picked = splitModelNames(value);
+  const visible = [...new Set([...items.map(m => m.id),...manual,...picked])]
+    .filter(name => name.toLowerCase().includes(query.toLowerCase().trim()));
+  const all = visible.length > 0 && visible.every(name => picked.includes(name));
+  const add = () => {
+    const added = splitModelNames(typed);
+    setManual([...new Set([...manual,...added])]);
+    update([...new Set([...picked,...added])].join(", "));
+    setQuery("");
+    setTyped("");
+  };
+  return <>
+    <h4 className="cm-sec__t">{en ? "Models" : "模型"}</h4>
+    <p className="cm-sec__d">{en ? "Selected models appear in the model menu." : "这家有哪些模型、你勾了哪几个、现在能不能用。勾上的会进模型菜单。"}</p>
+    <div className="cm-mtools">
+      <input type="search" placeholder={en ? "Search models" : "搜模型"} aria-label={en ? "Search models" : "搜模型"}
+        value={query} onChange={e => setQuery(e.target.value)}/>
+      <span>{en ? "Selected " : "已选 "}{picked.length}</span>
+      <button type="button" data-ol-settings-anchor="models:fetchRemote" onClick={fetchModels}>
+        {fetching ? (en ? "Fetching…" : "拉取中…") : (en ? "Fetch models" : "拉取模型")}
+      </button>
+      <button type="button" data-ol-settings-anchor="models:test" onClick={test} disabled={!picked.length}
+        title={en ? "Send one request per selected model" : "每个选中的模型将实际发送一次请求"}>
+        {testing ? (en ? "Testing…" : "测试中…") : (en ? "Test call" : "测试调用")}
+      </button>
+    </div>
+    <div className="cm-mtable">
+      {visible.length ? <>
+        <div className="cm-mrow cm-mhead">
+          <input type="checkbox" aria-label={en ? "Select all" : "全选"} checked={all}
+            onChange={() => update((all ? picked.filter(x => !visible.includes(x)) : [...new Set([...picked,...visible])]).join(", "))}/>
+          <span>{en ? "Model" : "模型"}</span><span>{en ? "In/M" : "输入/M"}</span><span>{en ? "Out/M" : "输出/M"}</span>
+          <span>{en ? "Context" : "上下文"}</span><span>{en ? "Test" : "测试"}</span>
+        </div>
+        {visible.map(name => <label key={name} className="cm-mrow">
+          <input type="checkbox" checked={picked.includes(name)} onChange={() => update(toggleModelName(value,name))}/>
+          <span title={name}>{name}</span><span>{prices[name]?.input || "—"}</span><span>{prices[name]?.output || "—"}</span>
+          <span>{prices[name]?.context || items.find(m => m.id === name)?.reportedContext || "—"}</span>
+          <span>{results[name] || "—"}</span>
+        </label>)}
+      </> : <p>{en ? "Fetch models or add a model below." : query ? "没有匹配的模型" : "还没有模型。填好「接口」那一页的地址和密钥，点「拉取模型」。清单里没有的，在下面自己填。"}</p>}
+      <div className="cm-addrow">
+        <input type="text" className="cm-in-name" data-ol-settings-anchor="models:field:displayName"
+          aria-label={en ? "Enter model names" : "自己填模型名"} maxLength={600} value={typed}
+          placeholder={en ? "Model names separated by commas or semicolons" : "清单里没有？自己填名字，逗号或分号分隔一次填多个"}
+          onChange={e => setTyped(e.target.value)}
+          onKeyDown={e => { if (e.key === "Enter" && !isImeComposing(e)) {e.preventDefault(); add();} }}/>
+        <button type="button" disabled={!typed.trim()} onClick={add}>{en ? "Add" : "加入"}</button>
+      </div>
+    </div>
+  </>;
+}

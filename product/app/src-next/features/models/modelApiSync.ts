@@ -160,8 +160,21 @@ function normalizeCustomModelItem(
       ? item.provider.trim()
       : String(item.group || "custom").trim() || "custom";
 
+  const routing = item.provider && typeof item.provider === "object" ? item.provider as Record<string, unknown> : null;
+  const price = item.price && typeof item.price === "object" ? item.price as Record<string, unknown> : null;
   return {
     id,
+    advisor: item.advisor,
+    routing: routing ? {
+      allow_fallbacks: routing.allow_fallbacks !== false,
+      data_collection: routing.data_collection === "allow" ? "allow" : "deny",
+      order: Array.isArray(routing.order) ? routing.order.filter((x): x is string => typeof x === "string") : [],
+    } : undefined,
+    price: price && typeof price.in === "number" && typeof price.out === "number" ? {
+      in: price.in, out: price.out,
+      cacheRead: typeof price.cacheRead === "number" ? price.cacheRead : undefined,
+      cacheWrite: typeof price.cacheWrite === "number" ? price.cacheWrite : undefined,
+    } : undefined,
     provider: providerLabel,
     displayName: String(item.name || id).trim() || id,
     baseUrl,
@@ -313,6 +326,9 @@ export async function saveCustomModelToGateway(params: {
       ? { upstreamModel: input.upstreamModel.trim() }
       : {}),
     protocol: localSaved.protocol,
+    ...(input.routing ? {provider: input.routing} : {}),
+    ...(input.price !== undefined ? {price: input.price} : {}),
+    ...(input.advisor !== undefined ? {advisor: input.advisor} : {}),
     ...(hasNewPlaintextSecret ? { upstreamKey: rawSecret } : {}),
     ...(input.clearSecret ? { clearUpstreamKey: true } : {}),
     ...(localSaved.reportedContext !== undefined

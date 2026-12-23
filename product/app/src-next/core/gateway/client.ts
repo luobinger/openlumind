@@ -285,6 +285,18 @@ export class GatewayClient {
     return raw;
   }
 
+  /** 单次无工具探测。只认上游返回的实际回复，模型列表与 HTTP 200 都不能证明可推理。 */
+  async testCustomModel(model: string, headers: GatewayHeaderOptions, signal?: AbortSignal): Promise<void> {
+    const result = await this.requestJson<{choices?: {message?: {content?: unknown}}[]}>({
+      method: "POST", path: GATEWAY_ROUTES.V1_CHAT_COMPLETIONS,
+      headers: {...headers, mode: "ask", tools: "", aux: "1"},
+      body: {model, stream: false, messages: [{role: "user", content: "Reply OK."}], max_tokens: 64},
+      signal,
+    });
+    const reply = result.choices?.[0]?.message?.content;
+    if (typeof reply !== "string" || !reply.trim()) throw new Error("模型未返回有效回复");
+  }
+
   async listCustomModels(signal?: AbortSignal): Promise<CustomModelsListResponse> {
     return await this.requestJson<CustomModelsListResponse>({
       method: "GET",

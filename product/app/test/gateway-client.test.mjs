@@ -168,8 +168,16 @@ describe("gateway pure unit tests", () => {
     assert.equal(headers["x-custom"], "ok");
     assert.equal("x-empty" in headers, false);
 
+    const unicodeModelHeaders = buildGatewayHeaders({ modelId: "custom:Agent自定义回归" });
+    assert.equal(GATEWAY_HEADER_NAMES.MODEL_ID in unicodeModelHeaders, false);
+    assert.doesNotThrow(() => new Headers(unicodeModelHeaders));
+
     assert.throws(
       () => buildGatewayHeaders({ mode: "agent\r\nx-evil: 1" }),
+      GatewaySecurityError,
+    );
+    assert.throws(
+      () => buildGatewayHeaders({ modelId: "custom:Agent\r\nx-evil: 1" }),
       GatewaySecurityError,
     );
 

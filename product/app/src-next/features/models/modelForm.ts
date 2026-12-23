@@ -44,6 +44,33 @@ export const EMPTY_MODEL_FORM: ModelFormState = Object.freeze({
   proxy: "",
 });
 
+/**
+ * 未显式填写模型 ID 时，从显示名称生成稳定、可放进 HTTP 头的 ASCII ID。
+ * 中文名称不能原样进入 WebKit 请求头；保留 ASCII 片段并用名称哈希避免碰撞。
+ */
+export function deriveCustomModelId(displayName: string): string {
+  const trimmed = String(displayName ?? "").trim();
+  if (!trimmed) return "";
+
+  const ascii = trimmed
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^A-Za-z0-9._:-]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^[-._:]+|[-._:]+$/g, "")
+    .slice(0, 48);
+  const hasNonAscii = /[^\x00-\x7F]/.test(trimmed);
+  if (!hasNonAscii && ascii) return ascii;
+
+  let hash = 2166136261;
+  for (let index = 0; index < trimmed.length; index += 1) {
+    hash ^= trimmed.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  const suffix = (hash >>> 0).toString(16).padStart(8, "0");
+  return ascii ? `${ascii}-${suffix}` : `model-${suffix}`;
+}
+
 export function modelToFormState(model: ModelDefinition): ModelFormState {
   return {
     editingId: model.id,
@@ -90,8 +117,9 @@ export function applyDiscoveredModelToForm(
 }
 
 export function modelInputFromForm(form: ModelFormState): ModelInput {
+  const explicitId = form.id.trim();
   return {
-    id: form.editingId ?? (form.id.trim() || form.displayName.trim()),
+    id: form.editingId ?? (explicitId || deriveCustomModelId(form.displayName)),
     displayName: form.displayName.trim() || form.id.trim(),
     group: form.group.trim(),
     upstreamModel: form.upstreamModel.trim(),
@@ -116,4 +144,46 @@ export function formatModelSavedMessage(
     return `已保存「${saved.displayName}」（已清空密钥）`;
   }
   return `已保存「${saved.displayName}」`;
+}
+
+export function splitModelNames(value: string): string[] {
+  return [...new Set(value.split(/[,;，；]/).map((name) => name.trim()).filter(Boolean))];
+}
+
+/** 拉取结果和手填共用一份选中值，避免拉取时冲掉草稿。 */
+export function toggleModelName(value: string, name: string): string {
+  const names = new Set(splitModelNames(value));
+  if (!names.delete(name)) names.add(name);
+  return [...names].join(", ");
+}
+
+/** 名称相同的模型可能属于不同中转站。新增不能走同 ID 的更新路径。 */
+export function modelBatchFromForm(form: ModelFormState, models: readonly ModelDefinition[]): ModelInput[] {
+  const names = splitModelNames(form.displayName);
+  const ids = new Set(models.map((model) => model.id));
+  if (!names.length) throw new Error("请填写模型名称");
+  if (form.editingId && !ids.has(form.editingId)) throw new Error("模型已移除，请重新添加");
+  if (models.filter((m) => !m.managed).length + names.length - Number(!!form.editingId) > 64) {
+    throw new Error("自定义模型上限 64 个，请减少本次添加的数量");
+  }
+  if (names.length > 1 && form.hasStoredSecret && !form.clearSecret &&
+      (!form.apiKey.trim() || form.apiKey === STORED_IN_VAULT_PLACEHOLDER)) {
+    throw new Error("新增模型需要单独授权，请重新输入密钥或分开添加");
+  }
+  return names.map((displayName, index) => {
+    const input = modelInputFromForm({
+      ...form, displayName, group: form.group.trim() || "自定义模型",
+      editingId: index ? null : form.editingId,
+      id: index ? "" : form.id,
+      upstreamModel: index || form.upstreamModel === displayName ? "" : form.upstreamModel,
+    });
+    if (!index && form.editingId) return input;
+    const base = input.id!.replace(/^custom:/, "");
+    if (!base) throw new Error("请填写有效的模型 ID");
+    if (!index && form.id.trim() && ids.has("custom:" + base)) throw new Error("模型 ID 已存在，请改用其他 ID");
+    let id = base;
+    for (let n = 2; ids.has("custom:" + id); n++) id = base + "-" + n;
+    ids.add("custom:" + id);
+    return { ...input, id };
+  });
 }

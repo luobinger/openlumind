@@ -63,6 +63,14 @@ function assertSafeHeaderPair(name: string, value: string): void {
   }
 }
 
+/**
+ * WebKit 的 fetch 只接受 ByteString 头值；模型 ID 含中文时必须在发出前省略该头，
+ * 由请求体中的 model 字段交给网关回退解析。与 Rust 客户端的 ASCII 过滤保持一致。
+ */
+function isGatewayModelIdHeaderSafe(value: string): boolean {
+  return value.length > 0 && value.length <= 128 && /^[\x21-\x7E]+$/.test(value);
+}
+
 function setHeaderIfPresent(
   target: Record<string, string>,
   name: string,
@@ -107,7 +115,12 @@ export function buildGatewayHeaders(
   setHeaderIfPresent(headers, GATEWAY_HEADER_NAMES.API_KEY, options.apiKey);
   setHeaderIfPresent(headers, GATEWAY_HEADER_NAMES.GOOG_API_KEY, options.googApiKey);
 
-  setHeaderIfPresent(headers, GATEWAY_HEADER_NAMES.MODEL_ID, options.modelId);
+  const rawModelId = String(options.modelId ?? "");
+  assertSafeHeaderPair(GATEWAY_HEADER_NAMES.MODEL_ID, rawModelId);
+  const modelId = rawModelId.trim();
+  if (isGatewayModelIdHeaderSafe(modelId)) {
+    headers[GATEWAY_HEADER_NAMES.MODEL_ID] = modelId;
+  }
   setHeaderIfPresent(headers, GATEWAY_HEADER_NAMES.BYO_BASE, options.byoBase);
   setHeaderIfPresent(headers, GATEWAY_HEADER_NAMES.BYO_KEY, options.byoKey);
   setHeaderIfPresent(headers, GATEWAY_HEADER_NAMES.BYO_MODEL, options.byoModel);
