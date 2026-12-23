@@ -764,7 +764,7 @@ export function hasLocalSideEffect(
   if (AGENT_TASK_TOOL_NAMES.has(normalized)) {
     return !AGENT_TASK_READ_TOOL_NAMES.has(normalized);
   }
-  if (normalized === "fs" || normalized === "download_file" || normalized === "create_project" || normalized === "notebook_edit") return true;
+  if (normalized === "fs" || normalized === "download_file" || normalized === "create_project" || normalized === "notebook_edit" || normalized === "http_request" || normalized === "db_query" || normalized === "scaffold" || normalized === "push_notification") return true;
   if (normalized === "worktree") return !isWorktreeReadCall(call);
   if (normalized === "mcp_server") return !isMcpServerReadCall(call);
   if (EXTRA_WRITE_TOOL_TYPES.has(normalized)) {
@@ -809,7 +809,7 @@ export function hasLocalWriteFlag(
   if (AGENT_TASK_TOOL_NAMES.has(normalized)) {
     return !AGENT_TASK_READ_TOOL_NAMES.has(normalized);
   }
-  if (normalized === "fs" || normalized === "download_file" || normalized === "create_project" || normalized === "notebook_edit") return true;
+  if (normalized === "fs" || normalized === "download_file" || normalized === "create_project" || normalized === "notebook_edit" || normalized === "http_request" || normalized === "db_query" || normalized === "scaffold" || normalized === "push_notification") return true;
   if (normalized === "worktree") return !isWorktreeReadCall(call);
   if (normalized === "mcp_server") return !isMcpServerReadCall(call);
   if (EXTRA_WRITE_TOOL_TYPES.has(normalized)) {

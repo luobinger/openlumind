@@ -4,7 +4,7 @@
  * 依赖边界：仅导入 `core/ipc` 类型与同域 `features/agent` 模块，不依赖 React。
  */
 
-import { ipc, type createIpcClient } from "../../core/ipc";
+import { ipc, isNotificationPermissionGranted, sendNativeNotification, type createIpcClient } from "../../core/ipc";
 import type { AgentToolCall } from "./evidenceLedger";
 import {
   mergeSubagentReports, parseSubagentRequests, type SubagentSpawnRequest, type SubagentSpawnResult,
@@ -49,7 +49,7 @@ import { createDefaultAgentTaskStoragePort, type AgentTaskStoragePort } from "./
 import { handleAgentTaskTool } from "./taskToolHandlers";
 import { handleReadFile } from "./readFilePage";
 import { resolveDynamicMcpCall } from "./toolContract";
-import { EXTRA_CATALOG_TOOL_NAMES, handleExtraCatalogTool, type DesktopKnowledgeIpcPort } from "./extraCatalogTools";
+import { EXTRA_CATALOG_TOOL_NAMES, handleExtraCatalogTool, type DesktopExtraCatalogPorts, type DesktopKnowledgeIpcPort } from "./extraCatalogTools";
 import { handleProjectSearch } from "./projectSearch";
 import {
   buildAskUserAnswers,
@@ -92,6 +92,7 @@ export interface DesktopToolIpcPorts {
   readonly ai: Pick<FullIpcClient["ai"], "webSearch" | "webFetch">;
   readonly net?: Partial<Pick<FullIpcClient["net"], "downloadFile">>;
   readonly knowledge?: DesktopKnowledgeIpcPort;
+  readonly extras?: DesktopExtraCatalogPorts;
   readonly machine: Pick<FullIpcClient["machine"], "probeCommand">;
   readonly envProbe?: Partial<Pick<FullIpcClient["envProbe"], "probeEnv">>;
   readonly coreZone?: Pick<FullIpcClient["coreZone"], "realpath">;
@@ -139,6 +140,7 @@ export function createDefaultDesktopToolIpcPorts(): DesktopToolIpcPorts {
     ai: ipc.ai,
     net: ipc.net,
     knowledge: ipc.knowledge,
+    extras: { httpExt: ipc.httpExt, db: ipc.db, publicData: ipc.publicData, webScaffold: ipc.webScaffold, game: ipc.game, notify: sendNativeNotification, isNotifyGranted: isNotificationPermissionGranted },
     machine: ipc.machine,
     envProbe: ipc.envProbe,
     coreZone: ipc.coreZone,
@@ -1106,7 +1108,7 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
 
         default: {
           if (EXTRA_CATALOG_TOOL_NAMES.has(toolName)) {
-            return await handleExtraCatalogTool({ knowledge: options.ipcPorts.knowledge, files: options.ipcPorts.files }, { operationId, toolName, call, raw, resolvePath: (p) => resolveWorkspacePath(p, workspaceRoot), ok: (c, o) => makeSuccessReceipt(operationId, toolName, call, c, o), fail: (code, msg, o) => makeFailedReceipt(operationId, toolName, call, code, msg, o) });
+            return await handleExtraCatalogTool({ knowledge: options.ipcPorts.knowledge, extras: options.ipcPorts.extras, workspaceRoot, files: options.ipcPorts.files }, { operationId, toolName, call, raw, resolvePath: (p) => resolveWorkspacePath(p, workspaceRoot), ok: (c, o) => makeSuccessReceipt(operationId, toolName, call, c, o), fail: (code, msg, o) => makeFailedReceipt(operationId, toolName, call, code, msg, o) });
           }
           const helpers = {
             operationId,

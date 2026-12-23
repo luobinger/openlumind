@@ -580,6 +580,12 @@ function nominalCall(name, action) {
   if (name === "lookup") Object.assign(call, { source: "cve", query: "CVE-2025-0001" });
   if (name === "create_project") call.name = "demo-app";
   if (name === "notebook_edit") Object.assign(call, { notebook_path: "a.ipynb", cell_index: 0, new_source: "print(1)", edit_mode: "replace" });
+  if (name === "http_request") Object.assign(call, { method: "GET", url: "https://example.invalid/api" });
+  if (name === "db_query") Object.assign(call, { driver: "sqlite", url: "sqlite://fixture.db", query: "SELECT 1" });
+  if (name === "live") Object.assign(call, action === "environment" ? { kind: "earthquakes" } : { latitude: 39.9, longitude: 116.4 });
+  if (name === "scaffold") Object.assign(call, { name: "demo-app", ...(action === "game" ? { engine: "godot" } : {}) });
+  if (name === "openapi_parser") call.url = "./openapi.json";
+  if (name === "push_notification") Object.assign(call, { title: "fixture", message: "done" });
   if (name === "run_subagent") call.prompt = "fixture";
   if (name === "read_skill") call.name = "fixture";
   if (name === "load_guide") call.id = "reasoning";
@@ -640,7 +646,7 @@ test("R gateway declarations: Next real requests yield the same wired tool contr
   for (const wire of WIRES) {
     const agent = toolMap("agentDefault", wire);
     assert.deepEqual(sorted(Object.keys(agent)), sorted(EXPECTED_AGENT));
-    assert.equal(Object.keys(agent).length, 39, "38 个静态工具 + 默认开启的 advisor");
+    assert.equal(Object.keys(agent).length, 45, "44 个静态工具 + 默认开启的 advisor");
     assert.ok(agent.advisor, "默认设置下发 advisor");
     assert.equal(GATEWAY_RESULT.agentDefault[wire].auto, true);
 
@@ -667,7 +673,7 @@ test("R gateway declarations: Next real requests yield the same wired tool contr
 
     const plan = toolMap("plan", wire);
     assert.deepEqual(sorted(Object.keys(plan)), sorted(EXPECTED_PLAN));
-    assert.equal(Object.keys(plan).length, 23);
+    assert.equal(Object.keys(plan).length, 25);
     assert.equal("advisor" in plan, false);
     assert.equal(DYNAMIC_NAME in plan, false, "Plan 不下发动态 MCP");
     assert.equal(GATEWAY_RESULT.plan[wire].auto, false);

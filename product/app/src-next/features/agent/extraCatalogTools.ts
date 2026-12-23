@@ -9,6 +9,18 @@
 import type { createIpcClient } from "../../core/ipc";
 import type { AgentToolCall } from "./evidenceLedger";
 import { makeInvalidArgumentsReceipt, type ToolReceipt } from "./receipts";
+import {
+  EXTRA_CATALOG_P2_CONTRACTS,
+  EXTRA_CATALOG_P2_READ_TOOLS,
+  EXTRA_CATALOG_P2_TOOL_NAMES,
+  EXTRA_CATALOG_P2_WRITE_TOOLS,
+  checkExtraCatalogP2Tool,
+  extraCatalogP2ToolSchema,
+  handleExtraCatalogP2Tool,
+  type DesktopExtraCatalogPorts,
+} from "./extraCatalogToolsPart2";
+
+export type { DesktopExtraCatalogPorts };
 
 type FullIpcClient = ReturnType<typeof createIpcClient>;
 
@@ -90,11 +102,13 @@ export const EXTRA_CATALOG_READ_TOOLS: ReadonlySet<string> = new Set([
   "developer_community_search",
   "repo",
   "lookup",
+  ...EXTRA_CATALOG_P2_READ_TOOLS,
 ]);
 
 export const EXTRA_CATALOG_WRITE_TOOLS: ReadonlySet<string> = new Set([
   "create_project",
   "notebook_edit",
+  ...EXTRA_CATALOG_P2_WRITE_TOOLS,
 ]);
 
 export const EXTRA_CATALOG_TOOL_NAMES: ReadonlySet<string> = new Set([
@@ -114,6 +128,7 @@ export const EXTRA_CATALOG_CONTRACTS = Object.freeze({
   },
   create_project: { name: "create_project", status: "complete" as const, gaps: [] },
   notebook_edit: { name: "notebook_edit", status: "complete" as const, gaps: [] },
+  ...EXTRA_CATALOG_P2_CONTRACTS,
 });
 
 const PROJECT_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
@@ -142,6 +157,9 @@ export function checkExtraCatalogTool(
   raw: Record<string, unknown>,
   gatewayMode?: string,
 ): { readonly allowed: true } | { readonly allowed: false; readonly code: string; readonly message: string } {
+  if (EXTRA_CATALOG_P2_TOOL_NAMES.has(type)) {
+    return checkExtraCatalogP2Tool(type, raw, gatewayMode);
+  }
   const mode = String(gatewayMode ?? "").trim().toLowerCase();
   if (mode === "chat" || mode === "ask") {
     return deny("ASK_MODE_NO_TOOLS", `Ask 模式不执行工具，已拦截“${type}”。未执行。`);
@@ -215,6 +233,9 @@ export function checkExtraCatalogTool(
 }
 
 export function extraCatalogToolSchema(name: string, gatewayMode: string): Record<string, unknown> | null {
+  if (EXTRA_CATALOG_P2_TOOL_NAMES.has(name)) {
+    return extraCatalogP2ToolSchema(name, gatewayMode);
+  }
   const plan = gatewayMode === "plan";
   const fn = (description: string, properties: Record<string, unknown>, required: string[] = []) => ({
     type: "function",
@@ -292,6 +313,8 @@ function stringify(val: unknown): string {
 export async function handleExtraCatalogTool(
   ports: {
     readonly knowledge?: DesktopKnowledgeIpcPort;
+    readonly extras?: DesktopExtraCatalogPorts;
+    readonly workspaceRoot?: string | null;
     readonly files?: {
       readonly createProjectDir?: (args: { name: string }) => Promise<string>;
       readonly readTextFile: (args: { path: string }) => Promise<string>;
@@ -300,6 +323,9 @@ export async function handleExtraCatalogTool(
   },
   h: ExtraCatalogHelpers,
 ): Promise<ToolReceipt> {
+  if (EXTRA_CATALOG_P2_TOOL_NAMES.has(h.toolName)) {
+    return handleExtraCatalogP2Tool(ports, h);
+  }
   const check = checkExtraCatalogTool(h.toolName, h.raw, "agent");
   if (!check.allowed) {
     return check.code === "INVALID_TOOL_ARGUMENTS"

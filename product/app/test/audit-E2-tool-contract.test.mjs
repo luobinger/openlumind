@@ -582,7 +582,7 @@ test("E2 contract: full 92-entry catalog report is recomputable with complete/pa
     .filter(name => !["ask_user", "exit_plan_mode", "search_tools"].includes(name)).sort();
   assert.deepEqual(agentPlan.staticTools, core);
   assert.deepEqual(agentPlan.loadableTools, []);
-  for (const missing of ["gh", "http_request", "workflow"]) {
+  for (const missing of ["gh", "docker_compose_up", "workflow"]) {
     assert.equal(agentSet.has(missing), false, `缺失工具 ${missing} 不应下发`);
     assert.ok(report.missing.includes(missing), `${missing} 应归入缺失`);
   }
@@ -653,8 +653,8 @@ test("E2 contract: plan/ask modes and settings narrow the advertised tool set", 
   const plan = buildToolRequestPlan({ gatewayMode: "plan" });
   assert.deepEqual(plan.staticTools, [
     "browser", "developer_community_search", "exit_plan_mode", "find_files", "git", "knowledge_search",
-    "list_dir", "load_guide", "lookup", "lsp", "machine", "package_search", "probe_env", "read_file",
-    "read_skill", "repo", "search", "task_get", "task_list", "update_plan", "web_fetch", "web_search", "worktree",
+    "list_dir", "live", "load_guide", "lookup", "lsp", "machine", "openapi_parser", "package_search", "probe_env",
+    "read_file", "read_skill", "repo", "search", "task_get", "task_list", "update_plan", "web_fetch", "web_search", "worktree",
   ]);
   for (const blocked of ["terminal", "fs", "mcp_server", "write_file", "edit_file", "bash", "save_skill", "advisor", "run_subagent", "task_create", "task_update"]) {
     assert.equal(plan.staticTools.includes(blocked), false, `Plan 不应下发 ${blocked}`);
@@ -1920,4 +1920,101 @@ test("extraCatalogTools: package_search, developer_community_search, repo, looku
   assert.equal(delRes.ok, true);
   assert.equal(JSON.parse(nbDoc).cells.length, 1);
   assert.equal(calls.length, 6);
+});
+
+test("extraCatalogToolsP2: http_request, db_query, live, scaffold, openapi_parser, push_notification", async () => {
+  const { isPlanReadOnlyToolCall } = await import("../src-next/app/chatOrchestratorPlan.ts");
+  const { hasLocalWriteFlag } = await import("../src-next/features/agent/toolClassification.ts");
+
+  for (const [call, okPlan] of [
+    [{ type: "live", action: "time" }, true],
+    [{ type: "openapi_parser", url: "./api.json" }, true],
+    [{ type: "http_request", url: "https://example.com" }, false],
+    [{ type: "db_query", driver: "sqlite", url: "sqlite://a.db", query: "SELECT 1" }, false],
+    [{ type: "scaffold", action: "web", name: "demo" }, false],
+    [{ type: "push_notification", title: "hi", message: "done" }, false],
+  ]) {
+    assert.equal(isPlanReadOnlyToolCall(call), okPlan, call.type);
+    assert.equal(hasLocalWriteFlag(call, call.type, call), !okPlan, call.type);
+  }
+  assert.equal(checkToolCapability({ type: "http_request", url: "https://example.com", session: "slot:a" }, { gatewayMode: "agent" }).code, "UNSUPPORTED_TOOL_ARGUMENT");
+  assert.equal(checkToolCapability({ type: "http_request", url: "https://example.com", proxy: "socks5://127.0.0.1:1080" }, { gatewayMode: "agent" }).code, "UNSUPPORTED_TOOL_ARGUMENT");
+  assert.equal(checkToolCapability({ type: "http_request", url: "https://example.com", concurrency_check: 4 }, { gatewayMode: "agent" }).code, "UNSUPPORTED_TOOL_ARGUMENT");
+  assert.equal(checkToolCapability({ type: "http_request", url: "ftp://example.com" }, { gatewayMode: "agent" }).code, "INVALID_TOOL_ARGUMENTS");
+  assert.equal(checkToolCapability({ type: "http_request", url: "https://example.com", cookie: "a=1\r\nb=2" }, { gatewayMode: "agent" }).code, "INVALID_TOOL_ARGUMENTS");
+  assert.equal(checkToolCapability({ type: "live", action: "places", near: "Beijing" }, { gatewayMode: "agent" }).code, "UNSUPPORTED_TOOL_ACTION");
+  assert.equal(checkToolCapability({ type: "live", action: "weather" }, { gatewayMode: "agent" }).code, "INVALID_TOOL_ARGUMENTS");
+  assert.equal(checkToolCapability({ type: "scaffold", action: "deploy", name: "x" }, { gatewayMode: "agent" }).code, "UNSUPPORTED_TOOL_ACTION");
+  assert.equal(checkToolCapability({ type: "scaffold", action: "web", name: "../bad" }, { gatewayMode: "agent" }).code, "INVALID_TOOL_ARGUMENTS");
+  assert.equal(checkToolCapability({ type: "db_query", driver: "sqlite", url: "sqlite://a.db", query: "SELECT 1" }, { gatewayMode: "plan" }).code, "PLAN_MODE_READ_ONLY");
+
+  const calls = [];
+  let notifyGranted = false;
+  const fixture = createPorts();
+  const sampleSpec = JSON.stringify({
+    openapi: "3.0.3",
+    servers: [{ url: "https://api.example.com" }],
+    paths: { "/health": { get: { summary: "health check" } }, "/items": { post: { operationId: "createItem" } } },
+  });
+  fixture.ports.files = {
+    ...fixture.ports.files,
+    createProjectDir: async (args) => { calls.push(["create", args]); return "/ws/empty-proj"; },
+    readTextFile: async (args) => { calls.push(["read", args]); return sampleSpec; },
+  };
+  fixture.ports.extras = {
+    httpExt: {
+      httpRequest: async (args) => { calls.push(["http", args]); return { status: 200, body: sampleSpec, finalUrl: args.url, headers: {}, truncated: false }; },
+    },
+    db: {
+      query: async (args) => { calls.push(["db", args]); return { error: "failed connecting postgres://admin:s3cr3t@db.local/app" }; },
+    },
+    publicData: {
+      liveEnvironment: async (args) => { calls.push(["live", args]); return { kind: args.kind, records: [] }; },
+    },
+    webScaffold: {
+      webScaffold: async (args) => { calls.push(["web", args]); return { ok: true, dir: `/ws/${args.name}` }; },
+    },
+    game: {
+      scaffold: async (args) => { calls.push(["game", args]); return `/ws/${args.name}`; },
+    },
+    isNotifyGranted: async () => notifyGranted,
+    notify: async (opts) => { calls.push(["notify", opts]); return true; },
+  };
+  const dispatch = createDesktopToolDispatch({ getWorkspaceRoot: () => "/ws/fixture", ipcPorts: fixture.ports });
+  const signal = new AbortController().signal;
+
+  const httpRes = await dispatch({ type: "http_request", method: "POST", url: "https://example.com/hook", cookies: { sid: "abc" }, body: { ok: true }, follow_redirects: true }, signal);
+  assert.equal(httpRes.ok, true);
+  assert.equal(httpRes.mutated, true);
+  assert.equal(calls.find((c) => c[0] === "http")[1].headers.Cookie, "sid=abc");
+
+  const dbRes = await dispatch({ type: "db_query", driver: "postgres", url: "postgres://admin:s3cr3t@db.local/app", query: "SELECT 1", limit: 10 }, signal);
+  assert.equal(dbRes.ok, true);
+  assert.ok(!dbRes.content.includes("s3cr3t"), "db_query 返回值不得回显凭据");
+  assert.ok(dbRes.content.includes("postgres://***@db.local/app"));
+
+  const timeRes = await dispatch({ type: "live", action: "time" }, signal);
+  assert.equal(timeRes.ok, true);
+  assert.ok(JSON.parse(timeRes.content).iso);
+  const envRes = await dispatch({ type: "live", action: "earthquakes", limit: 3 }, signal);
+  assert.equal(envRes.ok, true);
+
+  assert.equal((await dispatch({ type: "scaffold", action: "web", name: "demo-web", framework: "react" }, signal)).mutated, true);
+  assert.equal((await dispatch({ type: "scaffold", action: "game", name: "demo-game", engine: "godot" }, signal)).mutated, true);
+  assert.equal((await dispatch({ type: "scaffold", action: "create", name: "empty-proj" }, signal)).mutated, true);
+
+  const oasList = await dispatch({ type: "openapi_parser", url: "./api.json", outputFormat: "list" }, signal);
+  assert.equal(oasList.ok, true);
+  assert.match(oasList.content, /GET \/health — health check/);
+  const oasClient = await dispatch({ type: "openapi_parser", url: "https://api.example.com/openapi.json", outputFormat: "client" }, signal);
+  assert.equal(oasClient.ok, true);
+  assert.match(oasClient.content, /curl -X POST "https:\/\/api\.example\.com\/items"/);
+
+  const deniedNotify = await dispatch({ type: "push_notification", title: "T", message: "M" }, signal);
+  assert.equal(deniedNotify.ok, false);
+  assert.equal(deniedNotify.failure.code, "NOTIFICATION_PERMISSION_DENIED");
+  notifyGranted = true;
+  const okNotify = await dispatch({ type: "push_notification", title: "T", message: "M" }, signal);
+  assert.equal(okNotify.ok, true);
+  assert.equal(okNotify.mutated, true);
 });
