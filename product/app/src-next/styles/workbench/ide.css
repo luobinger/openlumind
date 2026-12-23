@@ -263,6 +263,8 @@
 }
 .wb-editor-tab:hover { background:var(--ol-hover); }
 .wb-editor-tab[data-active=true] { color:var(--ol-ink); background:var(--ol-selected); font-weight:600; box-shadow:inset 0 -2px 0 var(--ol-muted); }
+.wb-editor-tab[data-dragging=true] { opacity:.5; }
+.wb-editor-tab[data-drop-target=true] { box-shadow:inset 2px 0 0 var(--accent); }
 .wb-editor-tab [role=tab] { padding-left:13px; gap:7px; height:100%; }
 .wb-editor-tab [role=tab] svg { flex:none; color:var(--ol-muted); opacity:.85; }
 .wb-editor-tab button:focus-visible { outline:2px solid var(--ol-cool); outline-offset:-2px; }

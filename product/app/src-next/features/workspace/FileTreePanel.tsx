@@ -23,6 +23,7 @@ import {
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
 import { SolarIcon } from "../../shared/icons/solarIcons";
 import { useI18n } from "../../shared/i18n";
+import { isImeComposing } from "../../shared/keyboard";
 import { WorkbenchIcon } from "../../shared/icons/WorkbenchIcon";
 import { cn } from "../../shared/ui";
 import { ContextMenu, type ContextMenuEntry } from "../../shared/ui/ContextMenu";
@@ -240,6 +241,10 @@ function FileTreeRow({
               value={renameDraft}
               onChange={(e) => onRenameDraftChange(e.target.value)}
               onKeyDown={(e) => {
+                if (isImeComposing(e)) {
+                  if (e.key === "Enter") e.preventDefault();
+                  return;
+                }
                 if (e.key === "Escape") {
                   e.preventDefault();
                   onCancelRename();
@@ -738,6 +743,10 @@ function FileTreePanelInner({
             value={createDraft}
             onChange={(e) => setCreateDraft(e.target.value)}
             onKeyDown={(e) => {
+              if (isImeComposing(e)) {
+                if (e.key === "Enter") e.preventDefault();
+                return;
+              }
               if (e.key === "Escape") {
                 e.preventDefault();
                 setPendingCreate(null);

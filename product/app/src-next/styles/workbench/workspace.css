@@ -555,6 +555,44 @@
   box-sizing: border-box;
 }
 
+:root:not([data-game="on"]) .layout .terminal-panel[data-ol-terminal-maximized="true"] {
+  position: fixed;
+  inset: 44px 0 26px 0;
+  z-index: 25;
+  height: auto !important;
+  max-height: none !important;
+  background: var(--ol-paper);
+  border-top: 1px solid var(--ol-line);
+}
+
+:root:not([data-game="on"]) .layout .terminal-panel .terminal-panel__split-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--ol-line);
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+:root:not([data-game="on"]) .layout .terminal-panel .terminal-panel__pane {
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--term-xterm-bg, var(--ol-paper));
+  position: relative;
+}
+
+:root:not([data-game="on"]) .layout .terminal-panel .terminal-panel__pane[data-active="true"] {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+:root:not([data-game="on"]) .layout .terminal-panel .terminal-panel__action[aria-pressed="true"] {
+  background: var(--ol-selected);
+  color: var(--ol-ink);
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-game="on"]) .layout .terminal-panel {
     animation: none;

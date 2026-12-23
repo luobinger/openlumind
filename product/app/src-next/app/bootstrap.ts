@@ -294,8 +294,15 @@ export function createAppKernel(): AppKernel {
   });
   store.add(modelStore);
 
+  let editorStoreRef: EditorStore | null = null;
   const workspaceStore = createWorkspaceStore({
     ipc: isTauriRuntime ? createDefaultWorkspaceIpcPort() : undefined,
+    onPathRenamed: (from, to) => {
+      editorStoreRef?.syncPathRenamed(from, to);
+    },
+    onPathDeleted: (target) => {
+      editorStoreRef?.syncPathDeleted(target);
+    },
   });
   store.add(workspaceStore);
 
@@ -366,6 +373,9 @@ export function createAppKernel(): AppKernel {
   const searchStore = createSearchStore({
     ipc: createRuntimeSearchIpcPort(),
     initialWorkspaceRoot: initialRoot || null,
+    onFilesReplaced: (_summary, paths) => {
+      void editorStoreRef?.reloadCleanTabs(paths).catch(() => {});
+    },
   });
   store.add(searchStore);
 
@@ -560,6 +570,7 @@ export function createAppKernel(): AppKernel {
   );
 
   const editorStore = createEditorStore({ filePort: createDesktopEditorFilePort() });
+  editorStoreRef = editorStore;
   store.add(editorStore);
 
   let fileDropUiHooks: {

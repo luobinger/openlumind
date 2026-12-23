@@ -292,6 +292,8 @@ export class WorkspaceStore implements Disposable {
   private readonly storage: StorageLike | null;
   private readonly maxRecentWorkspaces: number;
   private readonly now: () => number;
+  private readonly onPathRenamed?: (fromPath: string, toPath: string) => void;
+  private readonly onPathDeleted?: (targetPath: string) => void;
   private readonly disposables = new DisposableStore();
   private readonly listeners = new Set<() => void>();
   private watcherDisposable: Disposable | null = null;
@@ -302,6 +304,8 @@ export class WorkspaceStore implements Disposable {
     this.storage = resolveBrowserStorage(options.storage);
     this.maxRecentWorkspaces = options.maxRecentWorkspaces ?? DEFAULT_MAX_RECENT_WORKSPACES;
     this.now = options.now ?? (() => Date.now());
+    this.onPathRenamed = options.onPathRenamed;
+    this.onPathDeleted = options.onPathDeleted;
 
     const recent = parseRecentWorkspaces(
       readJson<unknown>(this.storage, RECENT_WORKSPACES_STORAGE_KEY, []),
@@ -627,6 +631,11 @@ export class WorkspaceStore implements Disposable {
       }
       const nextSelected = this.state.selectedPath === fromPath ? toPath : this.state.selectedPath;
       this.setState({ selectedPath: nextSelected, error: null });
+      try {
+        this.onPathRenamed?.(fromPath, toPath);
+      } catch {
+        // 联动回调异常不影响工作区主状态。
+      }
       return toPath;
     } catch (err) {
       const message = toErrorMessage(err);
@@ -654,6 +663,11 @@ export class WorkspaceStore implements Disposable {
       }
       const nextSelected = this.state.selectedPath === targetPath ? null : this.state.selectedPath;
       this.setState({ selectedPath: nextSelected, error: null });
+      try {
+        this.onPathDeleted?.(targetPath);
+      } catch {
+        // 联动回调异常不影响工作区主状态。
+      }
     } catch (err) {
       const message = toErrorMessage(err);
       this.setState({ error: message });

@@ -12,6 +12,7 @@ import type { AppModeId } from "../../core/registry/contributions";
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
 import { SolarIcon } from "../../shared/icons/solarIcons";
 import { useI18n } from "../../shared/i18n";
+import { isImeComposing } from "../../shared/keyboard";
 import { ArrowLeft, Bug, Search, X } from "lucide-react";
 import { Button, cn } from "../../shared/ui";
 import { WorkbenchIcon } from "../../shared/icons/WorkbenchIcon";
@@ -299,7 +300,7 @@ export function WorkbenchCanvas(props: WorkbenchCanvasProps) {
           !problemsButton.current?.contains(event.target)) setShowProblems(false);
     };
     const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && !isImeComposing(event)) {
         setShowProblems(false);
         problemsButton.current?.focus();
       }

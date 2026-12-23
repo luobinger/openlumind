@@ -7,7 +7,6 @@
  */
 
 import type * as Monaco from "monaco-editor";
-import { FileCode2, FileJson, FileText, X } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -24,6 +23,7 @@ import { isImeComposing } from "../../shared/keyboard";
 import { Button } from "../../shared/ui";
 import { EditorClosePrompt } from "./EditorClosePrompt";
 import { EditorFallback } from "./EditorFallback";
+import { EditorTabBar } from "./EditorTabBar";
 import { applyEditorCloseChoice, type EditorCloseChoice } from "./editorClose";
 import { createEditorStore, type EditorStore, type EditorTabState } from "./editorStore";
 import {
@@ -858,27 +858,6 @@ function EditorPanelInner({
     [handleSaveActive],
   );
 
-  const tabListRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    tabListRef.current?.querySelector('[aria-selected="true"]')?.parentElement?.scrollIntoView({
-      block: "nearest", inline: "nearest",
-    });
-  }, [snapshot.activeTabId]);
-
-  const navigateTabs = (event: ReactKeyboardEvent<HTMLButtonElement>, index: number) => {
-    const count = snapshot.tabs.length;
-    const target = {
-      ArrowLeft: (index + count - 1) % count,
-      ArrowRight: (index + 1) % count,
-      Home: 0,
-      End: count - 1,
-    }[event.key];
-    if (target === undefined || !snapshot.tabs[target]) return;
-    event.preventDefault();
-    store.activateTab(snapshot.tabs[target].id);
-    tabListRef.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[target]?.focus();
-  };
-
   const breadcrumbs = activeTab ? splitBreadcrumbSegments(activeTab.path) : [];
 
   return (
@@ -899,39 +878,15 @@ function EditorPanelInner({
       }}
     >
       <div className="wb-editor-strip">
-        <div ref={tabListRef} className="wb-editor-tabs" role="tablist" aria-label="已打开文件">
-          {snapshot.tabs.length === 0 && <span>未打开文件</span>}
-          {snapshot.tabs.map((tab, index) => {
-            const isActive = tab.id === snapshot.activeTabId;
-            const Icon = tab.language === "json" ? FileJson :
-              tab.language === "markdown" || tab.language === "plaintext" ? FileText : FileCode2;
-            return (
-              <div key={tab.id} className="wb-editor-tab" data-active={isActive}>
-                <button
-                  type="button"
-                  role="tab"
-                  title={tab.path}
-                  tabIndex={isActive ? 0 : -1}
-                  aria-selected={isActive}
-                  onKeyDown={event => navigateTabs(event, index)}
-                  onClick={() => store.activateTab(tab.id)}
-                >
-                  <Icon aria-hidden size={15} />
-                  <span className="truncate">{tab.title}</span>
-                </button>
-                <button
-                  type="button"
-                  className="wb-tab-close"
-                  aria-label={tab.dirty ? `关闭 ${tab.title}（未保存修改）` : `关闭 ${tab.title}`}
-                  onClick={() => requestCloseTab(tab)}
-                >
-                  {tab.dirty && <span className="wb-tab-dirty" aria-hidden="true" title="未保存修改" />}
-                  <X size={13} />
-                </button>
-              </div>
-            );
-          })}
-        </div>
+        <EditorTabBar
+          tabs={snapshot.tabs}
+          activeTabId={snapshot.activeTabId}
+          onActivateTab={(tabId) => store.activateTab(tabId)}
+          onRequestCloseTab={requestCloseTab}
+          onReorderTab={(sourceTabId, targetTabId) => {
+            store.reorderTab(sourceTabId, targetTabId);
+          }}
+        />
         {saveFeedback && <span role="status" className="truncate" title={saveFeedback}>{saveFeedback}</span>}
         {aiNotice && (
           <span

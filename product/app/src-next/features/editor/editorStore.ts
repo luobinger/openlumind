@@ -79,6 +79,10 @@ export interface EditorStore extends Disposable {
   closeOtherTabs(tabId: string): boolean;
   closeAllTabs(): void;
   pruneWorkspaceTabs(previousRoot: string, nextRoot?: string | null): number;
+  reorderTab(sourceTabId: string, targetTabId: string): boolean;
+  syncPathRenamed(fromPath: string, toPath: string): number;
+  syncPathDeleted(targetPath: string): number;
+  reloadCleanTabs(paths?: readonly string[]): Promise<number>;
   updateContent(tabId: string, content: string): boolean;
   setCursor(tabId: string, line: number, column: number): void;
   saveTab(tabId: string, options?: SaveTabOptions): Promise<SaveTabResult>;
@@ -386,6 +390,128 @@ export function createEditorStore(options: CreateEditorStoreOptions = {}): Edito
       }
       commit();
       return removedPaths.size;
+    },
+
+    reorderTab(sourceTabId: string, targetTabId: string): boolean {
+      if (sourceTabId === targetTabId) {
+        return false;
+      }
+      const fromIdx = findTabIndex(sourceTabId);
+      const toIdx = findTabIndex(targetTabId);
+      if (fromIdx === -1 || toIdx === -1) {
+        return false;
+      }
+      const nextTabs = [...tabs];
+      const [moved] = nextTabs.splice(fromIdx, 1);
+      if (!moved) {
+        return false;
+      }
+      nextTabs.splice(toIdx, 0, moved);
+      tabs = nextTabs;
+      commit();
+      return true;
+    },
+
+    syncPathRenamed(fromPath: string, toPath: string): number {
+      const from = fromPath.trim() ? normalizeEditorPath(fromPath) : "";
+      const to = toPath.trim() ? normalizeEditorPath(toPath) : "";
+      if (!from || !to || from === to || tabs.length === 0) {
+        return 0;
+      }
+      const occupied = new Set(tabs.map((tab) => tab.path));
+      let changedCount = 0;
+      let nextActiveTabId = activeTabId;
+      let nextRevealTarget = revealTarget;
+
+      const nextTabs = tabs.map((tab) => {
+        if (!isPathInsideRoot(tab.path, from)) {
+          return tab;
+        }
+        const nextPath =
+          tab.path === from ? to : `${to}${tab.path.slice(from.length)}`;
+        if (nextPath === tab.path) {
+          return tab;
+        }
+        // 目标路径已被另一不同标签占用时跳过，避免覆盖既有标签状态。
+        if (occupied.has(nextPath)) {
+          return tab;
+        }
+        occupied.delete(tab.path);
+        occupied.add(nextPath);
+        changedCount += 1;
+        if (nextActiveTabId === tab.id) {
+          nextActiveTabId = nextPath;
+        }
+        if (nextRevealTarget && nextRevealTarget.path === tab.path) {
+          nextRevealTarget = { ...nextRevealTarget, path: nextPath };
+        }
+        return freezeTab({
+          ...tab,
+          id: nextPath,
+          path: nextPath,
+          title: extractFileTitle(nextPath),
+          language: inferLanguageFromPath(nextPath),
+        });
+      });
+
+      if (changedCount === 0) {
+        return 0;
+      }
+      tabs = nextTabs;
+      activeTabId = nextActiveTabId;
+      revealTarget = nextRevealTarget;
+      commit();
+      return changedCount;
+    },
+
+    syncPathDeleted(targetPath: string): number {
+      const target = targetPath.trim() ? normalizeEditorPath(targetPath) : "";
+      if (!target || tabs.length === 0) {
+        return 0;
+      }
+      const removedPaths = new Set<string>();
+      const keptTabs = tabs.filter((tab) => {
+        // 严格保留未保存脏标签，防止外部或文件树删改导致用户草稿丢失。
+        if (!tab.dirty && isPathInsideRoot(tab.path, target)) {
+          removedPaths.add(tab.path);
+          return false;
+        }
+        return true;
+      });
+      if (removedPaths.size === 0) {
+        return 0;
+      }
+      tabs = keptTabs;
+      if (activeTabId !== null && !tabs.some((tab) => tab.id === activeTabId)) {
+        activeTabId = tabs[0]?.id ?? null;
+      }
+      if (revealTarget && removedPaths.has(revealTarget.path)) {
+        revealTarget = null;
+      }
+      commit();
+      return removedPaths.size;
+    },
+
+    async reloadCleanTabs(paths?: readonly string[]): Promise<number> {
+      const filterSet =
+        paths && paths.length > 0
+          ? new Set(paths.filter((p) => p.trim()).map((p) => normalizeEditorPath(p)))
+          : null;
+      const targets = tabs
+        .filter((tab) => !tab.dirty && (!filterSet || filterSet.has(tab.path)))
+        .map((tab) => tab.id);
+      let reloaded = 0;
+      for (const tabId of targets) {
+        try {
+          const result = await store.reloadTab(tabId);
+          if (result) {
+            reloaded += 1;
+          }
+        } catch {
+          // 单个文件读取失败不中断其余干净标签重载。
+        }
+      }
+      return reloaded;
     },
 
     updateContent(tabId: string, content: string): boolean {

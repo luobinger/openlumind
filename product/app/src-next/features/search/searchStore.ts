@@ -604,12 +604,14 @@ export function createSearchStore(options: SearchStoreOptions = {}) {
 
     try {
       let summary: ReplaceSummary;
+      let changedPaths: string[] | undefined;
       if (hasGlobFilter) {
         if (!state.hasSearched) {
           await runSearch();
         }
         let filesChanged = 0;
         let replacements = 0;
+        changedPaths = [];
         for (const file of state.files) {
           const count = await port.replaceInFile({
             filePath: file.path,
@@ -620,6 +622,7 @@ export function createSearchStore(options: SearchStoreOptions = {}) {
           if (count > 0) {
             filesChanged += 1;
             replacements += count;
+            changedPaths.push(file.path);
           }
         }
         summary = {
@@ -646,6 +649,11 @@ export function createSearchStore(options: SearchStoreOptions = {}) {
       }
 
       emit({ replacing: false, lastReplace: summary, error: null });
+      try {
+        options.onFilesReplaced?.(summary, changedPaths);
+      } catch {
+        // 联动回调异常不影响替换结果反馈。
+      }
       await runSearch();
       emit({ lastReplace: summary });
       return summary;

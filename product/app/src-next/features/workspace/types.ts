@@ -60,4 +60,6 @@ export interface WorkspaceStoreOptions {
   readonly storage?: StorageLike | null;
   readonly maxRecentWorkspaces?: number;
   readonly now?: () => number;
+  readonly onPathRenamed?: (fromPath: string, toPath: string) => void;
+  readonly onPathDeleted?: (targetPath: string) => void;
 }

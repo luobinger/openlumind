@@ -86,4 +86,8 @@ export interface SearchStoreOptions {
   readonly maxIndexFiles?: number;
   readonly maxQuickOpenResults?: number;
   readonly skipDirs?: readonly string[];
+  readonly onFilesReplaced?: (
+    summary: ReplaceSummary,
+    changedPaths?: readonly string[],
+  ) => void;
 }

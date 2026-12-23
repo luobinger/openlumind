@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { ArrowDown, ArrowUp, Check, File, GitBranch, Plus, RefreshCw } from "lucide-react";
 import type { GitFile } from "../../core/ipc";
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
+import { isImeComposing } from "../../shared/keyboard";
 import { Badge, Button, Separator } from "../../shared/ui";
 import { createGitStore, type GitStore } from "./gitStore";
 import {
@@ -437,6 +438,7 @@ function GitPanelContent({ store: externalStore, root, onCloned, onOpenFile }: G
               value={newBranchName}
               onChange={(e) => setNewBranchName(e.target.value)}
               onKeyDown={(e) => {
+                if (isImeComposing(e)) return;
                 if (e.key === "Enter") {
                   void handleCreateBranch();
                 } else if (e.key === "Escape") {
@@ -898,6 +900,7 @@ function GitPanelContent({ store: externalStore, root, onCloned, onOpenFile }: G
                 value={newWorktreeName}
                 onChange={(e) => setNewWorktreeName(e.target.value)}
                 onKeyDown={(e) => {
+                  if (isImeComposing(e)) return;
                   if (e.key === "Enter") {
                     void handleCreateWorktree();
                   }

@@ -22,6 +22,7 @@ import {
 } from "react";
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
 import { SolarIcon } from "../../shared/icons/solarIcons";
+import { isImeComposing } from "../../shared/keyboard";
 import { Button } from "../../shared/ui";
 import { TerminalStore, type TerminalSessionSnapshot } from "./terminalStore";
 
@@ -38,6 +39,8 @@ export interface TerminalPanelProps {
   readonly preferences?: EditorPreferences;
   readonly store?: TerminalStore;
   readonly loadRuntime?: () => Promise<LoadedTerminalRuntime>;
+  readonly maximized?: boolean;
+  readonly onToggleMaximize?: () => void;
   readonly className?: string;
   readonly onClose?: () => void;
 }
@@ -130,58 +133,35 @@ function buildXtermThemeFromCss(el: HTMLElement): ITheme {
   return theme;
 }
 
-function TerminalPanelInner({
-  preferences = defaultEditor,
-  store: externalStore,
-  loadRuntime = loadTerminalRuntimeDefault,
-  className = "",
-  onClose,
-}: TerminalPanelProps) {
-  const internalStore = useMemo(
-    () => (externalStore ? null : new TerminalStore()),
-    [externalStore],
-  );
-  const store = externalStore ?? internalStore!;
+interface TerminalViewportProps {
+  readonly sessionId: string;
+  readonly store: TerminalStore;
+  readonly loadRuntime: () => Promise<LoadedTerminalRuntime>;
+  readonly preferences: EditorPreferences;
+  readonly onRendererMode: (mode: TerminalRendererMode) => void;
+  readonly onRuntimeError: (error: string | null) => void;
+}
 
-  useEffect(() => {
-    void store.bootstrap();
-    return () => {
-      if (internalStore) {
-        internalStore.dispose();
-      }
-    };
-  }, [store, internalStore]);
-
-  const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
-  const activeSession: TerminalSessionSnapshot | null = useMemo(() => {
-    if (!snapshot.activeSessionId) {
-      return snapshot.sessions[0] ?? null;
-    }
-    return (
-      snapshot.sessions.find((s) => s.id === snapshot.activeSessionId) ??
-      snapshot.sessions[0] ??
-      null
-    );
-  }, [snapshot]);
-
+function TerminalViewport({
+  sessionId,
+  store,
+  loadRuntime,
+  preferences,
+  onRendererMode,
+  onRuntimeError,
+}: TerminalViewportProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const currentPrefs = useRef(preferences);
   currentPrefs.current = preferences;
   const refreshDisplay = useRef<(() => void) | null>(null);
+
   useEffect(() => {
     refreshDisplay.current?.();
   }, [preferences.terminalFontSize, preferences.terminalLineHeight, preferences.scrollback]);
-  const [rendererMode, setRendererMode] = useState<TerminalRendererMode>("loading");
-  const [runtimeError, setRuntimeError] = useState<string | null>(null);
-  const [renamingId, setRenamingId] = useState<string | null>(null);
-  const [renameDraft, setRenameDraft] = useState("");
-  const [syncingRevive, setSyncingRevive] = useState(false);
-
-  const activeSessionId = activeSession?.id ?? null;
 
   useEffect(() => {
     const container = containerRef.current;
-    if (!container || !activeSessionId) {
+    if (!container || !sessionId) {
       return;
     }
 
@@ -194,8 +174,8 @@ function TerminalPanelInner({
     let dataSub: { dispose(): void } | null = null;
     let resizeSub: { dispose(): void } | null = null;
 
-    setRendererMode("loading");
-    setRuntimeError(null);
+    onRendererMode("loading");
+    onRuntimeError(null);
 
     void loadRuntime()
       .then((runtime) => {
@@ -235,18 +215,18 @@ function TerminalPanelInner({
               // ignore dispose error on context loss
             }
             if (!cancelled) {
-              setRendererMode("dom");
+              onRendererMode("dom");
             }
           });
           nextTerm.loadAddon(nextWebgl);
           webglAddon = nextWebgl;
-          setRendererMode("webgl");
+          onRendererMode("webgl");
         } catch {
           // 浏览器不支持 WebGL 或上下文受限时静默降级至 Canvas/DOM
-          setRendererMode("dom");
+          onRendererMode("dom");
         }
 
-        const existingRaw = store.getRawBuffer(activeSessionId);
+        const existingRaw = store.getRawBuffer(sessionId);
         if (existingRaw) {
           nextTerm.write(existingRaw);
         }
@@ -258,7 +238,7 @@ function TerminalPanelInner({
           try {
             if (container.clientWidth > 4 && container.clientHeight > 4) {
               nextFit.fit();
-              store.resizeSession(activeSessionId, nextTerm.cols, nextTerm.rows);
+              store.resizeSession(sessionId, nextTerm.cols, nextTerm.rows);
             }
           } catch {
             // 面板折叠或未布局完成时忽略 fit 异常
@@ -267,7 +247,11 @@ function TerminalPanelInner({
 
         refreshDisplay.current = () => {
           const prefs = currentPrefs.current;
-          nextTerm.options = { fontSize: prefs.terminalFontSize, lineHeight: prefs.terminalLineHeight, scrollback: prefs.scrollback };
+          nextTerm.options = {
+            fontSize: prefs.terminalFontSize,
+            lineHeight: prefs.terminalLineHeight,
+            scrollback: prefs.scrollback,
+          };
           syncFit();
         };
         syncFit();
@@ -280,12 +264,12 @@ function TerminalPanelInner({
         }
 
         dataSub = nextTerm.onData((data) => {
-          void store.writeInput(activeSessionId, data);
+          void store.writeInput(sessionId, data);
         });
         resizeSub = nextTerm.onResize(({ cols, rows }) => {
-          store.resizeSession(activeSessionId, cols, rows);
+          store.resizeSession(sessionId, cols, rows);
         });
-        outputSub = store.onOutput(activeSessionId, (chunk) => {
+        outputSub = store.onOutput(sessionId, (chunk) => {
           nextTerm.write(chunk);
         });
 
@@ -294,8 +278,8 @@ function TerminalPanelInner({
       })
       .catch((err) => {
         if (!cancelled) {
-          setRuntimeError(err instanceof Error ? err.message : String(err));
-          setRendererMode("dom");
+          onRuntimeError(err instanceof Error ? err.message : String(err));
+          onRendererMode("dom");
         }
       });
 
@@ -323,12 +307,124 @@ function TerminalPanelInner({
       }
       container.replaceChildren();
     };
-  }, [activeSessionId, loadRuntime, store]);
+  }, [loadRuntime, onRendererMode, onRuntimeError, sessionId, store]);
+
+  return (
+    <div
+      ref={containerRef}
+      data-ol-terminal-viewport
+      className="terminal-panel__instance"
+    />
+  );
+}
+
+function TerminalPanelInner({
+  preferences = defaultEditor,
+  store: externalStore,
+  loadRuntime = loadTerminalRuntimeDefault,
+  maximized: controlledMaximized,
+  onToggleMaximize,
+  className = "",
+  onClose,
+}: TerminalPanelProps) {
+  const internalStore = useMemo(
+    () => (externalStore ? null : new TerminalStore()),
+    [externalStore],
+  );
+  const store = externalStore ?? internalStore!;
+
+  useEffect(() => {
+    void store.bootstrap();
+    return () => {
+      if (internalStore) {
+        internalStore.dispose();
+      }
+    };
+  }, [store, internalStore]);
+
+  const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+  const activeSession: TerminalSessionSnapshot | null = useMemo(() => {
+    if (!snapshot.activeSessionId) {
+      return snapshot.sessions[0] ?? null;
+    }
+    return (
+      snapshot.sessions.find((s) => s.id === snapshot.activeSessionId) ??
+      snapshot.sessions[0] ??
+      null
+    );
+  }, [snapshot]);
+
+  const [rendererMode, setRendererMode] = useState<TerminalRendererMode>("loading");
+  const [runtimeError, setRuntimeError] = useState<string | null>(null);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
+  const [syncingRevive, setSyncingRevive] = useState(false);
+  const [splitPair, setSplitPair] = useState<readonly [string, string] | null>(null);
+  const [localMaximized, setLocalMaximized] = useState(false);
+
+  const activeSessionId = activeSession?.id ?? null;
+  const maximized = controlledMaximized ?? localMaximized;
+
+  const validSplitPair = useMemo<readonly [string, string] | null>(() => {
+    if (!splitPair) return null;
+    const [leftId, rightId] = splitPair;
+    if (!leftId || !rightId || leftId === rightId) return null;
+    const ids = new Set(snapshot.sessions.map((s) => s.id));
+    return ids.has(leftId) && ids.has(rightId) ? splitPair : null;
+  }, [snapshot.sessions, splitPair]);
+
+  const isSplit = validSplitPair !== null;
+
+  useEffect(() => {
+    if (splitPair && !validSplitPair) {
+      setSplitPair(null);
+    }
+  }, [splitPair, validSplitPair]);
+
+  useEffect(() => {
+    if (!activeSessionId || !validSplitPair) return;
+    if (validSplitPair[0] !== activeSessionId && validSplitPair[1] !== activeSessionId) {
+      setSplitPair([validSplitPair[0], activeSessionId]);
+    }
+  }, [activeSessionId, validSplitPair]);
 
   const handleCreateTerminal = useCallback(() => {
     const targetCwd = snapshot.defaultCwd || activeSession?.cwd || undefined;
     void store.createSession(targetCwd ? { cwd: targetCwd } : {});
   }, [activeSession?.cwd, snapshot.defaultCwd, store]);
+
+  const handleToggleSplit = useCallback(async () => {
+    if (isSplit) {
+      setSplitPair(null);
+      return;
+    }
+    const targetCwd = snapshot.defaultCwd || activeSession?.cwd || undefined;
+    if (snapshot.sessions.length >= 2) {
+      const currentId = activeSession?.id ?? snapshot.sessions[0]!.id;
+      const other = snapshot.sessions.find((s) => s.id !== currentId);
+      if (other) {
+        setSplitPair([currentId, other.id]);
+      }
+      return;
+    }
+    if (snapshot.sessions.length === 1) {
+      const firstId = snapshot.sessions[0]!.id;
+      const createdId = await store.createSession(targetCwd ? { cwd: targetCwd } : {});
+      if (createdId && createdId !== firstId) {
+        setSplitPair([firstId, createdId]);
+      }
+      return;
+    }
+    await store.createSession(targetCwd ? { cwd: targetCwd } : {});
+  }, [activeSession?.cwd, activeSession?.id, isSplit, snapshot.defaultCwd, snapshot.sessions, store]);
+
+  const handleToggleMaximize = useCallback(() => {
+    if (onToggleMaximize) {
+      onToggleMaximize();
+      return;
+    }
+    setLocalMaximized((prev) => !prev);
+  }, [onToggleMaximize]);
 
   const handleStartRename = useCallback((session: TerminalSessionSnapshot) => {
     setRenamingId(session.id);
@@ -356,6 +452,7 @@ function TerminalPanelInner({
   }, [store]);
 
   const handleClose = useCallback(() => {
+    setLocalMaximized(false);
     onClose?.();
   }, [onClose]);
 
@@ -405,6 +502,7 @@ function TerminalPanelInner({
       aria-label="交互终端面板"
       data-ol-terminal-panel
       data-terminal-renderer={rendererMode}
+      data-ol-terminal-maximized={maximized ? "true" : undefined}
       tabIndex={-1}
       onKeyDown={handlePanelKeyDown}
       className={`terminal-panel ${className}`}
@@ -437,6 +535,7 @@ function TerminalPanelInner({
                     onBlur={handleCommitRename}
                     onKeyDown={(e) => {
                       e.stopPropagation();
+                      if (isImeComposing(e)) return;
                       if (e.key === "Enter") {
                         handleCommitRename();
                       } else if (e.key === "Escape") {
@@ -492,8 +591,10 @@ function TerminalPanelInner({
             id="termSplitBtn"
             type="button"
             className="terminal-panel__action"
-            title="拆分终端"
-            aria-label="拆分终端"
+            title={isSplit ? "取消拆分终端" : "拆分终端"}
+            aria-label={isSplit ? "取消拆分终端" : "拆分终端"}
+            aria-pressed={isSplit}
+            onClick={() => void handleToggleSplit()}
           >
             <svg
               viewBox="0 0 16 16"
@@ -531,8 +632,10 @@ function TerminalPanelInner({
             id="termMaxBtn"
             type="button"
             className="terminal-panel__action"
-            title="最大化面板"
-            aria-label="最大化面板"
+            title={maximized ? "还原面板尺寸" : "最大化面板"}
+            aria-label={maximized ? "还原面板尺寸" : "最大化面板"}
+            aria-pressed={maximized}
+            onClick={handleToggleMaximize}
           >
             <svg
               viewBox="0 0 16 16"
@@ -628,13 +731,40 @@ function TerminalPanelInner({
           <div className="flex h-full items-center justify-center p-4 text-xs text-[var(--ol-danger)]">
             终端运行时加载失败：{runtimeError}
           </div>
-        ) : (
-          <div
-            ref={containerRef}
-            data-ol-terminal-viewport
-            className="terminal-panel__instance"
+        ) : validSplitPair ? (
+          <div data-ol-terminal-split="true" className="terminal-panel__split-grid">
+            {validSplitPair.map((paneId) => (
+              <div
+                key={paneId}
+                className="terminal-panel__pane"
+                data-active={paneId === activeSessionId ? "true" : undefined}
+                onMouseDown={() => {
+                  if (paneId !== activeSessionId) {
+                    store.switchSession(paneId);
+                  }
+                }}
+              >
+                <TerminalViewport
+                  sessionId={paneId}
+                  store={store}
+                  loadRuntime={loadRuntime}
+                  preferences={preferences}
+                  onRendererMode={setRendererMode}
+                  onRuntimeError={setRuntimeError}
+                />
+              </div>
+            ))}
+          </div>
+        ) : activeSessionId ? (
+          <TerminalViewport
+            sessionId={activeSessionId}
+            store={store}
+            loadRuntime={loadRuntime}
+            preferences={preferences}
+            onRendererMode={setRendererMode}
+            onRuntimeError={setRuntimeError}
           />
-        )}
+        ) : null}
       </div>
     </div>
   );
