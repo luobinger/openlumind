@@ -332,3 +332,48 @@ xcrun objdump --disassemble --start-address=0x1001afc5c --stop-address=0x1001afc
 ### 13.4 未完成项
 
 先按 R00 补基准，再按 R01 检查整组编辑、网关七页、官方订阅适用性、价格表与抽屉、非本机路由、多凭据和保存失败重试。R02–R08 另按清单推进。尚缺两端同图、全设置读写实效、完整原生场景、负数与零边界、当前包的拒绝及复验矩阵。全 APP 复刻和正式发布均未验收。
+
+## 14. R00 静态清点、R01 补差、`ffa4e6e8` 隔离包实测与凭据名缺陷修复（2026-12-23）
+
+承接提交 `c39a3a4d` 与 [`original-app-parity.md`](../frontend-next/original-app-parity.md)，完成 R00 静态清点、R01 六项补差（提交 `eb64ae5e`）、独立隔离包 `ffa4e6e8` 构建实测与真机 Bug 源码修复（提交 `cae72887`）。遵照用户“不要频繁的重构打包”要求，`cae72887` 未再二次重编。
+
+### 14.1 R00 静态基准与入口清点
+
+- 本机 `~/Applications/` 与 `/Applications/` 未检出日常正式版 `OpenLumind.app`（`83258131…`），仅见隔离测试包 `parity-20261223-73c4aaa6/OpenLumind Next.app` 与本轮 `parity-20261223-ffa4e6e8/OpenLumind Next.app`。
+- 已产出 [`design/frontend-next/r00-baseline-inventory.md`](../frontend-next/r00-baseline-inventory.md)，锁定 `main` 提交 `6dc2a70e8ca07cc82ccf044cbe9f8b25e1e6aa42` 下 14 份 `ol_*` / `ol-theme.css` 的 Blob SHA、行数与 Next 对应落点，统计 `menus.ts` 44 处菜单条目与 20 个设置入口的锚点数，并诚实记录缺失的原版实机截图清单。
+
+### 14.2 R01 六项已知差异源码补差（已提交 `eb64ae5e`）
+
+- **Step 1（顶栏与左栏）**：`ModelDialog.tsx` 与 `customModels.css` 中 `.cm-form-tools` 仅在表单页显示，补 `.cm-mine-btn__n`、`.cm-back` 与 `.cm-id__badge`（「还没添加」）；在 `mine` 视图标题上保留 `data-ol-settings-anchor="models:tab:registry"` 以便设置搜索定位；`customModels.css:92` 对齐 `var(--ol-success)`。
+- **Step 2（跨源密钥防泄漏与倍率清空）**：`modelForm.ts` 新增 `urlOriginOf`、`isOriginMatchingStoredModel`、`parseOptionalGroupRatio`；编辑模型时若 `baseUrl` 切到不同协议/主机/端口，禁止复用 `[STORED_IN_VAULT]` 并显式 `clearSecret: true`。`types.ts`、`modelStore.ts` 与 `modelApiSync.ts` 支持 `groupRatio: null` 显式清空旧倍率。
+- **Step 3（发送方式说明）**：`ModelPages.tsx` 明确本机独立版仅从本机直连、不经第三方服务器转发；未虚构服务器转发或公司端点开关。
+- **Step 4（防竞态与测试结果态）**：`ModelDialog.tsx` 引入 `requestGenRef` / `isCurrentRequest` 防远端拉取与测试调用竞态，卸载或修改字段时递增代次；`ModelTable` 暴露 `data-status="ok"|"err"`。
+- **Step 5（整组删除与价目表事实核对）**：核实 `product/local_brain_gateway/` 与 `src-tauri/` 均无 `/api/byo/price-table`，页面已如实说明。`ModelDialog.tsx` 底栏新增 `.cm-delgroup`（「删除这一组」）与内联确认条（按已保存 `editingModel.group` 收集，排除托管模型，提示受影响数量、模型名与当前模型自动回退）。
+- **Step 6（网关优先保存，零幽灵条目）**：重构 `modelApiSync.ts` 中 `saveCustomModelToGateway` 为先调用 `client.upsertCustomModel`，确认 `ok` 后才写入 `ModelStore` / `localStorage` / `vaultPort`，避免失败时留下幽灵条目。
+
+### 14.3 `ffa4e6e8` 隔离包构建、扫描与真机实测
+
+- 产物路径：`product/app/target-next/parity-20261223-ffa4e6e8/OpenLumind Next.app`（由干净副本 `eb64ae5e` 与独立 `CARGO_TARGET_DIR` 构建，未覆盖 `73c4aaa6` 与默认 `b6752198`）。
+  - `lumind-ide`：`ffa4e6e83dd9143ea7c1c7a72a0709282549628b71e26e2fa3dce5ed93a65c59`
+  - `openlumind-brain`：`a4019134c6769ce637a2edbd8b7cffdec5009afd598fe3411542d7a1bad8fedc`
+  - `automation-server`：`e11bc50da02e41591275ba581fdd8e4591b5a166e4616b3a45528cc7472bd2b2`
+  - `openlumind-browser-host`：`c474c428cdab775a1b2b2a0c80d3dc3328593c46e6dcdcc7a23c252d16efd940`
+- 签名与资产：`Authority=Lumind Local Signing`，`codesign --verify --deep --strict` 通过；Brotli 解压 `tauri-codegen-assets`（149 项）5/5 命中 `cm-delgroup`、`cm-id__badge`、`对接地址已变更`、`本机独立版仅从这台电脑连接`、`确认删除整组`（对应 `ModelDialog-DvpFilQu.js` 与 `main-CPzptfiU.css`）。
+- 独立性扫描（`rules-v3.json` `44b661ec…`）：`--phase source` **PASS（0 阻断，57 非阻断，2 豁免）**；`--phase bundle` 退出 1，24 项阻断 = 22 项既有 PyInstaller 运行时（11×2 份，未传 `--trusted-runtime-manifest`）+ 2 项 `lumind-ide` `@0x1afc68` ARM64 `bl 944f646d`（小端 `6d644f`）误报碰撞（与 `73c4aaa6` 相同）。
+
+| 实测项（隔离 `TEST_HOME`，未套 `sandbox-exec`） | 观察与结论 |
+|---|---|
+| 冒烟与隔离 | poll 3 就绪，`managed=true`、`tools=92`、`knowledge_chunks=510`；`/api/models`、`/v1/models`、`/api/custom-models` 无鉴权均 `401`；进程 `HOME` 隔离，真实 `~/.openlumind-next` 未创建 |
+| R01 Step 1/2/3/4/6 | 顶栏显隐与「返回」、「还没添加」徽章正常；独立版直连提示准确；空密钥拉取 `auto/deepseek-v4.1-flash`（`1048576`）且真实「测试调用」返回「通过」；`groupRatio: 1.5` 写入并可编辑清空；公网无密钥被 HTTP 400 拒绝后零幽灵条目 |
+| R01 Step 5 整组删除 | 激活「R01实测组」两条模型之一后点击「删除这一组」，内联确认条列出 2 个模型名及自动回退提示；确认后 2 条均移除，激活项回退至「对照分组」，重启后未复活 |
+| 带密钥保存真机缺陷 | 输入虚拟密钥 `sk-r01-dummy-check` 保存时，网关写入 `custom-models.json`（零明文），但前端报 `[IPC:secret_vault_set] SECRET_VAULT_BAD_NAME: ol_model_custom:model-ab8ce220`（见 14.4 修复） |
+| Desktop `sum-desktop` 三格 | Ask（`-1/5`、`1/-5`、`sum(0,0)`）与 Plan（完整边界测试计划）均零写入；Agent 拒绝写入审批（含模型后续 4 次重试全部拒绝）后三文件 SHA-256 零变动；重新发起并批准 `edit_file` 与根目录 `bash` 后独立复跑 `node --test sum.test.mjs` 得 **3/3 通过、0 失败**，`sum.test.mjs` 与 `keep.txt` 未变 |
+| IDE `sum-ide` 三格 | 独立新建中文名「求和助手」（派生 `custom:model-4ac11017`）；Ask/Plan 零写入；Agent 批准修复与根目录测试后独立复跑得 **3/3 通过、0 失败**，`sum.test.mjs` 与 `keep.txt` 未变；观察到切工作区后编辑器曾保留上一项目 `sum-desktop/sum.mjs` 标签 |
+| 退出、冷重启与清理 | `⌘Q` 优雅退出 poll 2 释放 `18787`；冷重启恢复 `代码` 布局、`sum-ide`、3 条会话与 `custom:model-4ac11017`，已删分组未复活，`sum-ide` SHA-256/mtime 不变零重放，重启后 Ask 回复 `OK`；最终退出无残留进程，临时目录已清理 |
+
+### 14.4 `SECRET_VAULT_BAD_NAME` 源码修复（已提交 `cae72887`，待下次集中打包复验）
+
+- **根因**：`modelStore.ts` 的 `buildCredentialRef` 允许 `:`, `.`, `-` 且未限长 64 字节，而 Rust `secret_vault.rs:155-170` 的 `valid_name` 严格限定 `^[A-Za-z_][A-Za-z0-9_]{0,63}$`。
+- **修复**：新增 `isValidVaultSecretName`，重写 `buildCredentialRef` 为 `ol_model_<cleaned>_<8hex>`（防碰撞且 `<= 62` 字节）；`createIpcModelVaultPort.deleteSecret` 跳过非法旧名并幂等吞掉 `SECRET_VAULT_UNKNOWN`；编辑非法旧引用自动迁移；`saveCustomModelToGateway` 在网关成功但凭据库失败时仅对新建模型调用 `deleteCustomModel` 回滚。
+- **验证**：`typecheck:next` **0 错误**、`verify:ipc` **557/557**、`verify:arch` **368 文件 0 违规**、`build:next`（`main-BI845UMk.js`、`ModelDialog-aEj5CGu-.js`、`main-CPzptfiU.css`）+ `verify-next-build` **OK**；定向 5 文件 **58/58 通过**；隔离变异 2/2（`V1_allow_colon_in_ref`、`V2_remove_unknown_idempotent`）捕获转红。
+- **最终串行验证**：全量 `npm test` **5328 项 / 152 suites：5327 通过 / 0 失败 / 1 预期跳过（55.2s）**；离线门禁 `bash product/recon/run_offline.sh` **105 文件 / 1074 Python + 19 Node = 1093/1093 ALL GREEN**；`build_next_app.sh --dry-run` 通过；`next_acceptance.txt` 保持 `pending`；`git diff --check` 零错误。带密钥保存与跨源清密钥待下次集中打包时真机复验。
