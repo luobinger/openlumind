@@ -22,16 +22,16 @@
   "data_backup_dir": "~/openlumind-backups/pre-cutover-20261219-075448",
   "rollback_backup": "~/Applications/OpenLumind.app.bak-20261219-080104",
   "latest_session_log": "design/status/session_log_2026-12-21_独立化收口_隔离包构建与扫描门禁全链对齐.md",
-  "latest_session_title": "2026-12-23 顺序执行 1–4：隔离包 215d7f7e 冒烟、LSP/自动化实测、git.worktree 升 complete 与审计增强规范",
+  "latest_session_title": "2026-12-23 收口：215d7f7e 冒烟、git.worktree 升 complete、三项 fail-closed 审计增强及 build_next_app.sh 接入（已推送 304fee95）",
   "source_branch": "feat/frontend-pure-source",
   "active_worktree_branch": "feat/frontend-pure-source",
   "active_worktree_base_commit": "8dd9f317",
   "source_base_commit": "802732af",
-  "latest_code_commit": "feat/frontend-pure-source（紧随 8dd9f317：git.worktree 接线、215d7f7e 冒烟记录与审计增强规范，准备推送 origin/feat/frontend-pure-source 备份）",
-  "status_closeout_commit": "顺序执行 1–4 收口：新隔离包 215d7f7e 含 7adcf740 并冒烟通过；5 大 LSP 与 automation-framework 95/0/13 实测通过；git.worktree 升 complete（工具契约 92 = 16/17/59）；已写 fail-closed 审计增强规范；next_acceptance.txt 维持 pending。",
-  "head_policy": "当前开发主线为 feat/frontend-pure-source（备份推送至 origin/feat/frontend-pure-source）；dev/origin/dev 维持 b46392ec，main/origin/main 维持冻结 6dc2a70e；正式验收标记 product/scripts/next_acceptance.txt 维持 pending（rc=6）。",
-  "source_delivery": "已完成纯源码 Next 前端切链、UI U1–U5、审核 P1–P3、N04、U0 两批对照及修复、会话自动恢复、list_dir(\".\") 修复、补测续跑分段（7adcf740）、状态文档归档瘦身（8dd9f317）与 git(action=\"worktree\") 全链打通（git 升 complete）；未重装正式版。",
-  "source_vs_installed": "三件事严格区分（2026-12-23）：(1) 源码主线 feat/frontend-pure-source（含 git.worktree，工具契约 16/17/59）；(2) 隔离验证包 OpenLumind Next.app（lumind-ide 215d7f7eedd2b5c4…，Authority=Lumind Local Signing，含 7adcf740 冒烟通过，未含后续 git.worktree）；(3) 正式已装包记录为 83258131…（本机 ~/Applications/ 未检出），next_acceptance.txt 仍为 pending，禁止擅自重装。",
+  "latest_code_commit": "304fee95（已推送 origin/feat/frontend-pure-source：在 8dd9f317 后依次完成 git.worktree 接线 cc96f8f1、三项 fail-closed 审计识别 4c6353f3 与 build_next_app.sh 接入 304fee95）",
+  "status_closeout_commit": "已完成并推送 304fee95：隔离包 215d7f7e 含 7adcf740 并冒烟通过；5 大 LSP 与 automation-framework 95/0/13 实测通过；git.worktree 升 complete（工具契约 92 = 16/17/59）；三项 fail-closed 审计增强 4c6353f3（40/40）与 build_next_app.sh 接入 304fee95 达成实包 0 阻断；next_acceptance.txt 维持 pending。",
+  "head_policy": "当前开发主线为 feat/frontend-pure-source（与 origin/feat/frontend-pure-source 同位 304fee95）；dev/origin/dev 维持 b46392ec，main/origin/main 维持冻结 6dc2a70e；正式验收标记 product/scripts/next_acceptance.txt 维持 pending（rc=6）。",
+  "source_delivery": "已完成纯源码 Next 前端切链、UI U1–U5、审核 P1–P3、N04、U0 两批对照及修复、会话自动恢复、list_dir(\".\") 修复、补测续跑分段（7adcf740）、状态文档归档瘦身（8dd9f317）、git(action=\"worktree\") 全链打通（cc96f8f1，git 升 complete）、独立性扫描三项 fail-closed 增强（4c6353f3）及 build_next_app.sh 接入（304fee95）；未重装正式版。",
+  "source_vs_installed": "三件事严格区分（2026-12-23）：(1) 源码主线 feat/frontend-pure-source @ 304fee95（与 origin 同位，含 git.worktree 与独立性审计增强）；(2) 隔离验证包 OpenLumind Next.app（lumind-ide 215d7f7eedd2b5c4…，Authority=Lumind Local Signing，含 7adcf740 冒烟通过，复扫包内 0 阻断，未含后续 git.worktree）；(3) 正式已装包记录为 83258131…（本机 ~/Applications/ 未检出），next_acceptance.txt 仍为 pending，禁止擅自重装。",
   "branch_freeze": {
     "since": "2026-12-15",
     "scope": [
@@ -75,7 +75,7 @@
   "archived_handoff_snapshot": "design/archive/status_snapshots/HANDOFF_pre_slim_2026-12-23.md",
   "latest_verified_measurements": {
     "verified_at": "2026-12-23",
-    "commit": "8dd9f317+git_worktree",
+    "commit": "cc96f8f1（应用与回归基线）；4c6353f3/304fee95（审计增强与实包复扫）",
     "targeted_contract_tests": "123/123 passed (7 contract test files including new git worktree tests)",
     "npm_test": "5302 tests / 146 suites: 5300 passed / 1 skipped / 1 transient reload timeout (ui7-interaction.test.mjs:199, rerun 11/11 passed)",
     "typecheck_next": "0 errors",
@@ -102,7 +102,7 @@
     },
     "audit_enhancement_spec": "design/frontend-next/independence-bundle-audit-enhancement.md",
     "independence_enhancements_2026_12_23": {
-      "status": "committed_4c6353f3_and_wired_in_build_next_app",
+      "status": "committed_4c6353f3_wired_304fee95_and_pushed",
       "unit_tests": "40/40 passed (37 baseline + A/B/C fail-closed suites)",
       "build_script_wiring": "product/scripts/build_next_app.sh auto-detects latest tauri-codegen-assets (mtime >= BUILD_START_MS) and supports optional OPENLUMIND_TRUSTED_RUNTIME_MANIFEST(_SHA256)",
       "bundle_rescan_215d7f7e": {

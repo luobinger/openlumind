@@ -6,20 +6,20 @@
 
 ## 当前真相（2026-12-23，`feat/frontend-pure-source`）
 
-- **源码主线**　已完成纯源码 Next 构建链切换（`src-next` → `dist-next`）、UI U1–U5 与审核 P1–P3 修复、N04 聊天入口预登记、独立 Chromium 基线、U0 第一/二批对照及修复、会话自动恢复、启动默认会话首次命名防误关、`list_dir(".")` 修复、关闭输入框自动更正、门禁补测续跑分段（`7adcf740`）、状态文档归档瘦身（`8dd9f317`）以及 **`git(action="worktree")` 工具全链打通（`git` 升为 complete）**。
+- **源码主线**　已完成纯源码 Next 构建链切换（`src-next` → `dist-next`）、UI U1–U5 与审核 P1–P3 修复、N04 聊天入口预登记、独立 Chromium 基线、U0 第一/二批对照及修复、会话自动恢复、启动默认会话首次命名防误关、`list_dir(".")` 修复、关闭输入框自动更正、门禁补测续跑分段（`7adcf740`）、状态文档归档瘦身（`8dd9f317`）、**`git(action="worktree")` 工具全链打通（`cc96f8f1`，`git` 升为 complete）**以及**独立性扫描三项 fail-closed 增强（`4c6353f3`）与 `build_next_app.sh` 接入（`304fee95`）**；已推送备份至 `origin/feat/frontend-pure-source`（`304fee95`）。
 - **最新验证**　定向 7 个契约测试 **123/123**；`typecheck:next` **0 错误**；`verify:ipc` **557/557**；`verify:arch` **364 文件 0 违规**；`build:next`（`1.06s`，3801 modules）+ `verify-next-build` OK；`automation-framework` Rust 单测 **95/0/13 ignored**；五大 LSP（TS/Python/JSON/HTML/Rust）真实 `initialize` 握手通过、`sqlite3` 只读查询通过；全量 `npm test` 5302 项中 **5300 通过 / 1 预期跳过 / 1 偶发 4s 超时**（`ui7-interaction.test.mjs:199` 单独复跑 **11/11 通过**）；离线 **`105 文件 / 1074 Python + 19 Node = 1093/1093 ALL GREEN`**；正式门禁 **`rc=6`（`pending`）**。
 - **静态覆盖口径**　静态业务 IPC **`242/557`（43.4%）**；工具契约 **`92 = 16 完整 / 17 部分 / 59 缺失`（`loadable=0`）**（较 `7adcf740` 的 `15/18/59`：`git` 升级为 `complete`）。
 - **最新隔离验证包（已含 `7adcf740` 补测续跑分隔，不含后续 `git.worktree`）**　`/Users/luobinger/projects/10.openlumind/product/app/target-next/release/bundle/macos/OpenLumind Next.app`（`ai.openlumind.next`，`openlumind-next`，`1.2.0`，`Authority=Lumind Local Signing`，`codesign --verify --deep --strict` 通过）。
   - `lumind-ide` **`215d7f7eedd2b5c4…`**（旧 `5858c1fb…` 备份于 `product/app/target-next/backups/pre-7adcf740-20261223/`）；`openlumind-brain` `c17f9030…`；`automation-server` `2d03ef29…`；`openlumind-browser-host` `728a1ec3…`。
   - **隔离冒烟 PASS**（`TEST_HOME=/tmp/ol-smoke-8dd9f317.Q7pvud`，已清理）：~1.5s 拉起托管网关（`pid=2421`），`/health` ok（`tools=92`、`chunks=510`、`managed=true`），未授权 `/api/models` 与 `/v1/models` 均 `401`，零真机污染，`SIGTERM` ~1s 优雅退出释放 `18787`。
-  - **审计增强已落地并达成包内 0 阻断**：`4c6353f3` 落地三项 fail-closed 识别（单测 **40/40**），`build_next_app.sh` 已自动透传最新 `tauri-codegen-assets` 与可选 `OPENLUMIND_TRUSTED_RUNTIME_MANIFEST`；实包复扫 `215d7f7e`（`dd9d03252a2fb245/out/tauri-codegen-assets` [206 资产] + `--binaries-dir target-next/next-sidecars` + 临时 `--trusted-runtime-manifest`）**包内阻断 `26 → 0`**（`third-party-static-dict=2`、`compressed-verified-asset=2`、`third-party-runtime=20`、`guard-denylist=51`、`exact-exemption=6`、`missingCoverage=0`、`partialCoverage=0`；仅余主仓 `.DS_Store` 6 项）。
+  - **审计增强已落地并达成包内 0 阻断**：`4c6353f3` 落地三项 fail-closed 识别（单测 **40/40**），`304fee95` 已将自动探测最新 `tauri-codegen-assets` 与可选 `OPENLUMIND_TRUSTED_RUNTIME_MANIFEST` 接入 `build_next_app.sh`；实包复扫 `215d7f7e`（`dd9d03252a2fb245/out/tauri-codegen-assets` [206 资产] + `--binaries-dir target-next/next-sidecars` + 临时 `--trusted-runtime-manifest`）**包内阻断 `26 → 0`**（`third-party-static-dict=2`、`compressed-verified-asset=2`、`third-party-runtime=20`、`guard-denylist=51`、`exact-exemption=6`、`missingCoverage=0`、`partialCoverage=0`；仅余主仓 `.DS_Store` 6 项）。
 - **正式已装包（严禁擅自重装）**　记录为 2026-12-19 回滚后的正式版 `lumind-ide` **`83258131…`**（`8325813198a5f13af40cc05024e4cf5b9c4ec0e56d51bca19e25bcbcdaddee4f`）；2026-12-23 本机 `~/Applications/` 下未检出。`product/scripts/next_acceptance.txt` 仍为 **`pending`**。
 
 ## 1. 当前工作区即时状态（Snapshot）
 
 | 维度 | 当前真相 | 说明 |
 | :--- | :--- | :--- |
-| **分支与远端** | `feat/frontend-pure-source`（已推送备份至 `origin/feat/frontend-pure-source`）；`dev` = `origin/dev` = `b46392ec`；`main` = `origin/main` = `6dc2a70e`（冻结） | 分支交付按 [07 分支提交与交付流程](../development/07_分支提交与交付流程.md) 执行 |
+| **分支与远端** | `feat/frontend-pure-source` = `origin/feat/frontend-pure-source` = `304fee95`（已推送备份）；`dev` = `origin/dev` = `b46392ec`；`main` = `origin/main` = `6dc2a70e`（冻结） | 分支交付按 [07 分支提交与交付流程](../development/07_分支提交与交付流程.md) 执行 |
 | **正式已装包** | 记录值 `83258131…`（2026-12-23 本机 `~/Applications/` 未检出） | 严禁未经用户明确指令执行 `install_app.sh install` |
 | **隔离验证包** | `OpenLumind Next.app`（`lumind-ide` `215d7f7eedd2b5c4…`，`Authority=Lumind Local Signing`） | 含 `7adcf740` 冒烟通过；未含本轮 `git.worktree`；仅限临时 `TEST_HOME` |
 | **验收门禁** | `product/scripts/next_acceptance.txt` = **`pending`**（正式入口拒绝 `rc=6`） | 真机 U5/U6 闭环与用户确认完成前严禁放行 |
@@ -35,7 +35,7 @@
 
 1. **人工/外部环境原生桌面 U5/U6 验收**：系统原生文件选择器点击、OS 拖放、通知中心授权弹窗、TCC 系统设置跳转、SSH 真实主机/钥匙串、OAuth 浏览器回调、在线扩展市场、mitmproxy（本机未装）、gopls（本机未装）、子 WKWebView 真机视觉遮挡与 WKWebView 跨进程锁；以及 `src-tauri` `cargo test --locked --lib`（主仓旧正式侧车新鲜度守卫拦截，需隔离副本跑）。
 2. **工具契约与 P0-3 产品决策**：仍有 **17 部分 / 59 缺失**（`loadable=0`）；`task_create.scope` 待产品语义拍板（当前 fail-closed 拒绝）。
-3. **独立性扫描增强实现**：按 [`independence-bundle-audit-enhancement.md`](../frontend-next/independence-bundle-audit-enhancement.md) 实现三项 fail-closed 识别并补单测反例。
+3. **Trusted Runtime Manifest 持久化（可选）**：三项 fail-closed 扫描增强（`4c6353f3`）与 `build_next_app.sh` 接入（`304fee95`）已完成并达成包内 0 阻断（规范见 [`independence-bundle-audit-enhancement.md`](../frontend-next/independence-bundle-audit-enhancement.md)）；如需常规 `build_next_app.sh` 直接产出 `--phase bundle` `rc=0`，可将 5 个 PyInstaller 成员 SHA-256 清单及 `.sha256` sidecar 落到受控非源码路径并通过 `OPENLUMIND_TRUSTED_RUNTIME_MANIFEST` 传入。
 4. **重编包含 `git.worktree` 的隔离包**：按需在后续批处理改动后统一重编验证包。
 5. **待拍板与历史可选项**：`P1-2 permissionMode` 四档、`task_acceptance` 开关、`devices` 单机 4 项、`P1-5 assembly*/doc_reconcile`、`P2-1`、`P2-3`、记忆 M5/M6、[`doc_coverage_baseline.md`](doc_coverage_baseline.md)。
 
