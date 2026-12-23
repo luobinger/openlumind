@@ -1026,7 +1026,7 @@ test("AY wire: real ChatOrchestrator requests produce depth in all three protoco
   }
 });
 
-test("AY contract: list_dir stays partial with accurate depth/boundary gaps and the measured 92/15/18/59 breakdown", () => {
+test("AY contract: list_dir stays partial with accurate depth/boundary gaps and the measured 92/16/17/59 breakdown", () => {
   const report = buildToolContractReport(CATALOG_NAMES);
   assertToolContractBreakdown(report);
   const entry = WIRED_TOOL_CONTRACTS.list_dir;

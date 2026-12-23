@@ -127,8 +127,8 @@ export function staticToolSchema(name: string, actions: readonly string[] | unde
       browserFields(plan));
     case "git":
       return actionSchema(plan
-        ? "Inspect the repository. branch only lists branches. show requires rev and blame requires path."
-        : "Operate on the repository. show needs rev, blame needs path, commit needs message, clone needs source and target. branch lists branches or switches with name.",
+        ? "Inspect the repository. branch only lists branches. worktree only lists worktrees. show requires rev and blame requires path."
+        : "Operate on the repository. show needs rev, blame needs path, commit needs message, clone needs source and target. branch lists branches or switches with name. worktree lists worktrees, adds with name, or removes with path.",
       gitFields(plan));
     case "machine":
       return actionSchema("Read local machine status with a probe.", {});

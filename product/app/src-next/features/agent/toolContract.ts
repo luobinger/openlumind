@@ -144,10 +144,10 @@ export const WIRED_TOOL_CONTRACTS: Readonly<Record<string, ToolContractEntry>> =
   },
   git: {
     name: "git",
-    status: "partial",
+    status: "complete",
     actions: GIT_SUPPORTED_ACTIONS,
     planReadOnly: true,
-    gaps: ["worktree 动作未映射（独立 worktree 工具尚未接通），能力门禁拒绝"],
+    gaps: [],
   },
   knowledge_search: {
     name: "knowledge_search",
@@ -775,6 +775,19 @@ function checkGit(raw: Record<string, unknown>): ToolCapabilityDecision {
     (!Array.isArray(raw.paths) || raw.paths.some((item) => typeof item !== "string" || !item.trim()))
   ) {
     return deny("INVALID_TOOL_ARGUMENTS", "git commit 的 paths 必须是非空字符串数组。未执行。");
+  }
+  if (action === "worktree") {
+    const hasName = nonEmptyString(raw.name);
+    const hasPath = nonEmptyString(raw.path);
+    if (hasName && hasPath) {
+      return deny("INVALID_TOOL_ARGUMENTS", "git worktree 不能同时传 name 与 path。未执行。");
+    }
+    if (hasName) {
+      const name = String(raw.name).trim();
+      if (name.includes("/") || name.includes("\\") || name === "." || name.includes("..")) {
+        return deny("INVALID_TOOL_ARGUMENTS", `非法的 worktree 名称：${name}。未执行。`);
+      }
+    }
   }
   return ALLOWED;
 }

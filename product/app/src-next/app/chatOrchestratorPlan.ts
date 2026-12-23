@@ -50,6 +50,7 @@ export function isPlanReadOnlyToolCall(call: AgentToolCall | null | undefined): 
   }
   if (type === "git") {
     if (action === "branch") return !call.branch && !call.create && !call.name && !call.delete;
+    if (action === "worktree") return !call.name && !call.path;
     return typeof action === "string" && GIT_READS.has(action);
   }
   if (type === "lsp") return typeof action === "string" && LSP_READS.has(action);

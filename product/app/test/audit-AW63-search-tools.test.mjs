@@ -218,7 +218,7 @@ test("AW63 三协议真实装配：首包只见名称，第二轮受限 schema �
         assert.deepEqual(tools.get("search_tools").parameters, schema(req, "search_tools").parameters);
         assert.equal(tools.get("search_tools").description, schema(req, "search_tools").description);
         assert.ok(tools.has("mcp__small__ping"));
-        assert.ok(!tools.get("git").parameters.properties.action.enum.includes("worktree"));
+        assert.ok(tools.get("git").parameters.properties.action.enum.includes("worktree"));
         const statics = result[wire].tools.filter(tool => !(tool.function ?? tool).name.startsWith("mcp__"));
         assert.ok(Buffer.byteLength(JSON.stringify(statics)) < 32 * 1024);
       } else {

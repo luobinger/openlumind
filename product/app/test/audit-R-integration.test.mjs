@@ -546,7 +546,10 @@ function nominalCall(name, action) {
   const call = { type: name, ...(action !== undefined ? { action } : {}) };
   if (name === "fs") Object.assign(call, { path: "fixture.ts", from: "a.ts", to: "b.ts" });
   if (name === "git") {
-    Object.assign(call, { path: "a.ts", rev: "HEAD", message: "fixture", source: "src", target: "dst" });
+    Object.assign(call, {
+      ...(action === "worktree" ? {} : { path: "a.ts" }),
+      rev: "HEAD", message: "fixture", source: "src", target: "dst",
+    });
   }
   if (name === "lsp") Object.assign(call, { path: "a.ts", line: 1 });
   if (name === "mcp_server") {
@@ -673,7 +676,7 @@ test("R gateway declarations: Next real requests yield the same wired tool contr
 
     // 三协议最终声明中，动作工具的动作枚举必须等于已接通动作；未接通动作与参数不得被目录补回。
     assert.deepEqual(sorted(agent.git.parameters.properties.action.enum),
-      sorted(["status", "diff", "show", "log", "commit", "branch", "push", "pull", "blame", "stash", "stash_pop", "stash_list", "conflicts", "clone"]));
+      sorted(["status", "diff", "show", "log", "commit", "branch", "push", "pull", "blame", "stash", "stash_pop", "stash_list", "conflicts", "clone", "worktree"]));
     assert.deepEqual(sorted(agent.fs.parameters.properties.action.enum), sorted(["delete", "move", "copy", "mkdir"]));
     assert.deepEqual(sorted(agent.lsp.parameters.properties.action.enum),
       sorted(["diagnostics", "definition", "references", "hover", "symbols"]));
@@ -687,7 +690,7 @@ test("R gateway declarations: Next real requests yield the same wired tool contr
       "emulate", "tab", "close", "check",
     ]));
     assert.deepEqual(sorted(plan.git.parameters.properties.action.enum),
-      sorted(["status", "diff", "show", "log", "branch", "blame", "stash_list", "conflicts"]));
+      sorted(["status", "diff", "show", "log", "branch", "blame", "stash_list", "conflicts", "worktree"]));
     assert.deepEqual(sorted(plan.browser.parameters.properties.action.enum),
       sorted(["observe", "wait", "screenshot", "console", "network"]));
     assert.deepEqual(sorted(plan.lsp.parameters.properties.action.enum),
@@ -821,6 +824,8 @@ test("R dispatch consistency: every gateway-declared action passes capability ga
       { type: "fs", action: "delete", path: "a.ts" },
       { type: "terminal", action: "send", id: 7, text: "echo x" },
       { type: "git", action: "commit", message: "x" },
+      { type: "git", action: "worktree", name: "wt" },
+      { type: "git", action: "worktree", path: "wt" },
       { type: "browser", action: "click", selector: "body" },
       { type: "lsp", action: "rename", path: "a.ts", line: 1 },
       { type: "bash", command: "ls" },

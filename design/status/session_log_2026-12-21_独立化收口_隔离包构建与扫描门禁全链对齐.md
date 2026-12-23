@@ -227,3 +227,47 @@ source_of_truth: design/status/current.json
 ### 仍未放行边界
 
 - 正式门禁 `product/scripts/next_acceptance.txt` 保持 `pending`；`~/Applications/OpenLumind.app` 未动；工作区改动未提交、未推送。最新隔离包 `5858c1fb…` 尚未编入上述“补测续跑分隔”前端修复；仍缺完整原生桌面验收项（拖放、系统通知、TCC、文件选择器、LSP、OAuth、SSH、mitmproxy、在线市场、WKWebView 跨进程锁）与 `current.json` / `HANDOFF.md` 历史基线瘦身。
+
+## 11. 顺序执行 1–4 收口：新隔离包 `215d7f7e`、可自动化实测、`git.worktree` 与审计增强单（2026-12-23）
+
+紧随提交 `7adcf740` 与归档瘦身 `8dd9f317` 完成以下 4 项顺序工作：
+
+### 1. 重编含 `7adcf740` 的新隔离包并冒烟
+
+- 旧隔离包 `5858c1fb…` 已备份至 `product/app/target-next/backups/pre-7adcf740-20261223/OpenLumind Next.app`。
+- 在干净副本 `/tmp/ol-next-build-8dd9f317`（仅把 `target-next/next-sidecars` 拷入隔离副本，未改动主仓 `src-tauri/binaries/`）运行 `build_next_app.sh`：前置 `verify:next`（含 `phase=source` 0 阻断）、侧车来源核验、`Lumind Local Signing` 验签均通过；最终 `phase=bundle` 扫描返回 `rc=1`（26 个已知归因项 + 因 `/private/tmp` 软链解析带入的 6 项 `vite` devDep 命中）。构建完成后已删除 `/tmp/ol-next-build-8dd9f317`。
+- 新包 `Contents/MacOS/` SHA-256：
+  - `lumind-ide`：`215d7f7eedd2b5c488650ab0c2d6e2d77317b60867ff28cfc17ed4dad04a446a`
+  - `openlumind-brain`：`c17f9030b5a940f82a95d08ae1aae7ee2f1ab53a5d32a6168efe02babe70ae8d`
+  - `automation-server`：`2d03ef29a570048079ea6462666470512f8f845c0dd4a29063d452524b169d0e`
+  - `openlumind-browser-host`：`728a1ec3a22d7957ba48cd5e488959853fff29ce9166f3d151a3b57cdbf3ae63`
+- 隔离冒烟（`TEST_HOME=/tmp/ol-smoke-8dd9f317.Q7pvud`，已清理）：冷启动 poll 3（~1.5s）拉起托管网关（`pid=2421`），`/health` 正常（`tools=92`、`knowledge_chunks=510`、`managed=true`、`runtime_protocol=1`），无令牌 `/api/models` 与 `/v1/models` 均 `401`，真实 `~/.openlumind-next` 未创建、`8787` PID `58155` 未受影响，`SIGTERM` poll 2（~1s）优雅退出释放 `18787`。
+
+### 2. 原生桌面可自动化项实测与真人阻塞清单
+
+- **已实测通过**：
+  - 五大 LSP 真实 JSON-RPC `initialize` 握手通过：`typescript-language-server`（1901B）、`pyright-langserver`（1458B）、`vscode-json-language-server`（457B）、`vscode-html-language-server`（647B）、`rust-analyzer`（2816B）。
+  - 本机 `sqlite3` 临时库只读 URI 查询通过。
+  - `automation-framework` Rust 单测：**`95 passed / 0 failed / 13 ignored`**（2.27s）。
+- **受环境/人工边界阻塞（诚实未验收）**：
+  - `src-tauri` 直跑 `cargo test --locked --lib` 被 `build.rs` 拦截（主仓 `src-tauri/binaries/` 保留旧正式侧车，比 `automation-framework/src` 旧，未擅自覆盖）。
+  - 本机缺少 `mitmproxy`/`mitmdump` 与 `gopls`。
+  - 系统原生文件选择器点击、OS 拖放、通知中心授权弹窗、TCC 系统设置跳转、SSH 真实主机/钥匙串、OAuth 浏览器回调、在线扩展市场、子 WKWebView 真机视觉遮挡需人工或外部环境验收。
+
+### 3. 补齐高频无争议工具：`git(action="worktree")`
+
+- 复用现有 `ipc.git.worktreeList` / `worktreeAdd` / `worktreeRemove` 完整接通 `git(action="worktree")`：
+  - `toolClassification.ts`：`GIT_SUPPORTED_ACTIONS` 加入 `"worktree"`，`isGitReadCall` 仅在无 `name` 且无 `path` 时判为只读。
+  - `chatOrchestratorPlan.ts`：Plan 模式允许只读 `worktree` 列表，拦截带 `name`/`path` 的增删操作。
+  - `priorityToolHandlers.ts`：`DesktopGitIpcPort` 增加 `worktreeList`/`worktreeAdd`/`worktreeRemove`，先校验参数冲突与非法目录名（`/`, `\`, `.`, `..`）再查端口，增删返回 `mutated: true`。
+  - `toolContract.ts`：`git` 升级为 `complete`（`gaps: []`），`checkGit` 同步校验冲突与非法名称。
+  - `toolLoop.ts`：`git(action="worktree")` 带 `path` 时纳入路径边界检查（保持总行数 `<= 1200`）。
+  - `toolSchemas.ts`：更新 Plan/Agent 描述以匹配 `worktree` 语义。
+- 更新 `test/helpers/toolContract.mjs` 与相关契约测试（`audit-E2`、`audit-AW63`、`audit-AY`、`audit-R`）并新增 `git worktree` 专项测试。
+- **验证**：定向 7 个契约测试 **123/123 通过**；`typecheck:next` **0 错误**、`verify:ipc` **557/557**、`verify:arch` **364 文件 0 违规**、`build:next`（`1.06s`）+ `verify-next-build` OK；**工具契约 `92 = 16 完整 / 17 部分 / 59 缺失`**（静态业务 IPC 仍为 `242/557`，因 `gitStore.ts` 已静态引用这 3 条命令）。全量 `npm test` 5302 项中 **5300 通过 / 1 预期跳过 / 1 偶发 4s 超时**（`ui7-interaction.test.mjs:199` reload 等待，单独复跑 **11/11 通过**）；离线 **`105 文件 / 1093/1093 ALL GREEN`**。
+- **注**：`git(action="worktree")` 改动在 `215d7f7e` 构建之后完成，尚未重编进隔离包。
+
+### 4. 独立性扫描器增强规范与远端备份
+
+- 已输出 fail-closed 审计增强规范 [`design/frontend-next/independence-bundle-audit-enhancement.md`](../frontend-next/independence-bundle-audit-enhancement.md)（包含 `brotli-decompressor-5.0.3` RFC 7932 `kBrotliDictionary` `122,784 B` 完整 64 位 SHA-256 `20e42eb1b511c21806d4d227d07e5dd06877d8ce7b3a817f378f313653f35c70`、Brotli 资产解压复扫约束及 PyInstaller 成员 SHA-256 绑定设计；未弱化现有扫描器代码）。
+- 提交并准备推送 `feat/frontend-pure-source` 至 `origin/feat/frontend-pure-source` 备份（不动 `dev`/`main` 与 `next_acceptance.txt`）。

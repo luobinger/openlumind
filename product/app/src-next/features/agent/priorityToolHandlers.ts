@@ -35,6 +35,7 @@ export interface DesktopGitIpcPort
       | "status" | "diff" | "show" | "log" | "commit" | "stageAll" | "commitPaths"
       | "branches" | "checkout" | "push" | "pull" | "blame" | "stash" | "stashPop"
       | "stashList" | "conflicts" | "clone"
+      | "worktreeList" | "worktreeAdd" | "worktreeRemove"
     >
   > {}
 
@@ -349,8 +350,7 @@ export async function handleMcpServerConfigTool(
 }
 
 /**
- * 目录 `git` 工具：把 14 个动作映射到现有 `ipc.git.*` 真实命令。
- * `worktree` 动作未接通，明确返回 UNSUPPORTED_TOOL_ACTION（能力门禁也会提前拒绝）。
+ * 目录 `git` 工具：把全部 15 个动作（含 worktree 列表/创建/移除）映射到现有 `ipc.git.*` 真实命令。
  */
 export async function handleGitTool(
   git: DesktopGitIpcPort | undefined,
@@ -496,6 +496,41 @@ export async function handleGitTool(
     }
     const res = await git.clone({ source, target });
     return h.ok(res || `git clone 完成：${target}`, { mutated: true, raw: { command: "git_clone", result: res } });
+  }
+  if (action === "worktree") {
+    const name = pickStr(h.raw, "name");
+    const rawPath = pickStr(h.raw, "path");
+    if (name && rawPath) {
+      return makeInvalidArgumentsReceipt(h.operationId, h.toolName, h.call, "git worktree 不能同时传 name 与 path");
+    }
+    if (name) {
+      if (name.includes("/") || name.includes("\\") || name === "." || name === ".." || name.includes("..")) {
+        return makeInvalidArgumentsReceipt(h.operationId, h.toolName, h.call, `非法的 worktree 名称：${name}`);
+      }
+      if (!git.worktreeAdd) return missing("worktreeAdd");
+      const res = await git.worktreeAdd({ root: root!, name });
+      return h.ok(res || `已创建 worktree：${name}`, {
+        mutated: true,
+        raw: { command: "git_worktree_add", name, result: res },
+      });
+    }
+    if (rawPath) {
+      if (!git.worktreeRemove) return missing("worktreeRemove");
+      const target = rawPath.startsWith("/") || /^[A-Za-z]:[\\/]/.test(rawPath)
+        ? rawPath
+        : h.resolvePath(rawPath);
+      if (!target) {
+        return h.fail("NO_WORKSPACE", "未打开工作区且路径为相对路径，无法移除 worktree。", { attempted: false });
+      }
+      const res = await git.worktreeRemove({ root: root!, path: target });
+      return h.ok(res || `已移除 worktree：${target}`, {
+        mutated: true,
+        raw: { command: "git_worktree_remove", path: target, result: res },
+      });
+    }
+    if (!git.worktreeList) return missing("worktreeList");
+    const res = await git.worktreeList({ root: root! });
+    return h.ok(stringifyResult(res), { raw: { command: "git_worktree_list", result: res } });
   }
   return h.fail("UNSUPPORTED_TOOL_ACTION", `git action "${action}" 尚未在 Next 接通。未执行。`, {
     attempted: false,

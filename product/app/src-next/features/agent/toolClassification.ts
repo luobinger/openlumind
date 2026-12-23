@@ -266,6 +266,7 @@ export const GIT_SUPPORTED_ACTIONS = Object.freeze([
   "stash_list",
   "conflicts",
   "clone",
+  "worktree",
 ] as const);
 
 export const FS_SUPPORTED_ACTIONS = Object.freeze(["delete", "move", "copy", "mkdir"] as const);
@@ -586,6 +587,10 @@ export function isGitReadCall(call: AgentToolCall | null | undefined): boolean {
   if (action === "branch") {
     const raw = call as Record<string, unknown>;
     return !raw.branch && !raw.create && !raw.name && !raw.delete;
+  }
+  if (action === "worktree") {
+    const raw = call as Record<string, unknown>;
+    return !raw.name && !raw.path;
   }
   return GIT_READ_ACTIONS.has(action);
 }

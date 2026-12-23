@@ -505,11 +505,13 @@ test("E2 contract: full 92-entry catalog report is recomputable with complete/pa
   assert.equal(new Set(union).size, 92);
   assert.equal(report.complete.length + report.partial.length + report.missing.length, 92);
 
-  // 第一批优先接通项必须登记且不是缺失；缺口条目保留在 partial 的 gaps。
-  for (const name of ["terminal", "fs", "mcp_server", "git", "lsp", "update_plan"]) {
+  // 第一批优先接通项必须登记且不是缺失；缺口条目保留在 partial 的 gaps（git 已随 worktree 接通升为 complete）。
+  for (const name of ["terminal", "fs", "mcp_server", "lsp", "update_plan"]) {
     assert.ok(report.partial.includes(name), `${name} 应为部分接通`);
     assert.ok(WIRED_TOOL_CONTRACTS[name].gaps.length > 0, `${name} 必须列出缺口`);
   }
+  assert.ok(report.complete.includes("git"), "git 应为完整接通");
+  assert.deepEqual(WIRED_TOOL_CONTRACTS.git.gaps, [], "git complete 不应有缺口");
   for (const name of ["terminal", "fs", "mcp_server", "git", "lsp"]) {
     assert.ok(report.rows.find((row) => row.name === name).actions.length > 0, `${name} 应列出已接通动作`);
   }
@@ -980,10 +982,13 @@ test("E2 capability gate: unsupported tools/actions/args deny before approval wi
   assert.equal(calls.filter(([cmd]) => cmd === "agent_task_write").length, 0, "非法任务参数零写");
   assert.equal(byId.get("ok_read")?.status, "executed");
 
-  // 直接校验能力门禁：terminal 未接动作、git worktree、fs format 给出明确拒绝。
+  // 直接校验能力门禁：terminal 未接动作、fs format 拒绝；git worktree 已接通但校验非法参数。
   assert.equal(checkToolCapability({ type: "terminal", action: "monitor" }).allowed, false);
   assert.equal(checkToolCapability({ type: "fs", action: "format", path: "a.ts" }).allowed, false);
-  assert.equal(checkToolCapability({ type: "git", action: "worktree" }).allowed, false);
+  assert.equal(checkToolCapability({ type: "git", action: "worktree" }).allowed, true);
+  assert.equal(checkToolCapability({ type: "git", action: "worktree", name: "wt" }).allowed, true);
+  assert.equal(checkToolCapability({ type: "git", action: "worktree", name: "../escape" }).allowed, false);
+  assert.equal(checkToolCapability({ type: "git", action: "worktree", name: "wt", path: "wt" }).allowed, false);
   assert.equal(checkToolCapability({ type: "lsp", action: "rename", path: "a.ts", line: 1 }).allowed, false);
   assert.equal(checkToolCapability({ type: "lsp", action: "symbols", path: "a.ts" }).allowed, true);
   assert.equal(checkToolCapability({ type: "git", action: "commit", message: "m" }).allowed, true);
@@ -1304,9 +1309,17 @@ test("E2 dispatch edge cases: honest failures and no fake success", async () => 
   assert.equal(badFs.attempted, false);
   assert.equal(badFs.failure.code, "UNSUPPORTED_TOOL_ACTION");
 
-  const badGit = await dispatch({ type: "git", action: "worktree", name: "wt" }, signal);
+  const badGit = await dispatch({ type: "git", action: "worktree", name: "wt", path: "wt" }, signal);
   assert.equal(badGit.attempted, false);
-  assert.equal(badGit.failure.code, "UNSUPPORTED_TOOL_ACTION");
+  assert.equal(badGit.failure.code, "TOOL_CALL_ARGUMENTS_INVALID");
+
+  const wtEscape = await dispatch({ type: "git", action: "worktree", name: "../bad" }, signal);
+  assert.equal(wtEscape.attempted, false);
+  assert.equal(wtEscape.failure.code, "TOOL_CALL_ARGUMENTS_INVALID");
+
+  const wtListMissing = await dispatch({ type: "git", action: "worktree" }, signal);
+  assert.equal(wtListMissing.attempted, false);
+  assert.equal(wtListMissing.failure.code, "PORT_UNAVAILABLE");
 
   const badMcpServer = await dispatch({ type: "mcp_server", action: "search", query: "x", why: "w" }, signal);
   assert.equal(badMcpServer.attempted, false);
@@ -1481,4 +1494,52 @@ test("E2 ask mode: orchestrator sends explicit empty x-ide-tools header and neve
   assert.equal(requests[0].headers["x-ide-tools"], "", "Ask 模式显式空工具头");
   assert.equal(requests[0].body.tools, undefined);
   assert.equal(calls.length, 0, "Ask 模式零工具 IPC");
+});
+
+test("git worktree: list 只读放行，add/remove 写标记与 Plan 拦截，冲突与越界名称拒绝", async () => {
+  const { isPlanReadOnlyToolCall } = await import("../src-next/app/chatOrchestratorPlan.ts");
+  const { isGitReadCall } = await import("../src-next/features/agent/toolClassification.ts");
+  const recorded = [];
+  const fixture = createPorts();
+  fixture.ports.git = {
+    worktreeList: async (args) => { recorded.push(["list", args]); return "wt-list-ok"; },
+    worktreeAdd: async (args) => { recorded.push(["add", args]); return "wt-add-ok"; },
+    worktreeRemove: async (args) => { recorded.push(["remove", args]); return "wt-remove-ok"; },
+  };
+  const dispatch = createDesktopToolDispatch({
+    getWorkspaceRoot: () => "/ws/fixture",
+    ipcPorts: fixture.ports,
+  });
+  const signal = new AbortController().signal;
+
+  // 只读分类与 Plan 权限
+  assert.equal(isGitReadCall({ type: "git", action: "worktree" }), true);
+  assert.equal(isPlanReadOnlyToolCall({ type: "git", action: "worktree" }), true);
+  assert.equal(isGitReadCall({ type: "git", action: "worktree", name: "wt1" }), false);
+  assert.equal(isPlanReadOnlyToolCall({ type: "git", action: "worktree", name: "wt1" }), false);
+  assert.equal(isGitReadCall({ type: "git", action: "worktree", path: "wt1" }), false);
+  assert.equal(isPlanReadOnlyToolCall({ type: "git", action: "worktree", path: "wt1" }), false);
+
+  const listed = await dispatch({ type: "git", action: "worktree" }, signal);
+  assert.equal(listed.ok, true);
+  assert.equal(Boolean(listed.mutated), false);
+  assert.match(listed.content, /wt-list-ok/);
+
+  const added = await dispatch({ type: "git", action: "worktree", name: "feat-wt" }, signal);
+  assert.equal(added.ok, true);
+  assert.equal(added.mutated, true);
+  assert.deepEqual(recorded.at(-1), ["add", { root: "/ws/fixture", name: "feat-wt" }]);
+
+  const removed = await dispatch({ type: "git", action: "worktree", path: "wt-rel" }, signal);
+  assert.equal(removed.ok, true);
+  assert.equal(removed.mutated, true);
+  assert.deepEqual(recorded.at(-1), ["remove", { root: "/ws/fixture", path: "/ws/fixture/wt-rel" }]);
+
+  const badBoth = await dispatch({ type: "git", action: "worktree", name: "a", path: "b" }, signal);
+  assert.equal(badBoth.attempted, false);
+  assert.equal(badBoth.failure.code, "TOOL_CALL_ARGUMENTS_INVALID");
+
+  const badName = await dispatch({ type: "git", action: "worktree", name: "../escape" }, signal);
+  assert.equal(badName.attempted, false);
+  assert.equal(badName.failure.code, "TOOL_CALL_ARGUMENTS_INVALID");
 });
