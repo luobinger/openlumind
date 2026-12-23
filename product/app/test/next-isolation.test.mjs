@@ -396,12 +396,13 @@ describe("Next build configuration and dry-run", () => {
       }
       const homeDir = join(tmp, "home");
       mkdirSync(homeDir, { recursive: true });
-      const run = () =>
-        spawnSync("bash", [join(scriptsDir, "build_next_app.sh"), "--dry-run"], {
+      const run = (binOverride = "", ...args) =>
+        spawnSync("bash", [join(scriptsDir, "build_next_app.sh"), "--dry-run", ...args], {
           env: {
             ...process.env,
             HOME: homeDir,
             CARGO_TARGET_DIR: join(tmp, "target"),
+            OPENLUMIND_NEXT_BIN_DIR: binOverride,
             OPENLUMIND_NEXT_DRY_RUN: "1",
           },
           encoding: "utf8",
@@ -413,6 +414,22 @@ describe("Next build configuration and dry-run", () => {
       assert.match(result.stdout, /OpenLumind Next\.app/);
       assert.equal(existsSync(join(tmp, "target")), false, "dry-run must not create build artifacts");
       assert.equal(existsSync(join(homeDir, "Applications")), false, "dry-run must not touch ~/Applications");
+
+      // 自定义目录通过检查时，Tauri 仍会从 binaries/ 打包另一套同名文件。
+      const staged = join(tmp, "staged");
+      mkdirSync(staged);
+      for (const sidecar of ["automation-server", "openlumind-brain", "openlumind-browser-host"]) {
+        const stagedPath = join(staged, `${sidecar}-aarch64-apple-darwin`);
+        writeFileSync(stagedPath, "#!/bin/sh\nexit 42\n", { mode: 0o755 });
+      }
+      for (const args of [[], ["--build-sidecars"]]) {
+        result = run(staged, ...args);
+        assert.equal(result.status, 2, result.stderr + result.stdout);
+        assert.match(result.stdout, /OPENLUMIND_NEXT_BIN_DIR.*externalBin/);
+      }
+      result = run(binDir, "--build-sidecars");
+      assert.equal(result.status, 0, result.stderr + result.stdout);
+      assert.equal(existsSync(join(tmp, "target")), false);
 
       const nextConfPath = join(tauriDir, "tauri.next.conf.json");
       const original = readFileSync(nextConfPath, "utf8");
@@ -433,6 +450,9 @@ describe("Next build configuration and dry-run", () => {
       result = run();
       assert.equal(result.status, 2, result.stderr + result.stdout);
       assert.match(result.stdout, /missing sidecar/);
+      result = run(staged);
+      assert.equal(result.status, 2, result.stderr + result.stdout);
+      assert.match(result.stdout, /OPENLUMIND_NEXT_BIN_DIR.*externalBin/);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }

@@ -20,7 +20,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 APP_DIR="$ROOT/product/app"
 TRIPLE="aarch64-apple-darwin"
-BIN_DIR_RAW="${OPENLUMIND_NEXT_BIN_DIR:-$APP_DIR/src-tauri/binaries}"
+TAURI_BIN_DIR="$APP_DIR/src-tauri/binaries"
+BIN_DIR_RAW="${OPENLUMIND_NEXT_BIN_DIR:-$TAURI_BIN_DIR}"
 TARGET_DIR_RAW="${CARGO_TARGET_DIR:-$APP_DIR/target}"
 SIGN_IDENTITY="${OPENLUMIND_SIGNING_IDENTITY:-Lumind Local Signing}"
 BUILD_MODE="${OPENLUMIND_NEXT_BUILD_MODE:-release}"
@@ -386,7 +387,17 @@ PY
 
 validate_next_config
 
-if [ "$BUILD_SIDECARS" = "1" ]; then
+if [ "$VERIFY_SIDECARS_ONLY" != "1" ] && [ "$SIDECARS_ONLY" != "1" ] && [ "$BIN_DIR" != "$(resolve_abs_path "$TAURI_BIN_DIR")" ]; then
+  say "OPENLUMIND_NEXT_BIN_DIR must match Tauri externalBin ($TAURI_BIN_DIR) for packaging. Custom directories require --sidecars-only or --verify-sidecars-only."
+  exit 2
+fi
+
+if [ "$DRY_RUN" = "1" ] && { [ "$VERIFY_SIDECARS_ONLY" = "1" ] || [ "$SIDECARS_ONLY" = "1" ]; }; then
+  say "dry-run: config validated, skipping sidecar build and verification (bin_dir=$BIN_DIR)"
+  exit 0
+fi
+
+if [ "$BUILD_SIDECARS" = "1" ] && [ "$DRY_RUN" != "1" ]; then
   build_next_sidecars
 fi
 
@@ -537,6 +548,7 @@ node "$APP_DIR/scripts/verify-next-independence.mjs" \
   --rules-sha256 "$RULES_INTEGRITY_OUT" \
   --root "$ROOT" \
   --target-dir "$TARGET_DIR" \
+  --binaries-dir "$BIN_DIR" \
   --build-mode "$BUILD_MODE" \
   --bundle "$BUNDLE" \
   --extension-dir "$EXT_NEXT_DIR" \
