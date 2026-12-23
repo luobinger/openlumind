@@ -794,3 +794,95 @@ export async function handleLspTool(
     return h.fail("LSP_ERROR", `lsp ${action} 失败：${message}`, { attempted: true });
   }
 }
+
+export async function handleWorktreeTool(
+  git: DesktopGitIpcPort | undefined,
+  h: ExtraHandlerHelpers,
+): Promise<ToolReceipt> {
+  if (!git) {
+    return h.fail("PORT_UNAVAILABLE", "当前桌面分发器未挂载 git IPC 端口，无法执行 worktree。", { attempted: false });
+  }
+  const root = h.resolvePath(".");
+  if (!root) {
+    return h.fail("NO_WORKSPACE", "当前没有打开工作区，无法执行 worktree 操作。", { attempted: false });
+  }
+  const action = (pickStr(h.raw, "action", "op") ?? "list").trim().toLowerCase();
+  const missing = (methodName: string) =>
+    h.fail("PORT_UNAVAILABLE", `git IPC 端口缺少方法 ${methodName}，无法执行 worktree ${action}。`, { attempted: false });
+  if (action === "list") {
+    if (!git.worktreeList) return missing("worktreeList");
+    const res = await git.worktreeList({ root });
+    return h.ok(stringifyResult(res), { raw: { command: "git_worktree_list", result: res } });
+  }
+  if (action === "add") {
+    const name = pickStr(h.raw, "name");
+    if (!name) {
+      return makeInvalidArgumentsReceipt(h.operationId, h.toolName, h.call, "worktree add 需要 name");
+    }
+    if (name.includes("/") || name.includes("\\") || name === "." || name.includes("..")) {
+      return makeInvalidArgumentsReceipt(h.operationId, h.toolName, h.call, `非法的 worktree 名称：${name}`);
+    }
+    if (!git.worktreeAdd) return missing("worktreeAdd");
+    const res = await git.worktreeAdd({ root, name });
+    return h.ok(res || `已创建 worktree：${name}`, {
+      mutated: true,
+      raw: { command: "git_worktree_add", name, result: res },
+    });
+  }
+  if (action === "remove") {
+    const rawPath = pickStr(h.raw, "path");
+    if (!rawPath) {
+      return makeInvalidArgumentsReceipt(h.operationId, h.toolName, h.call, "worktree remove 需要 path");
+    }
+    if (!git.worktreeRemove) return missing("worktreeRemove");
+    const target = rawPath.startsWith("/") || /^[A-Za-z]:[\\/]/.test(rawPath)
+      ? rawPath
+      : h.resolvePath(rawPath);
+    if (!target) {
+      return h.fail("NO_WORKSPACE", "未打开工作区且路径为相对路径，无法移除 worktree。", { attempted: false });
+    }
+    const res = await git.worktreeRemove({ root, path: target });
+    return h.ok(res || `已移除 worktree：${target}`, {
+      mutated: true,
+      raw: { command: "git_worktree_remove", path: target, result: res },
+    });
+  }
+  return h.fail("UNSUPPORTED_TOOL_ACTION", `worktree action "${action}" 尚未在 Next 接通；已接通：list / add / remove。未执行。`, {
+    attempted: false,
+  });
+}
+
+export async function handleProbeEnvTool(
+  envProbe: { readonly probeEnv?: (args?: { root?: string | null }) => Promise<unknown> } | undefined,
+  h: ExtraHandlerHelpers,
+): Promise<ToolReceipt> {
+  if (!envProbe?.probeEnv) {
+    return h.fail("PORT_UNAVAILABLE", "当前桌面分发器未挂载 envProbe IPC 端口，无法执行 probe_env。", { attempted: false });
+  }
+  const root = h.resolvePath(".");
+  const res = await envProbe.probeEnv({ root: root ?? null });
+  return h.ok(stringifyResult(res), { raw: { command: "probe_env", result: res } });
+}
+
+export async function handleDownloadFileTool(
+  ai: { readonly downloadFile?: (args: { root: string; url: string; dest: string }) => Promise<string> } | undefined,
+  h: ExtraHandlerHelpers,
+): Promise<ToolReceipt> {
+  if (!ai?.downloadFile) {
+    return h.fail("PORT_UNAVAILABLE", "当前桌面分发器未挂载 downloadFile IPC 端口，无法执行 download_file。", { attempted: false });
+  }
+  const root = h.resolvePath(".");
+  if (!root) {
+    return h.fail("NO_WORKSPACE", "当前没有打开工作区，无法下载文件到工作区。", { attempted: false });
+  }
+  const url = pickStr(h.raw, "url");
+  const dest = pickStr(h.raw, "dest");
+  if (!url || !dest) {
+    return makeInvalidArgumentsReceipt(h.operationId, h.toolName, h.call, "download_file 需要 url 与 dest。");
+  }
+  if (!/^https?:\/\//i.test(url)) {
+    return makeInvalidArgumentsReceipt(h.operationId, h.toolName, h.call, "download_file 仅支持 http/https URL。");
+  }
+  const res = await ai.downloadFile({ root, url, dest });
+  return h.ok(res, { mutated: true, raw: { command: "download_file", url, dest, result: res } });
+}

@@ -551,6 +551,10 @@ function nominalCall(name, action) {
       rev: "HEAD", message: "fixture", source: "src", target: "dst",
     });
   }
+  if (name === "worktree") {
+    if (action === "add") Object.assign(call, { name: "cand-a" });
+    if (action === "remove") Object.assign(call, { path: "wt-a" });
+  }
   if (name === "lsp") Object.assign(call, { path: "a.ts", line: 1 });
   if (name === "mcp_server") {
     Object.assign(call, { name: "fixture", why: "fixture", ...(action === "add" ? { command: "echo" } : {}) });
@@ -570,6 +574,7 @@ function nominalCall(name, action) {
   if (name === "find_files") call.pattern = "*.ts";
   if (name === "search" || name === "web_search" || name === "knowledge_search") call.query = "fixture";
   if (name === "web_fetch") call.url = "https://example.invalid/fixture";
+  if (name === "download_file") Object.assign(call, { url: "https://example.invalid/a.bin", dest: "downloads/a.bin" });
   if (name === "run_subagent") call.prompt = "fixture";
   if (name === "read_skill") call.name = "fixture";
   if (name === "load_guide") call.id = "reasoning";
@@ -630,7 +635,7 @@ test("R gateway declarations: Next real requests yield the same wired tool contr
   for (const wire of WIRES) {
     const agent = toolMap("agentDefault", wire);
     assert.deepEqual(sorted(Object.keys(agent)), sorted(EXPECTED_AGENT));
-    assert.equal(Object.keys(agent).length, 30, "29 个静态工具 + 默认开启的 advisor");
+    assert.equal(Object.keys(agent).length, 33, "32 个静态工具 + 默认开启的 advisor");
     assert.ok(agent.advisor, "默认设置下发 advisor");
     assert.equal(GATEWAY_RESULT.agentDefault[wire].auto, true);
 
@@ -657,7 +662,7 @@ test("R gateway declarations: Next real requests yield the same wired tool contr
 
     const plan = toolMap("plan", wire);
     assert.deepEqual(sorted(Object.keys(plan)), sorted(EXPECTED_PLAN));
-    assert.equal(Object.keys(plan).length, 17);
+    assert.equal(Object.keys(plan).length, 19);
     assert.equal("advisor" in plan, false);
     assert.equal(DYNAMIC_NAME in plan, false, "Plan 不下发动态 MCP");
     assert.equal(GATEWAY_RESULT.plan[wire].auto, false);
@@ -682,6 +687,11 @@ test("R gateway declarations: Next real requests yield the same wired tool contr
     // 三协议最终声明中，动作工具的动作枚举必须等于已接通动作；未接通动作与参数不得被目录补回。
     assert.deepEqual(sorted(agent.git.parameters.properties.action.enum),
       sorted(["status", "diff", "show", "log", "commit", "branch", "push", "pull", "blame", "stash", "stash_pop", "stash_list", "conflicts", "clone", "worktree"]));
+    assert.deepEqual(sorted(agent.worktree.parameters.properties.action.enum),
+      sorted(["add", "list", "remove"]));
+    assert.deepEqual(plan.worktree.parameters.properties.action.enum, ["list"]);
+    assert.deepEqual(agent.probe_env.parameters.properties, {});
+    assert.deepEqual(plan.probe_env.parameters.properties, {});
     assert.deepEqual(sorted(agent.fs.parameters.properties.action.enum), sorted(["delete", "move", "copy", "mkdir"]));
     assert.deepEqual(sorted(agent.lsp.parameters.properties.action.enum),
       sorted(["diagnostics", "definition", "references", "hover", "symbols"]));

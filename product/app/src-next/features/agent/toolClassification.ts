@@ -272,6 +272,8 @@ export const GIT_SUPPORTED_ACTIONS = Object.freeze([
   "worktree",
 ] as const);
 
+export const WORKTREE_SUPPORTED_ACTIONS = Object.freeze(["add", "list", "remove"] as const);
+
 export const FS_SUPPORTED_ACTIONS = Object.freeze(["delete", "move", "copy", "mkdir"] as const);
 export const MCP_SERVER_SUPPORTED_ACTIONS = Object.freeze([
   "list",
@@ -654,6 +656,22 @@ export function gitActionOf(
   return (pickNonEmptyString(raw, ["action", "op"]) ?? "status").trim().toLowerCase();
 }
 
+export function worktreeActionOf(
+  call: AgentToolCall | Record<string, unknown> | null | undefined,
+): string {
+  if (!call || typeof call !== "object") return "";
+  if (normalizeToolType((call as Record<string, unknown>).type) !== "worktree") return "";
+  const raw = call as Record<string, unknown>;
+  return (pickNonEmptyString(raw, ["action", "op"]) ?? "list").trim().toLowerCase();
+}
+
+export function isWorktreeReadCall(call: AgentToolCall | null | undefined): boolean {
+  if (!call || typeof call !== "object") return false;
+  if (normalizeToolType(call.type) !== "worktree") return false;
+  const raw = call as Record<string, unknown>;
+  return worktreeActionOf(call) === "list" && !raw.name && !raw.path;
+}
+
 export function isGitReadCall(call: AgentToolCall | null | undefined): boolean {
   if (!call || typeof call !== "object") return false;
   if (normalizeToolType(call.type) !== "git") return false;
@@ -702,7 +720,7 @@ export function normalizeAgentToolCall<T extends AgentToolCall | Record<string, 
     const rawAction = (pickNonEmptyString(raw, ["action", "op"]) ?? "list").trim().toLowerCase();
     const mapped = TERMINAL_ACTION_ALIASES[rawAction] ?? rawAction;
     setAction(mapped, rawAction);
-  } else if (type === "git" || type === "fs" || type === "mcp_server" || type === "lsp") {
+  } else if (type === "git" || type === "fs" || type === "mcp_server" || type === "lsp" || type === "worktree") {
     const rawAction = pickNonEmptyString(raw, ["action", "op"]);
     if (rawAction !== undefined) {
       const normalized = rawAction.trim().toLowerCase();
@@ -742,7 +760,8 @@ export function hasLocalSideEffect(
   if (AGENT_TASK_TOOL_NAMES.has(normalized)) {
     return !AGENT_TASK_READ_TOOL_NAMES.has(normalized);
   }
-  if (normalized === "fs") return true;
+  if (normalized === "fs" || normalized === "download_file") return true;
+  if (normalized === "worktree") return !isWorktreeReadCall(call);
   if (normalized === "mcp_server") return !isMcpServerReadCall(call);
   if (EXTRA_WRITE_TOOL_TYPES.has(normalized)) {
     return true;
@@ -786,7 +805,8 @@ export function hasLocalWriteFlag(
   if (AGENT_TASK_TOOL_NAMES.has(normalized)) {
     return !AGENT_TASK_READ_TOOL_NAMES.has(normalized);
   }
-  if (normalized === "fs") return true;
+  if (normalized === "fs" || normalized === "download_file") return true;
+  if (normalized === "worktree") return !isWorktreeReadCall(call);
   if (normalized === "mcp_server") return !isMcpServerReadCall(call);
   if (EXTRA_WRITE_TOOL_TYPES.has(normalized)) {
     return true;

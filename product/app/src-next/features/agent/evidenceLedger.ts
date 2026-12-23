@@ -33,6 +33,7 @@ import {
   isTerminalCommandCall,
   isTerminalReadCall,
   isTerminalWriteCall,
+  isWorktreeReadCall,
   normalizeToolType,
 } from "./toolClassification";
 
@@ -315,6 +316,12 @@ export function isReadOnlyQueryCall(call: AgentToolCall | null | undefined): boo
   const raw = call as Record<string, unknown>;
   if (type === "machine") {
     return isMachineReadOnlyProbeAction(callAction(call));
+  }
+  if (type === "probe_env") {
+    return true;
+  }
+  if (type === "worktree") {
+    return isWorktreeReadCall(call);
   }
   // 终端按真实动作分类：只有明确的只读查询放行，write/send/未知动作一律 fail-closed。
   if (TERMINAL_TASK_TOOL_NAMES.has(type)) {

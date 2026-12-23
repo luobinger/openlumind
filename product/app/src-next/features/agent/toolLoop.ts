@@ -480,7 +480,7 @@ function profileToolCall(call: AgentToolCall): CallGateProfile {
       }
       if (target) addTarget(target);
     } else if (gitAction === "worktree") { const wt = pickNonEmptyString(raw, ["path"]); if (wt) addTarget(wt); }
-  }
+  } else if (type === "worktree") { const wt = pickNonEmptyString(raw, ["path"]); if (wt) addTarget(wt); }
 
   let payload: string | undefined;
   {

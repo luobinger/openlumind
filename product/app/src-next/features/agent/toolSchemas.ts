@@ -5,7 +5,7 @@
  */
 import { skillReadDenial } from "../../core/security/skillReadPolicy";
 import { LIST_DIR_MAX_DEPTH } from "./listDirTool";
-import { BROWSER_READ_ACTIONS, isGitReadCall } from "./toolClassification";
+import { BROWSER_READ_ACTIONS, isGitReadCall, isWorktreeReadCall } from "./toolClassification";
 import { DEFAULT_PAGE_LINES, MAX_READ_OFFSET, WHOLE_FILE_LINES } from "./readFilePage";
 import { SEARCH_DEFAULT_HEAD, SEARCH_MAX_CONTEXT, SEARCH_MAX_HEAD, SEARCH_OUTPUT_MODES } from "./projectSearch";
 
@@ -112,6 +112,7 @@ export function staticToolSchema(name: string, actions: readonly string[] | unde
     const allowed = actions?.filter(action => {
       if (!plan) return true;
       if (name === "git") return isGitReadCall({ type: name, action });
+      if (name === "worktree") return isWorktreeReadCall({ type: name, action });
       if (name === "browser") return BROWSER_READ_ACTIONS.has(action);
       return name === "lsp" || name === "machine";
     });
@@ -131,6 +132,16 @@ export function staticToolSchema(name: string, actions: readonly string[] | unde
         ? "Inspect the repository. branch only lists branches. worktree only lists worktrees. show requires rev and blame requires path."
         : "Operate on the repository. show needs rev, blame needs path, commit needs message, clone needs source and target. branch lists branches or switches with name. worktree lists worktrees, adds with name, or removes with path.",
       gitFields(plan));
+    case "worktree":
+      return actionSchema(plan
+        ? "List isolated git worktrees for the current repository."
+        : "Manage isolated git worktrees. list shows them, add creates one with name, remove deletes one with path.",
+      plan ? {} : strings("name", "path"));
+    case "probe_env":
+      return schema("Inspect host OS, arch, shell, installed toolchains, and workspace facts in one read-only call.", {});
+    case "download_file":
+      return schema("Download a public http/https URL into a new file inside the workspace (max 200 MB, refuses overwrite; does not unpack).",
+        strings("url", "dest"), ["url", "dest"]);
     case "machine":
       return actionSchema("Read local machine status with a probe.", {});
     case "lsp":

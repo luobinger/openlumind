@@ -29,8 +29,11 @@ import {
 } from "./desktopToolExtraHandlers";
 import {
   handleFsTool,
+  handleDownloadFileTool,
   handleGitTool,
   handleLspTool,
+  handleProbeEnvTool,
+  handleWorktreeTool,
   handleMcpServerConfigTool,
   handleUpdatePlanTool,
   type DesktopChecklistIpcPort,
@@ -86,7 +89,9 @@ export interface DesktopToolIpcPorts {
   readonly tasks: Pick<FullIpcClient["tasks"], "taskRunCapture"> &
     Partial<Pick<FullIpcClient["tasks"], "list" | "taskCancelCapture" | "taskCancelStaleCaptures">>;
   readonly ai: Pick<FullIpcClient["ai"], "webSearch" | "webFetch">;
+  readonly net?: Partial<Pick<FullIpcClient["net"], "downloadFile">>;
   readonly machine: Pick<FullIpcClient["machine"], "probeCommand">;
+  readonly envProbe?: Partial<Pick<FullIpcClient["envProbe"], "probeEnv">>;
   readonly coreZone?: Pick<FullIpcClient["coreZone"], "realpath">;
   readonly browser?: DesktopBrowserIpcPort;
   readonly terminal?: DesktopTerminalIpcPort;
@@ -130,7 +135,9 @@ export function createDefaultDesktopToolIpcPorts(): DesktopToolIpcPorts {
     files: ipc.files,
     tasks: ipc.tasks,
     ai: ipc.ai,
+    net: ipc.net,
     machine: ipc.machine,
+    envProbe: ipc.envProbe,
     coreZone: ipc.coreZone,
     browser: {
       ...ipc.browser,
@@ -456,6 +463,13 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
             fail: (code, message, opts) => makeFailedReceipt(operationId, toolName, call, code, message, opts),
             commitAttribution: options.getCommitAttribution?.() === true,
           });
+        }
+        case "worktree":
+        case "probe_env":
+        case "download_file": {
+          const h = { operationId, toolName, call, raw, workspaceRoot, sessionId: options.getSessionId?.() ?? null, resolvePath: (p: string | undefined) => resolveWorkspacePath(p, workspaceRoot), ok: (c: string, o?: { readonly mutated?: boolean; readonly exitCode?: number | null; readonly raw?: unknown }) => makeSuccessReceipt(operationId, toolName, call, c, o), fail: (code: string, msg: string, o?: { readonly attempted?: boolean; readonly exitCode?: number | null; readonly raw?: unknown }) => makeFailedReceipt(operationId, toolName, call, code, msg, o) };
+          if (toolName === "worktree") return await handleWorktreeTool(options.ipcPorts.git, h);
+          return toolName === "probe_env" ? await handleProbeEnvTool(options.ipcPorts.envProbe, h) : await handleDownloadFileTool(options.ipcPorts.net, h);
         }
 
         case "lsp": {

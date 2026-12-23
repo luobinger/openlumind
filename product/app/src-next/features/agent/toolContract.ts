@@ -39,6 +39,7 @@ import {
   PROJECT_SEARCH_TOOLS,
   TERMINAL_CATALOG_SUPPORTED_ACTIONS,
   TERMINAL_TASK_TOOL_NAMES,
+  WORKTREE_SUPPORTED_ACTIONS,
   browserActionOf,
   dynamicMcpArgs,
   encodeTerminalKeys,
@@ -145,6 +146,7 @@ export const WIRED_TOOL_CONTRACTS: Readonly<Record<string, ToolContractEntry>> =
   },
   enter_plan_mode: { name: "enter_plan_mode", status: "complete", gaps: [] },
   exit_plan_mode: { name: "exit_plan_mode", status: "complete", planReadOnly: true, gaps: [] },
+  download_file: { name: "download_file", status: "partial", gaps: ["unpack 未映射：仅下载至工作区新文件（Rust PublicOnly SSRF 防护、200MB 上限、拒绝覆盖），不自动解压"] },
   edit_file: {
     name: "edit_file",
     status: "complete",
@@ -204,6 +206,19 @@ export const WIRED_TOOL_CONTRACTS: Readonly<Record<string, ToolContractEntry>> =
     name: "machine",
     actions: [...MACHINE_PROBE_ACTIONS],
     status: "complete",
+    planReadOnly: true,
+    gaps: [],
+  },
+  probe_env: {
+    name: "probe_env",
+    status: "complete",
+    planReadOnly: true,
+    gaps: [],
+  },
+  worktree: {
+    name: "worktree",
+    status: "complete",
+    actions: WORKTREE_SUPPORTED_ACTIONS,
     planReadOnly: true,
     gaps: [],
   },
@@ -633,7 +648,7 @@ const IMPLEMENTED_TOOL_NAMES: ReadonlySet<string> = new Set([
   "create_directory", "create_project_dir",
   // 命令 / 网络 / 子代理 / 机器探针
   "cmd", "bash", "pwsh", "run_cmd", "run_command", "shell", "exec_command", "task_run_capture",
-  "web_search", "web_fetch", "run_subagent", "subagent", "machine",
+  "web_search", "web_fetch", "download_file", "run_subagent", "subagent", "machine", "probe_env", "worktree",
   "agent_artifact_probe", "search_tools",
   // 新增优先接通项
   "terminal", "fs", "mcp_server", "git", "lsp", "update_plan", "enter_plan_mode", "exit_plan_mode",
@@ -768,6 +783,56 @@ function checkMcpServer(raw: Record<string, unknown>): ToolCapabilityDecision {
       return deny("INVALID_TOOL_ARGUMENTS", "mcp_server add 的 env 必须是对象。未执行。");
     }
   }
+  return ALLOWED;
+}
+
+function checkWorktree(raw: Record<string, unknown>, context: ToolCapabilityContext): ToolCapabilityDecision {
+  const mode = String(context.gatewayMode ?? "").trim().toLowerCase();
+  if (mode === "chat" || mode === "ask") return deny("ASK_MODE_NO_TOOLS", "Ask 模式不执行工具，已拦截“worktree”。未执行。");
+  if (mode && !["agent", "ui", "plan"].includes(mode)) return deny("MODE_TOOL_DISABLED", `worktree 在模式 "${mode}" 下未接通。未执行。`);
+  const action = String(raw.action ?? raw.op ?? "list").trim().toLowerCase();
+  if (!(WORKTREE_SUPPORTED_ACTIONS as readonly string[]).includes(action)) {
+    return deny("UNSUPPORTED_TOOL_ACTION", `worktree action "${action || "(empty)"}" 尚未在 Next 接通；已接通：add / list / remove。未执行。`);
+  }
+  if (mode === "plan" && action !== "list") {
+    return deny("PLAN_MODE_READ_ONLY", `Plan 只允许只读调查与规划，已拦截 worktree ${action}。未执行。`);
+  }
+  const hasName = nonEmptyString(raw.name);
+  const hasPath = nonEmptyString(raw.path);
+  if (action === "list" && (hasName || hasPath)) {
+    return deny("INVALID_TOOL_ARGUMENTS", "worktree list 不接受 name 或 path。未执行。");
+  }
+  if (action === "add") {
+    if (!hasName || hasPath) return deny("INVALID_TOOL_ARGUMENTS", "worktree add 需要 name 且不接受 path。未执行。");
+    if (hasName.includes("/") || hasName.includes("\\") || hasName === "." || hasName.includes("..")) {
+      return deny("INVALID_TOOL_ARGUMENTS", `非法的 worktree 名称：${hasName}。未执行。`);
+    }
+  }
+  if (action === "remove" && (!hasPath || hasName)) {
+    return deny("INVALID_TOOL_ARGUMENTS", "worktree remove 需要 path 且不接受 name。未执行。");
+  }
+  return ALLOWED;
+}
+
+function checkProbeEnv(raw: Record<string, unknown>, context: ToolCapabilityContext): ToolCapabilityDecision {
+  const mode = String(context.gatewayMode ?? "").trim().toLowerCase();
+  if (mode === "chat" || mode === "ask") return deny("ASK_MODE_NO_TOOLS", "Ask 模式不执行工具，已拦截“probe_env”。未执行。");
+  if (mode && !["agent", "ui", "plan"].includes(mode)) return deny("MODE_TOOL_DISABLED", `probe_env 在模式 "${mode}" 下未接通。未执行。`);
+  const extra = Object.keys(raw).filter((k) => k !== "type").sort();
+  if (extra.length > 0) return deny("UNSUPPORTED_TOOL_ARGUMENT", `probe_env 不接受参数：${extra.join(", ")}。未执行。`);
+  return ALLOWED;
+}
+
+function checkDownloadFile(raw: Record<string, unknown>, context: ToolCapabilityContext): ToolCapabilityDecision {
+  const mode = String(context.gatewayMode ?? "").trim().toLowerCase();
+  if (mode === "chat" || mode === "ask") return deny("ASK_MODE_NO_TOOLS", "Ask 模式不执行工具，已拦截“download_file”。未执行。");
+  if (mode === "plan") return deny("PLAN_MODE_READ_ONLY", "Plan 只允许只读调查与规划，已拦截 download_file。未执行。");
+  if (mode && !["agent", "ui"].includes(mode)) return deny("MODE_TOOL_DISABLED", `download_file 在模式 "${mode}" 下未接通。未执行。`);
+  if ("unpack" in raw && raw.unpack !== undefined) return deny("UNSUPPORTED_TOOL_ARGUMENT", "download_file 的 unpack 尚未在 Next 接通。未执行。");
+  const extra = Object.keys(raw).filter((k) => k !== "type" && k !== "url" && k !== "dest").sort();
+  if (extra.length > 0) return deny("UNSUPPORTED_TOOL_ARGUMENT", `download_file 不接受参数：${extra.join(", ")}。未执行。`);
+  const url = nonEmptyString(raw.url);
+  if (!url || !/^https?:\/\//i.test(url) || !nonEmptyString(raw.dest)) return deny("INVALID_TOOL_ARGUMENTS", "download_file 需要 http/https url 与非空 dest。未执行。");
   return ALLOWED;
 }
 
@@ -1073,6 +1138,9 @@ export function checkToolCapability(
   if (type === "fs") return checkFs(normalized);
   if (type === "mcp_server") return checkMcpServer(normalized);
   if (type === "git") return checkGit(normalized);
+  if (type === "worktree") return checkWorktree(normalized, context);
+  if (type === "probe_env") return checkProbeEnv(normalized, context);
+  if (type === "download_file") return checkDownloadFile(normalized, context);
   if (type === "lsp") return checkLsp(normalized);
   if (type === "enter_plan_mode" || type === "exit_plan_mode") {
     const exit = type === "exit_plan_mode";

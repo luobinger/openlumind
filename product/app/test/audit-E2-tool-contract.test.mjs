@@ -653,8 +653,8 @@ test("E2 contract: plan/ask modes and settings narrow the advertised tool set", 
   const plan = buildToolRequestPlan({ gatewayMode: "plan" });
   assert.deepEqual(plan.staticTools, [
     "browser", "exit_plan_mode", "find_files", "git", "knowledge_search", "list_dir", "load_guide",
-    "lsp", "machine", "read_file", "read_skill", "search", "task_get", "task_list", "update_plan",
-    "web_fetch", "web_search",
+    "lsp", "machine", "probe_env", "read_file", "read_skill", "search", "task_get", "task_list", "update_plan",
+    "web_fetch", "web_search", "worktree",
   ]);
   for (const blocked of ["terminal", "fs", "mcp_server", "write_file", "edit_file", "bash", "save_skill", "advisor", "run_subagent", "task_create", "task_update"]) {
     assert.equal(plan.staticTools.includes(blocked), false, `Plan 不应下发 ${blocked}`);
@@ -1758,4 +1758,105 @@ test("browser DOM actions: read/find/assert Plan-safe, interaction actions mutat
   const domFail = await dispatch({ type: "browser", action: "hover", selector: "#gone" }, signal);
   assert.equal(domFail.ok, false);
   assert.equal(domFail.failure.code, "BROWSER_DOM_ERROR");
+});
+
+test("worktree and probe_env: complete contracts, Plan read-only gating, dispatch and path boundaries", async () => {
+  const { isPlanReadOnlyToolCall } = await import("../src-next/app/chatOrchestratorPlan.ts");
+  const { hasLocalSideEffect, hasLocalWriteFlag } = await import("../src-next/features/agent/toolClassification.ts");
+  const { isReadOnlyQueryCall } = await import("../src-next/features/agent/evidenceLedger.ts");
+
+  assert.equal(isPlanReadOnlyToolCall({ type: "probe_env" }), true);
+  assert.equal(isReadOnlyQueryCall({ type: "probe_env" }), true);
+  assert.equal(hasLocalWriteFlag({ type: "probe_env" }, "probe_env", {}), false);
+  assert.equal(checkToolCapability({ type: "probe_env" }, { gatewayMode: "plan" }).allowed, true);
+  assert.equal(checkToolCapability({ type: "probe_env", extra: 1 }, { gatewayMode: "agent" }).code, "UNSUPPORTED_TOOL_ARGUMENT");
+  assert.equal(checkToolCapability({ type: "probe_env" }, { gatewayMode: "ask" }).code, "ASK_MODE_NO_TOOLS");
+
+  assert.equal(isPlanReadOnlyToolCall({ type: "worktree", action: "list" }), true);
+  assert.equal(isPlanReadOnlyToolCall({ type: "worktree", action: "add", name: "wt1" }), false);
+  assert.equal(isPlanReadOnlyToolCall({ type: "worktree", action: "remove", path: "wt1" }), false);
+  assert.equal(isReadOnlyQueryCall({ type: "worktree", action: "list" }), true);
+  assert.equal(isReadOnlyQueryCall({ type: "worktree", action: "add", name: "wt1" }), false);
+  assert.equal(hasLocalSideEffect({ type: "worktree", action: "list" }, "worktree", { action: "list" }), false);
+  assert.equal(hasLocalWriteFlag({ type: "worktree", action: "add", name: "wt1" }, "worktree", { action: "add", name: "wt1" }), true);
+  assert.equal(checkToolCapability({ type: "worktree", action: "list", name: "bad" }, { gatewayMode: "agent" }).code, "INVALID_TOOL_ARGUMENTS");
+  assert.equal(checkToolCapability({ type: "worktree", action: "add", name: "../escape" }, { gatewayMode: "agent" }).code, "INVALID_TOOL_ARGUMENTS");
+  assert.equal(checkToolCapability({ type: "worktree", action: "add", name: "ok", path: "p" }, { gatewayMode: "agent" }).code, "INVALID_TOOL_ARGUMENTS");
+  assert.equal(checkToolCapability({ type: "worktree", action: "remove" }, { gatewayMode: "agent" }).code, "INVALID_TOOL_ARGUMENTS");
+  assert.equal(checkToolCapability({ type: "worktree", action: "add", name: "ok" }, { gatewayMode: "plan" }).code, "PLAN_MODE_READ_ONLY");
+
+  const wtCalls = [];
+  const probeCalls = [];
+  const fixture = createPorts();
+  fixture.ports.git = {
+    ...fixture.ports.git,
+    worktreeList: async (args) => { wtCalls.push(["list", args]); return "wt-list"; },
+    worktreeAdd: async (args) => { wtCalls.push(["add", args]); return "/ws/fixture/.wt/cand-a"; },
+    worktreeRemove: async (args) => { wtCalls.push(["remove", args]); return "removed"; },
+  };
+  fixture.ports.envProbe = {
+    probeEnv: async (args) => { probeCalls.push(args); return { os: "macos", arch: "aarch64", tools: [] }; },
+  };
+  const dispatch = createDesktopToolDispatch({
+    getWorkspaceRoot: () => "/ws/fixture",
+    ipcPorts: fixture.ports,
+  });
+  const signal = new AbortController().signal;
+
+  const listRes = await dispatch({ type: "worktree", action: "list" }, signal);
+  assert.equal(listRes.ok, true);
+  assert.equal(Boolean(listRes.mutated), false);
+  const addRes = await dispatch({ type: "worktree", action: "add", name: "cand-a" }, signal);
+  assert.equal(addRes.ok, true);
+  assert.equal(addRes.mutated, true);
+  const rmRes = await dispatch({ type: "worktree", action: "remove", path: "wt-a" }, signal);
+  assert.equal(rmRes.ok, true);
+  assert.equal(rmRes.mutated, true);
+  assert.deepEqual(wtCalls, [
+    ["list", { root: "/ws/fixture" }],
+    ["add", { root: "/ws/fixture", name: "cand-a" }],
+    ["remove", { root: "/ws/fixture", path: "/ws/fixture/wt-a" }],
+  ]);
+
+  const probeRes = await dispatch({ type: "probe_env" }, signal);
+  assert.equal(probeRes.ok, true);
+  assert.equal(Boolean(probeRes.mutated), false);
+  assert.deepEqual(probeCalls, [{ root: "/ws/fixture" }]);
+});
+
+test("download_file: partial contract rejects unpack/Plan/Ask/non-http, enforces workspace dest boundary", async (t) => {
+  const { isPlanReadOnlyToolCall } = await import("../src-next/app/chatOrchestratorPlan.ts");
+  const { hasLocalSideEffect, hasLocalWriteFlag } = await import("../src-next/features/agent/toolClassification.ts");
+
+  assert.equal(isPlanReadOnlyToolCall({ type: "download_file", url: "https://example.invalid/a.bin", dest: "a.bin" }), false);
+  assert.equal(hasLocalSideEffect({ type: "download_file" }, "download_file", {}), true);
+  assert.equal(hasLocalWriteFlag({ type: "download_file" }, "download_file", {}), true);
+  assert.equal(checkToolCapability({ type: "download_file", url: "https://example.invalid/a.bin", dest: "a.bin", unpack: true }, { gatewayMode: "agent" }).code, "UNSUPPORTED_TOOL_ARGUMENT");
+  assert.equal(checkToolCapability({ type: "download_file", url: "file:///etc/passwd", dest: "a.bin" }, { gatewayMode: "agent" }).code, "INVALID_TOOL_ARGUMENTS");
+  assert.equal(checkToolCapability({ type: "download_file", url: "https://example.invalid/a.bin", dest: "a.bin" }, { gatewayMode: "plan" }).code, "PLAN_MODE_READ_ONLY");
+  assert.equal(checkToolCapability({ type: "download_file", url: "https://example.invalid/a.bin", dest: "a.bin" }, { gatewayMode: "ask" }).code, "ASK_MODE_NO_TOOLS");
+
+  const downloads = [];
+  const fixture = createPorts();
+  fixture.ports.net = {
+    downloadFile: async (args) => { downloads.push(args); return `已下载 42 字节到 ${args.root}/${args.dest}`; },
+  };
+  const dispatch = createDesktopToolDispatch({ getWorkspaceRoot: () => "/ws/fixture", ipcPorts: fixture.ports });
+  const signal = new AbortController().signal;
+  const okRes = await dispatch({ type: "download_file", url: "https://example.invalid/a.bin", dest: "assets/a.bin" }, signal);
+  assert.equal(okRes.ok, true);
+  assert.equal(okRes.mutated, true);
+  assert.deepEqual(downloads, [{ root: "/ws/fixture", url: "https://example.invalid/a.bin", dest: "assets/a.bin" }]);
+
+  // 工作区外 dest 必须在审批/分发前被路径边界门禁拦截
+  const esc = await runScenario(t, {
+    fixture,
+    turns: [[["esc_dl", "download_file", { url: "https://example.invalid/a.bin", dest: "/etc/evil.bin" }]]],
+    approvalMode: "auto",
+    decide: () => true,
+  });
+  const escReceipt = esc.result.receipts.find((r) => r.operationId === "esc_dl");
+  assert.equal(escReceipt?.status, "denied");
+  assert.equal(escReceipt?.attempted, false);
+  assert.equal(downloads.length, 1);
 });
