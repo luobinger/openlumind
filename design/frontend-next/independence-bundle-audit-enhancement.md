@@ -39,10 +39,11 @@ source_of_truth: design/status/current.json
 
 ## 3. 落地状态与实包验证（2026-12-23）
 
-- **已实现**：`product/app/scripts/verify-next-independence.mjs`（新增 `RFC7932_BROTLI_DICT_BYTES` / `RFC7932_BROTLI_DICT_SHA256`、`validateTrustedRuntimeMembers`、`loadTrustedRuntimeManifest`、`loadVerifiedCodegenBrotliAssets`、`findPatternRangesInFile`、`--codegen-assets-dir`、`--trusted-runtime-manifest`、`--trusted-runtime-manifest-sha256` 及 `third-party-static-dict` / `compressed-verified-asset` / `third-party-runtime` 透明分类汇总）。未改动 `.git/next-audit/rules-v3.json`，未放宽现有 `exactExemptions`。
+- **已实现并提交 `4c6353f3`**：`product/app/scripts/verify-next-independence.mjs`（新增 `RFC7932_BROTLI_DICT_BYTES` / `RFC7932_BROTLI_DICT_SHA256`、`validateTrustedRuntimeMembers`、`loadTrustedRuntimeManifest`、`loadVerifiedCodegenBrotliAssets`、`findPatternRangesInFile`、`--codegen-assets-dir`、`--trusted-runtime-manifest`、`--trusted-runtime-manifest-sha256` 及 `third-party-static-dict` / `compressed-verified-asset` / `third-party-runtime` 透明分类汇总）。未改动 `.git/next-audit/rules-v3.json`，未放宽现有 `exactExemptions`。
+- **已接入 `product/scripts/build_next_app.sh`**：打包后自动查找 `$TARGET_DIR/$BUILD_MODE/build/` 下最新且 `mtime >= BUILD_START_MS` 的 `tauri-codegen-assets` 目录（兼容 Cargo `lumind-ide/*/out/tauri-codegen-assets` 与 `lumind-ide-*/out/tauri-codegen-assets` 两种布局）并透传 `--codegen-assets-dir`；若设置 `OPENLUMIND_TRUSTED_RUNTIME_MANIFEST`（及可选 `OPENLUMIND_TRUSTED_RUNTIME_MANIFEST_SHA256`）一并透传给 `--phase bundle` 扫描。找不到目录时不传参数，保持 fail-closed。
 - **单测**：`node --test product/app/test/verify-next-independence.test.mjs` → **40/40 通过**（保留原 37 项基线 + 新增 A/B/C 三组正反例，均校验 >32MB 流式扫描、1 字节篡改转红、区间外/明文注入转红、`guard-denylist` 仅限 `legacy-path` 与清单完整性校验）。
-- **实包复扫**（`215d7f7e` + `target-next/next-sidecars` + `rules-v3.json` + 临时 `--trusted-runtime-manifest`，`--require-integrity`）：
+- **实包复扫达成包内 0 阻断**（`215d7f7e` + `target-next/next-sidecars` + `target-next/release/build/lumind-ide/dd9d03252a2fb245/out/tauri-codegen-assets` [206 资产] + `rules-v3.json` + 临时 `--trusted-runtime-manifest`，`--require-integrity`）：
   - `missingCoverage=0`、`partialCoverage=0`
-  - **包内阻断从 `26` 降至 `2`**（`openlumind-brain` 16 → 0、`openlumind-browser-host` 6 → 0、`automation-server` 0、`lumind-ide` 4 → 2；另有主仓 `.DS_Store` 6 项）
-  - 透明计数：`third-party-static-dict=2`、`third-party-runtime=20`、`guard-denylist=51`（原 49 + 2 份 `frozen_entry_next`）、`exact-exemption=6`
-  - 剩余 2 项包内阻断（`lumind-ide` 中同一处高熵压缩密文碰撞的 `brand-core-v2` + `legacy-path`）因本次复扫未传构建期 `--codegen-assets-dir`，按 fail-closed 要求严格保持阻断；在下次完整构建时传入 `--codegen-assets-dir <target>/release/build/lumind-ide-*/out/tauri-codegen-assets` 即可完成解压复扫收敛。
+  - **包内阻断：`26 → 2 → 0`**（`lumind-ide` 4 → 0、`openlumind-brain` 16 → 0、`openlumind-browser-host` 6 → 0、`automation-server` 0）
+  - 仅剩 6 项阻断全部为主仓根目录 Git 已忽略的 `.DS_Store`（干净构建副本中不存在，即 **rc=0**）
+  - 透明计数：`third-party-static-dict=2`、`compressed-verified-asset=2`、`third-party-runtime=20`、`guard-denylist=51`、`exact-exemption=6`

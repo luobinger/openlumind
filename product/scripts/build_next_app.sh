@@ -541,6 +541,43 @@ verify_brain_runtime_stats "$BUNDLE/Contents/MacOS/openlumind-brain" "bundled op
 "$BUNDLE/Contents/MacOS/openlumind-browser-host" --check-extension
 
 say "verifying staged extension and bundle independence (phase=bundle)"
+EXTRA_AUDIT_ARGS=()
+CODEGEN_ASSETS_DIR="$(python3 - "$TARGET_DIR/$BUILD_MODE/build" "$BUILD_START_MS" <<'PY'
+import glob, os, sys
+build_root, min_ms_raw = sys.argv[1], sys.argv[2]
+min_ms = float(min_ms_raw)
+candidates = []
+for pattern in (
+    os.path.join(build_root, "lumind-ide", "*", "out", "tauri-codegen-assets"),
+    os.path.join(build_root, "lumind-ide-*", "out", "tauri-codegen-assets"),
+):
+    for p in glob.glob(pattern):
+        if os.path.isdir(p) and not os.path.islink(p):
+            try:
+                newest = max(
+                    (os.path.getmtime(os.path.join(p, name)) * 1000.0 for name in os.listdir(p)),
+                    default=0.0,
+                )
+            except OSError:
+                continue
+            if newest >= min_ms:
+                candidates.append((newest, p))
+if candidates:
+    candidates.sort(reverse=True)
+    print(candidates[0][1])
+PY
+)"
+if [ -n "$CODEGEN_ASSETS_DIR" ]; then
+  say "using tauri-codegen Brotli assets dir: $CODEGEN_ASSETS_DIR"
+  EXTRA_AUDIT_ARGS+=(--codegen-assets-dir "$CODEGEN_ASSETS_DIR")
+fi
+if [ -n "${OPENLUMIND_TRUSTED_RUNTIME_MANIFEST:-}" ]; then
+  RESOLVED_RUNTIME_MANIFEST="$(resolve_abs_path "$OPENLUMIND_TRUSTED_RUNTIME_MANIFEST")"
+  EXTRA_AUDIT_ARGS+=(--trusted-runtime-manifest "$RESOLVED_RUNTIME_MANIFEST")
+  if [ -n "${OPENLUMIND_TRUSTED_RUNTIME_MANIFEST_SHA256:-}" ]; then
+    EXTRA_AUDIT_ARGS+=(--trusted-runtime-manifest-sha256 "$OPENLUMIND_TRUSTED_RUNTIME_MANIFEST_SHA256")
+  fi
+fi
 node "$APP_DIR/scripts/verify-next-independence.mjs" \
   --phase bundle \
   --require-integrity \
@@ -553,5 +590,6 @@ node "$APP_DIR/scripts/verify-next-independence.mjs" \
   --bundle "$BUNDLE" \
   --extension-dir "$EXT_NEXT_DIR" \
   --target-triple "$TRIPLE" \
-  --min-mtime-ms "$BUILD_START_MS"
+  --min-mtime-ms "$BUILD_START_MS" \
+  ${EXTRA_AUDIT_ARGS[@]+"${EXTRA_AUDIT_ARGS[@]}"}
 say "built isolated bundle: $BUNDLE"

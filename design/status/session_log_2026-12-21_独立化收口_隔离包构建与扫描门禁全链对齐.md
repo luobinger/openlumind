@@ -282,3 +282,9 @@ source_of_truth: design/status/current.json
 - **验证**：
   - `node --test product/app/test/verify-next-independence.test.mjs`：**40/40 通过**（37 基线 + A/B/C 三组正反例，均校验 >32MB 流式扫描与篡改转红）。
   - 实包复扫 `215d7f7e`（`--binaries-dir target-next/next-sidecars` + 临时 `--trusted-runtime-manifest`，`--require-integrity`）：`missingCoverage=0`、`partialCoverage=0`，**包内阻断从 `26` 降至 `2`**（`openlumind-brain` 16 → 0、`openlumind-browser-host` 6 → 0、`automation-server` 0、`lumind-ide` 4 → 2；另有主仓 `.DS_Store` 6 项）；透明计数 `third-party-static-dict=2`、`third-party-runtime=20`、`guard-denylist=51`、`exact-exemption=6`。剩余 2 项因本次复扫未传构建期 `--codegen-assets-dir`，按 fail-closed 要求严格保持阻断。
+
+### 补记：`4c6353f3` 提交与 `build_next_app.sh` 接入实测（包内 **0** 阻断）
+
+- 三项 fail-closed 增强已提交为 `4c6353f3`（凭据扫描 0 命中）。
+- `product/scripts/build_next_app.sh` 已接入自动查找 `$TARGET_DIR/$BUILD_MODE/build/` 下最新且 `mtime >= BUILD_START_MS` 的 `tauri-codegen-assets` 目录（兼容 Cargo `lumind-ide/*/out/tauri-codegen-assets` 与 `lumind-ide-*/out/tauri-codegen-assets` 两种布局）并透传 `--codegen-assets-dir`；同时支持可选环境变量 `OPENLUMIND_TRUSTED_RUNTIME_MANIFEST`（及 `OPENLUMIND_TRUSTED_RUNTIME_MANIFEST_SHA256`）。
+- 使用实际构建目录 `product/app/target-next/release/build/lumind-ide/dd9d03252a2fb245/out/tauri-codegen-assets`（206 资产）复扫 `215d7f7e`：`missingCoverage=0`、`partialCoverage=0`，**包内阻断 `26 → 2 → 0`**（`third-party-static-dict=2`、`compressed-verified-asset=2`、`third-party-runtime=20`、`guard-denylist=51`、`exact-exemption=6`）；仅剩 6 项主仓根目录 Git 已忽略的 `.DS_Store`。

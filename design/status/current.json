@@ -102,19 +102,22 @@
     },
     "audit_enhancement_spec": "design/frontend-next/independence-bundle-audit-enhancement.md",
     "independence_enhancements_2026_12_23": {
-      "status": "implemented_uncommitted_verified",
+      "status": "committed_4c6353f3_and_wired_in_build_next_app",
       "unit_tests": "40/40 passed (37 baseline + A/B/C fail-closed suites)",
+      "build_script_wiring": "product/scripts/build_next_app.sh auto-detects latest tauri-codegen-assets (mtime >= BUILD_START_MS) and supports optional OPENLUMIND_TRUSTED_RUNTIME_MANIFEST(_SHA256)",
       "bundle_rescan_215d7f7e": {
+        "codegen_assets_dir": "product/app/target-next/release/build/lumind-ide/dd9d03252a2fb245/out/tauri-codegen-assets (206 assets)",
         "missing_coverage": 0,
         "partial_coverage": 0,
         "bundle_blocking_before": 26,
-        "bundle_blocking_after": 2,
+        "bundle_blocking_after": 0,
         "repo_ds_store_blocking": 6,
         "third_party_static_dict": 2,
+        "compressed_verified_asset": 2,
         "third_party_runtime": 20,
         "guard_denylist": 51,
         "exact_exemption": 6,
-        "remaining_note": "2 hits in lumind-ide stay blocking fail-closed because --codegen-assets-dir was not present on disk for 215d7f7e"
+        "remaining_note": "all 4 executables in OpenLumind Next.app have 0 blocking hits; only 6 gitignored repo-root .DS_Store hits remain in main checkout"
       }
     }
   },
