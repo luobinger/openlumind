@@ -755,10 +755,10 @@
   "rollback_backup": "~/Applications/OpenLumind.app.bak-20261219-080104",
   "frontend_pure_source_2026_12_21": {
     "verified_at": "2026-12-23",
-    "status": "committed_locally_ahead_8_isolated_app_rebuilt_not_device_accepted",
-    "head_commit": "97c33bbc03f577a187e1644ab02369dd7b303360",
-    "head_short": "97c33bbc",
-    "ahead_of_origin": 8,
+    "status": "committed_locally_ahead_9_isolated_app_smoked_not_device_accepted",
+    "head_commit": "9e3df5673c03a20d3b7aa718055f1b27dba5ff32",
+    "head_short": "9e3df567",
+    "ahead_of_origin": 9,
     "commit_window_from_2e35dbbd": {
       "total": 152,
       "non_merges": 107,
@@ -1074,7 +1074,49 @@
         "static_business_ipc": "242/557 (43.4%)",
         "tool_contract": "15 complete / 18 partial / 59 missing (total 92, loadable=0)"
       },
-      "smoke_status": "新 d123d679 隔离包尚未重新冒烟或真机验收；旧包曾汇报 18787 冒烟通过",
+      "smoke_status": "PASS (2026-12-23, d123d679, TEST_HOME isolated): cold start ~1s, /health ok (managed=true, pid=16698, tools=92, tools_legacy_v3=144, knowledge_chunks=510), unauth /api/models and /v1/models 401, zero real-home pollution, TERM graceful exit ~1s releasing 18787 with no orphan brain. UI/real model/N04 desktop/native/WKWebView still not verified.",
+      "smoke_test_d123d679": {
+        "verified_at": "2026-12-23",
+        "result": "pass_isolated_cold_start_and_gateway_smoke",
+        "test_home": "/tmp/ol-smoke-d123d679.Rau0Uy (cleaned)",
+        "cold_start": "~1s (poll 3)",
+        "process_tree": "16685 (lumind-ide) -> 16697 -> 16698 (openlumind-brain, 127.0.0.1:18787 LISTEN)",
+        "health": {
+          "status": "ok",
+          "gateway": "local-brain",
+          "managed": true,
+          "runtime_protocol": 1,
+          "pid": 16698,
+          "knowledge_chunks": 510,
+          "tools": 92,
+          "tools_legacy_v3": 144,
+          "version": "f159f28cd8325248",
+          "prompts_prefix": "$TEST_HOME/tmp/_MEI00004139vbXCIK/prompts_v3"
+        },
+        "auth_without_token": {
+          "GET /api/models": 401,
+          "GET /v1/models": 401
+        },
+        "isolation": {
+          "data_written_to": "$TEST_HOME/.openlumind-next/ (contains .openlumind and Library)",
+          "real_home_untouched": true,
+          "absent_real_paths": [
+            "~/.openlumind",
+            "~/.openlumind-next",
+            "~/Library/Application Support/ai.openlumind.next"
+          ],
+          "existing_ai_openlumind_mtime": "Dec 23 08:03",
+          "existing_8787_pid_untouched": 58155
+        },
+        "graceful_quit": "TERM -> stopped at poll 2 (~1s), Application shutdown complete, Finished server process [16698], 18787 released, no orphan openlumind-brain",
+        "not_verified": [
+          "window UI screenshot comparison (U0-U6)",
+          "real model dialogue",
+          "N04 desktop re-verification",
+          "native drag-and-drop / notification / TCC / file pickers",
+          "WKWebView cross-process locks and persistence"
+        ]
+      },
       "replaces_formal_app": false,
       "device_accepted": false
     },
