@@ -43,3 +43,11 @@ export {
   type ScopeGateInput,
   type SecurityGateRequest,
 } from "./gates";
+
+export type {
+  ApprovalDelegationContext,
+  ApprovalRequestContext,
+  ApprovalRequestCorrelation,
+} from "./approvalContext";
+
+export { applyApprovalContextToSecurityRequest } from "./approvalGate";

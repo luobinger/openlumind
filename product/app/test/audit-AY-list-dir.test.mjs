@@ -1260,7 +1260,7 @@ test("AY subagent: keeps read-only allowlist, list_dir works, bad depth and writ
     assert.match(byId.sub_list_bad.content, /未读取目录/);
     assert.equal(byId.sub_write.ok, false);
     assert.equal(byId.sub_write.attempted, false);
-    assert.equal(byId.sub_write.failure?.code, "TOOL_NOT_IN_ALLOWED_SCOPE");
+    assert.equal(byId.sub_write.failure?.code, "SUBAGENT_READ_ONLY_DENIED");
     assert.equal(byId.sub_ask.attempted, false);
     assert.equal(byId.sub_ask.ok, false);
     assert.equal(ipc.calls.readDir.length, 2, "只有有效的 list_dir 递归读到两层");

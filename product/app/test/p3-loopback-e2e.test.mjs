@@ -283,6 +283,7 @@ function createRealTempDiskIpcPorts(workspaceRoot) {
               combined: `${stdout}${stderr}`,
               timedOut: false,
               cancelled: false,
+              sandbox: "seatbelt",
               sandboxDenied: false,
               sandboxBroken: false,
             };
@@ -294,6 +295,7 @@ function createRealTempDiskIpcPorts(workspaceRoot) {
               combined: `${err.stdout ?? ""}${err.stderr ?? ""}` || String(err.message ?? err),
               timedOut: Boolean(err.killed),
               cancelled: false,
+              sandbox: "seatbelt",
               sandboxDenied: false,
               sandboxBroken: false,
             };

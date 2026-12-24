@@ -11,11 +11,37 @@ import type { ModelDefinition } from "../../src-next/features/models/types";
 import { ModelDialog, ModelsSettingsView } from "../../src-next/features/models/ModelDialog";
 import { SettingsSearchTargetContext } from "../../src-next/shared/settingsSearch";
 import { WorkflowPanel } from "../../src-next/features/workflow/WorkflowPanel";
+import {
+  TestFlowPanelSection,
+  type TestFlowPanelPort,
+} from "../../src-next/features/workflow/TestFlowPanelSection";
 import { createDesktopWorkflowExecutor } from "../../src-next/features/workflow/workflowExecutor";
+import { createDurableWorkflowJournalPort } from "../../src-next/features/workflow/workflowJournal";
+import type { WorkflowPanelRuntimePort } from "../../src-next/features/workflow/workflowPanelRuntime";
+import { createWorkflowPanelRunPreparer } from "../../src-next/app/workflowPanelRunPreparation";
+import { createWorkflowRuntimeWiring } from "../../src-next/app/workflowRuntimeWiring";
+import { createWorkflowRunRegistry } from "../../src-next/app/workflowRunRegistry";
+import { createWorkflowToolAuthorizer } from "../../src-next/app/workflowToolGuard";
+import {
+  clearWorkflowRunApproval,
+  getWorkflowRunApproval,
+} from "../../src-next/app/workflowApprovalRegistry";
+import {
+  createSecurityPolicyFingerprint,
+  createWorkflowRunContext,
+} from "../../src-next/core/security/workflowRunContext";
 
 interface ModelProbe {
   readonly instances: ModelStore[];
   readonly disposed: ModelStore[];
+}
+
+interface WorkflowPrepareEvent {
+  readonly type: string;
+  readonly reason?: string;
+  readonly status?: string;
+  readonly code?: string;
+  readonly runId?: string;
 }
 
 interface HarnessApi {
@@ -26,6 +52,24 @@ interface HarnessApi {
   setExternal?(mode: "host" | "none"): void;
   workflowRecords?: readonly WorkflowDispatchRecord[];
   unmountWorkflowPanel?(): void;
+  setWorkflowContext?(next: {
+    readonly workspaceRoot: string | null;
+    readonly sessionId: string | null;
+  }): void;
+  releaseWorkflowScan?(): void;
+  testFlowExecutions?: readonly {
+    readonly action: string;
+    readonly context: {
+      readonly workspaceRoot: string;
+      readonly sessionId: string;
+    } | null;
+    readonly signalAborted: boolean;
+  }[];
+  setTestFlowContext?(next: {
+    readonly workspaceRoot: string | null;
+    readonly sessionId: string | null;
+  }): void;
+  workflowPrepareEvents?: readonly WorkflowPrepareEvent[];
 }
 
 declare global {
@@ -178,6 +222,33 @@ interface WorkflowDispatchRecord {
 
 const workflowMode = params.get("mode") === "fast" ? "fast" : "hang";
 const workflowRecords: WorkflowDispatchRecord[] = [];
+let workflowJournalState: unknown;
+
+function memoryWorkflowRuntime(
+  getContext: () => {
+    readonly workspaceRoot: string | null;
+    readonly sessionId: string | null;
+  },
+): WorkflowPanelRuntimePort {
+  return {
+    captureRunContext() {
+      const context = getContext();
+      return {
+        runContext: context,
+        contextKey: JSON.stringify([context.sessionId, context.workspaceRoot]),
+      };
+    },
+    createJournal() {
+      return createDurableWorkflowJournalPort({
+        load: () => workflowJournalState,
+        save: (next) => {
+          workflowJournalState = JSON.parse(JSON.stringify(next));
+        },
+      });
+    },
+    registerRun: () => () => undefined,
+  };
+}
 
 const WORKFLOW_SOURCE = JSON.stringify({
   name: "unmount-cancel",
@@ -233,6 +304,10 @@ function WorkflowHarness({ strict }: { strict: boolean }) {
   window.__harness.unmountWorkflowPanel = () => {
     flushSync(() => setMounted(false));
   };
+  const runtime = memoryWorkflowRuntime(() => ({
+    workspaceRoot: "/memory-workflow",
+    sessionId: "memory-session",
+  }));
   const tree = (
     <div>
       <button
@@ -243,11 +318,323 @@ function WorkflowHarness({ strict }: { strict: boolean }) {
         卸载面板
       </button>
       {mounted && (
-        <WorkflowPanel initialSource={WORKFLOW_SOURCE} executor={workflowExecutor} />
+        <WorkflowPanel
+          initialSource={WORKFLOW_SOURCE}
+          executor={workflowExecutor}
+          runtime={runtime}
+        />
       )}
     </div>
   );
   return strict ? <StrictMode>{tree}</StrictMode> : tree;
+}
+
+let releaseSlowWorkflowScan: (() => void) | undefined;
+const slowWorkflowScan = new Promise<string>((resolve) => {
+  releaseSlowWorkflowScan = () => resolve(
+    JSON.stringify({
+      name: "stale-project-a",
+      steps: [{ id: "a", kind: "run", command: "echo stale-a" }],
+    }),
+  );
+});
+
+const workflowContextPort = {
+  async listProjectFiles({ root }: { readonly root?: string | null }) {
+    return {
+      files: [
+        {
+          path: `${root}/workflows/context.yaml`,
+          name: "context.yaml",
+          rel: "workflows/context.yaml",
+        },
+      ],
+      truncated: false,
+    };
+  },
+  async readTextFile({ path }: { readonly path: string }) {
+    if (path.startsWith("/project-a/")) return slowWorkflowScan;
+    if (path.startsWith("/project-b/")) {
+      return JSON.stringify({
+        name: "current-project-b",
+        steps: [{ id: "b", kind: "run", command: "echo current-b" }],
+      });
+    }
+    throw new Error("unexpected workflow context path");
+  },
+};
+
+function WorkflowContextHarness() {
+  const [context, setContext] = useState({
+    workspaceRoot: "/project-a",
+    sessionId: "session-a",
+  });
+  window.__harness.setWorkflowContext = (next) => {
+    flushSync(() => setContext(next));
+  };
+  window.__harness.releaseWorkflowScan = () => releaseSlowWorkflowScan?.();
+  const runtime = memoryWorkflowRuntime(() => context);
+  return (
+    <WorkflowPanel
+      workspaceRoot={context.workspaceRoot}
+      sessionId={context.sessionId}
+      filePort={workflowContextPort}
+      executor={workflowExecutor}
+      runtime={runtime}
+    />
+  );
+}
+
+const testFlowExecutions: Array<{
+  readonly action: string;
+  readonly context: {
+    readonly workspaceRoot: string;
+    readonly sessionId: string;
+  } | null;
+  readonly signalAborted: boolean;
+}> = [];
+
+const testFlowContextPort: TestFlowPanelPort = {
+  async execute(request, options) {
+    const action = String(request.action ?? "");
+    testFlowExecutions.push({
+      action,
+      context: options?.context ?? null,
+      signalAborted: options?.signal?.aborted ?? false,
+    });
+    return {
+      ok: true,
+      action: action === "list" ? "list" : "unknown",
+      content: "内存 test_flow 刷新已完成",
+      attempted: false,
+      mutated: false,
+    };
+  },
+};
+
+function TestFlowContextHarness() {
+  const [context, setContext] = useState({
+    workspaceRoot: "/project-a",
+    sessionId: "session-a",
+  });
+  window.__harness.setTestFlowContext = (next) => {
+    flushSync(() => setContext(next));
+  };
+  return (
+    <TestFlowPanelSection
+      workspaceRoot={context.workspaceRoot}
+      sessionId={context.sessionId}
+      port={testFlowContextPort}
+    />
+  );
+}
+
+type WorkflowPrepareScenario =
+  | "human"
+  | "auto"
+  | "deny"
+  | "wait-cancel"
+  | "wait-unmount";
+
+const workflowPrepareEvents: WorkflowPrepareEvent[] = [];
+const WORKFLOW_PREPARE_SOURCE = JSON.stringify({
+  name: "prepare-approval",
+  steps: [
+    {
+      id: "prepare-step",
+      name: "审批准备步骤",
+      kind: "run",
+      command: "echo prepared",
+    },
+  ],
+});
+
+function requestedWorkflowPrepareScenario(): WorkflowPrepareScenario {
+  const raw = params.get("scenario");
+  return raw === "human" ||
+    raw === "deny" ||
+    raw === "wait-cancel" ||
+    raw === "wait-unmount"
+    ? raw
+    : "auto";
+}
+
+function createWorkflowPrepareFixture(scenario: WorkflowPrepareScenario) {
+  const workspaceRoot = "/prepare-project";
+  const sessionId = "prepare-session";
+  const readSecuritySettings = () => ({
+    defaultApprovalMode: (scenario === "auto" ? "auto" : "ask") as
+      | "ask"
+      | "strict"
+      | "auto",
+    blockDangerousCommands: true,
+  });
+  const runContext = createWorkflowRunContext({
+    mode: "agent",
+    sessionId,
+    workspaceRoot,
+    agentTeamEnabled: true,
+    securityPolicyFingerprint: createSecurityPolicyFingerprint(
+      readSecuritySettings,
+    ),
+  });
+  const getContext = () => ({
+    mode: "agent",
+    sessionId,
+    workspaceRoot,
+    agentTeamEnabled: true,
+  });
+  const executor = async (ctx: {
+    readonly step: { readonly id: string };
+    readonly markAttempted: () => void;
+  }) => {
+    ctx.markAttempted();
+    workflowPrepareEvents.push({
+      type: "step",
+      runId: ctx.step.id,
+    });
+    return {
+      ok: true,
+      exitCode: 0,
+      content: `memory:${ctx.step.id}`,
+    };
+  };
+  const authorizer = createWorkflowToolAuthorizer({
+    getContext,
+    getAgentTeamEnabled: () => true,
+    readSecuritySettings,
+    requestApproval: async (
+      _call,
+      _decision,
+      signal,
+    ) => {
+      workflowPrepareEvents.push({ type: "approval-request" });
+      if (scenario === "wait-cancel" || scenario === "wait-unmount") {
+        return await new Promise<boolean>((resolve) => {
+          workflowPrepareEvents.push({ type: "approval-wait" });
+          const abort = () => {
+            workflowPrepareEvents.push({
+              type: "approval-aborted",
+              reason: String(signal.reason ?? ""),
+            });
+            resolve(false);
+          };
+          if (signal.aborted) {
+            abort();
+          } else {
+            signal.addEventListener("abort", abort, { once: true });
+          }
+        });
+      }
+      return scenario !== "deny";
+    },
+  });
+  const registry = createWorkflowRunRegistry();
+  const wiring = createWorkflowRuntimeWiring({
+    captureRunContext: () => runContext,
+    registry,
+    invokeJournal: async () => ({ pending: false, state: "idle" }),
+  });
+  let journalState: unknown;
+  const basePreparer = createWorkflowPanelRunPreparer({
+    freezeRunContext: wiring.freezeRunContext,
+    authorize: (call, signal, approvalContext, frozenContext) =>
+      authorizer(
+        call,
+        signal,
+        undefined,
+        approvalContext,
+        frozenContext,
+      ),
+    getExecutor: () => executor,
+  });
+  const runtime: WorkflowPanelRuntimePort = {
+    captureRunContext: wiring.panelRuntime.captureRunContext,
+    async prepareRun(input) {
+      workflowPrepareEvents.push({
+        type: "prepare-start",
+        runId: input.runId,
+      });
+      const result = await basePreparer(input);
+      workflowPrepareEvents.push({
+        type: "prepare-settled",
+        runId: input.runId,
+        status: getWorkflowRunApproval(
+          input.runId,
+          runContext,
+        ).status,
+        ...(result.allowed ? {} : { code: result.code }),
+      });
+      return result;
+    },
+    createJournal() {
+      workflowPrepareEvents.push({ type: "journal-created" });
+      return createDurableWorkflowJournalPort({
+        load: () => journalState,
+        save: (next) => {
+          journalState = JSON.parse(JSON.stringify(next));
+        },
+      });
+    },
+    registerRun(registration) {
+      const unregister = wiring.panelRuntime.registerRun(registration);
+      workflowPrepareEvents.push({
+        type: "register",
+        runId: registration.runId,
+        status: getWorkflowRunApproval(
+          registration.runId,
+          runContext,
+        ).status,
+      });
+      return () => {
+        workflowPrepareEvents.push({
+          type: "unregister",
+          runId: registration.runId,
+        });
+        unregister();
+      };
+    },
+    clearRunApproval(runId) {
+      workflowPrepareEvents.push({ type: "clear-approval", runId });
+      clearWorkflowRunApproval(runId);
+    },
+  };
+  return {
+    workspaceRoot,
+    sessionId,
+    executor,
+    runtime,
+  };
+}
+
+function WorkflowPrepareHarness() {
+  const [fixture] = useState(() =>
+    createWorkflowPrepareFixture(requestedWorkflowPrepareScenario()),
+  );
+  const [mounted, setMounted] = useState(true);
+  window.__harness.unmountWorkflowPanel = () => {
+    flushSync(() => setMounted(false));
+  };
+  return (
+    <div>
+      <button
+        type="button"
+        data-testid="unmount-workflow"
+        onClick={() => setMounted(false)}
+      >
+        卸载面板
+      </button>
+      {mounted && (
+        <WorkflowPanel
+          initialSource={WORKFLOW_PREPARE_SOURCE}
+          workspaceRoot={fixture.workspaceRoot}
+          sessionId={fixture.sessionId}
+          executor={fixture.executor}
+          runtime={fixture.runtime}
+        />
+      )}
+    </div>
+  );
 }
 
 const strict = params.get("strict") === "1";
@@ -270,6 +657,8 @@ window.__harness = {
   },
   unmount: () => root.unmount(),
   workflowRecords,
+  testFlowExecutions,
+  workflowPrepareEvents,
 };
 
 root.render(
@@ -277,8 +666,14 @@ root.render(
     <ModelsAnchorHarness external={params.get("external") !== "none"} />
   ) : which === "models-quick" ? (
     <ModelsQuickHarness />
+  ) : which === "workflow-context" ? (
+    <WorkflowContextHarness />
   ) : which === "workflow" ? (
     <WorkflowHarness strict={strict} />
+  ) : which === "test-flow-context" ? (
+    <TestFlowContextHarness />
+  ) : which === "workflow-prepare" ? (
+    <WorkflowPrepareHarness />
   ) : (
     <ModelsLifecycleHarness
       initialExternal={params.get("external") === "none" ? "none" : "host"}

@@ -1039,7 +1039,10 @@ test("P2-4 superseding a child with a pending IPC does not abort the new turn", 
     assert.equal(harness.subagentRunner.getStats().activeCount, 0);
     late.resolve("旧回执");
     finish.resolve({ content: "新结果" });
-    assert.equal((await current).outcome, "success");
+    const currentResult = await current;
+    assert.equal(currentResult.outcome, "success");
+    assert.equal(currentResult.gate.blockedReason, null);
+    assert.equal(harness.chat.ledger.blockedReason(), null);
     assert.equal(harness.chat.store.getSnapshot().messages.at(-1).content, "新结果");
   } finally {
     harness.dispose();

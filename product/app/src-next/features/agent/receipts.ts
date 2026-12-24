@@ -55,6 +55,8 @@ export interface ToolReceipt {
   };
   readonly artifactVerified?: boolean;
   readonly changedFiles?: number;
+  readonly mutatedPaths?: readonly string[];
+  readonly fileSummary?: string;
   readonly raw?: unknown;
 }
 
@@ -168,6 +170,14 @@ export function makeCancelledReceipt(
   args: unknown,
   attempted: boolean,
   partialLog = "",
+  options?: {
+    readonly raw?: unknown;
+    readonly recheckRequired?: boolean;
+    readonly mutated?: boolean;
+    readonly changedFiles?: number;
+    readonly mutatedPaths?: readonly string[];
+    readonly fileSummary?: string;
+  },
 ): ToolReceipt {
   return {
     operationId,
@@ -175,7 +185,7 @@ export function makeCancelledReceipt(
     status: "cancelled",
     attempted,
     ok: false,
-    mutated: false,
+    mutated: options?.mutated ?? false,
     argsSummary: summarizeToolArgs(args),
     firstError: extractFirstActionableError(partialLog) ?? "Cancelled",
     content: partialLog || "[CANCELLED] Operation cancelled.",
@@ -184,5 +194,99 @@ export function makeCancelledReceipt(
       code: "CANCELLED",
       message: "Operation cancelled",
     },
+    ...(options?.recheckRequired ? { recheckRequired: true } : {}),
+    ...(options?.changedFiles !== undefined
+      ? { changedFiles: options.changedFiles }
+      : {}),
+    ...(options?.mutatedPaths?.length
+      ? { mutatedPaths: [...options.mutatedPaths] }
+      : {}),
+    ...(options?.fileSummary ? { fileSummary: options.fileSummary } : {}),
+    ...(options?.raw !== undefined ? { raw: options.raw } : {}),
+  };
+}
+
+export function makeSuccessReceipt(
+  operationId: string,
+  toolName: string,
+  args: unknown,
+  content: string,
+  options?: {
+    readonly mutated?: boolean;
+    readonly attempted?: boolean;
+    readonly exitCode?: number | null;
+    readonly recheckRequired?: boolean;
+    readonly changedFiles?: number;
+    readonly mutatedPaths?: readonly string[];
+    readonly fileSummary?: string;
+    readonly raw?: unknown;
+  },
+): ToolReceipt {
+  return {
+    operationId,
+    toolName,
+    status: "executed",
+    attempted: options?.attempted ?? true,
+    ok: true,
+    mutated: options?.mutated ?? false,
+    argsSummary: summarizeToolArgs(args),
+    exitCode: options?.exitCode ?? null,
+    firstError: null,
+    content,
+    ...(options?.recheckRequired ? { recheckRequired: true } : {}),
+    ...(options?.changedFiles !== undefined
+      ? { changedFiles: options.changedFiles }
+      : {}),
+    ...(options?.mutatedPaths?.length
+      ? { mutatedPaths: [...options.mutatedPaths] }
+      : {}),
+    ...(options?.fileSummary ? { fileSummary: options.fileSummary } : {}),
+    raw: options?.raw,
+  };
+}
+
+export function makeFailedReceipt(
+  operationId: string,
+  toolName: string,
+  args: unknown,
+  code: string,
+  message: string,
+  options?: {
+    readonly attempted?: boolean;
+    readonly exitCode?: number | null;
+    readonly mutated?: boolean;
+    readonly recheckRequired?: boolean;
+    readonly changedFiles?: number;
+    readonly mutatedPaths?: readonly string[];
+    readonly fileSummary?: string;
+    readonly raw?: unknown;
+  },
+): ToolReceipt {
+  const attempted = options?.attempted ?? true;
+  return {
+    operationId,
+    toolName,
+    status: "failed",
+    attempted,
+    ok: false,
+    mutated: options?.mutated ?? false,
+    argsSummary: summarizeToolArgs(args),
+    exitCode: options?.exitCode ?? null,
+    firstError: extractFirstActionableError(message),
+    content: message,
+    failure: {
+      attempted,
+      code,
+      message,
+    },
+    ...(options?.recheckRequired ? { recheckRequired: true } : {}),
+    ...(options?.changedFiles !== undefined
+      ? { changedFiles: options.changedFiles }
+      : {}),
+    ...(options?.mutatedPaths?.length
+      ? { mutatedPaths: [...options.mutatedPaths] }
+      : {}),
+    ...(options?.fileSummary ? { fileSummary: options.fileSummary } : {}),
+    raw: options?.raw,
   };
 }

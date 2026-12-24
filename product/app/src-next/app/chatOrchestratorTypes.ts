@@ -7,6 +7,10 @@ import type { TypedEventBus } from "../core/events";
 import type { AppEventMap } from "../core/events";
 import type { GatewayClient } from "../core/gateway";
 import type { GateDecision } from "../core/security";
+import type {
+  ApprovalRequestContext,
+  ApprovalRequestCorrelation,
+} from "../core/security/approvalContext";
 import type { AgentApprovalOptions } from "../features/agent/approvalPolicy";
 import type {
   AgentToolCall,
@@ -14,6 +18,7 @@ import type {
   DynamicMcpToolSpec,
   MachineToolDeps,
   ReceiptLike,
+  ToolApprovalPreparation,
   ToolReceipt,
 } from "../features/agent";
 import type {
@@ -80,7 +85,14 @@ export interface ChatOrchestratorOptions extends AgentApprovalOptions {
     call: AgentToolCall,
     decision: GateDecision,
     signal: AbortSignal,
+    correlation?: ApprovalRequestCorrelation,
+    approvalContext?: ApprovalRequestContext,
   ) => Promise<boolean>;
+  /** 审批前只读预检；可读取被引用流程并返回实际审批上下文与执行前复核。 */
+  readonly prepareApproval?: (
+    call: AgentToolCall,
+    signal: AbortSignal,
+  ) => Promise<ToolApprovalPreparation | null | undefined>;
   readonly transcriptLoader?: (sessionId: string) => Promise<TranscriptEvent[]>;
   readonly snapshotLoader?: (sessionId: string) => Promise<ChatMessageRecord[] | null>;
   readonly sessionsPersist?: SessionsPersistPort;

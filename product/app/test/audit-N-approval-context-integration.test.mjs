@@ -592,7 +592,13 @@ test("cancel during context tool approval wait or async pre-processing prevents 
       const result = await pending;
       assert.equal(result.outcome, "cancelled");
       assert.equal(sideEffectCounts(ipc, ipc.state).memorySaves, 0, "取消后不得写记忆");
-      assert.equal(result.receipts.every((receipt) => receipt.status === "cancelled"), true);
+      assert.equal(result.receipts.length, 1);
+      assert.equal(result.receipts[0]?.status, "failed");
+      assert.equal(result.receipts[0]?.attempted, true);
+      assert.equal(result.receipts[0]?.mutated, true);
+      assert.equal(result.receipts[0]?.recheckRequired, true);
+      assert.equal(result.receipts[0]?.cancelled, true);
+      assert.equal(result.receipts[0]?.failure?.code, "RESULT_UNKNOWN");
     } finally {
       releaseResolve?.();
       orchestrator.dispose();

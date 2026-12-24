@@ -14,6 +14,7 @@ import {
   buildBlankWorkflowTemplate,
   createWorkflowFile,
   loadWorkspaceWorkflows,
+  verifyWorkflowSourceFile,
   type LoadedWorkflowEntry,
   type WorkflowFilePort,
 } from "./workflowLoader";
@@ -23,22 +24,90 @@ import {
   type WorkflowStepSpec,
 } from "./workflowParser";
 import {
+  createWorkflowRunId,
   runWorkflowDefinition,
   type WorkflowRunResult,
   type WorkflowStepExecutor,
   type WorkflowStepReceipt,
   type WorkflowStepStatus,
 } from "./workflowRunner";
-import type { TestFlowPhase, TestFlowRunResult } from "./testFlowRunner";
+import type { TestFlowRunResult } from "./testFlowRunner";
+import type { TestFlowService } from "./testFlowService";
+import { isWorkflowJournalStorageErrorCode } from "./workflowJournal";
+import type { WorkflowPanelRuntimePort } from "./workflowPanelRuntime";
+import { TestFlowPanelSection } from "./TestFlowPanelSection";
+
+type RuntimeAlert = {
+  readonly kind: "conflict" | "storage" | "source-stale" | "review" | "info";
+  readonly code?: string;
+  readonly message: string;
+  readonly runIds?: readonly string[];
+};
+
+function extractConflictRunIds(
+  candidates: readonly (string | undefined)[],
+  message: string,
+): string[] {
+  const out: string[] = [];
+  for (const id of candidates) {
+    const clean = id?.trim();
+    if (clean && !out.includes(clean)) out.push(clean);
+  }
+  if (out.length === 0) {
+    for (const match of message.matchAll(/\bwf_[A-Za-z0-9_-]+\b/g)) {
+      const id = match[0];
+      if (!out.includes(id)) out.push(id);
+    }
+  }
+  return out;
+}
+
+export function buildRuntimeAlert(
+  code: string | undefined,
+  message: string,
+  runIdCandidates: readonly (string | undefined)[] = [],
+): RuntimeAlert {
+  if (code === "RESULT_UNKNOWN") {
+    const runIds = extractConflictRunIds(runIdCandidates, message);
+    return {
+      kind: "review",
+      code,
+      message,
+      ...(runIds.length > 0 ? { runIds } : {}),
+    };
+  }
+  if (code === "WORKFLOW_JOURNAL_PENDING_CONFLICT") {
+    const runIds = extractConflictRunIds(runIdCandidates, message);
+    return {
+      kind: "conflict",
+      code,
+      message,
+      ...(runIds.length > 0 ? { runIds } : {}),
+    };
+  }
+  if (isWorkflowJournalStorageErrorCode(code)) {
+    return { kind: "storage", code, message };
+  }
+  if (code === "WORKFLOW_SOURCE_CHANGED") {
+    return { kind: "source-stale", code, message };
+  }
+  const formatted =
+    code && !message.includes(code) ? `${message}（${code}）` : message;
+  return { kind: "info", ...(code ? { code } : {}), message: formatted };
+}
 
 export interface WorkflowPanelProps {
   readonly initialSource?: string;
   readonly workspaceRoot?: string | null;
+  readonly sessionId?: string | null;
   readonly filePort?: WorkflowFilePort;
   readonly executor?: WorkflowStepExecutor;
   readonly onExecuteStep?: (stepId: string, kind: string, step: WorkflowStepSpec) => Promise<unknown>;
   readonly onCreateWorkflow?: (suggestedName: string) => Promise<string | void> | string | void;
+  readonly testFlow?: Pick<TestFlowService, "execute">;
   readonly testFlowResult?: TestFlowRunResult | null;
+  /** 宿主注入的冻结上下文、durable journal 与在途取消登记端口。 */
+  readonly runtime?: WorkflowPanelRuntimePort;
 }
 
 function getStatusBadgeVariant(
@@ -78,11 +147,14 @@ function formatReceiptOutputPreview(output: unknown): string | null {
 function WorkflowPanelContent({
   initialSource,
   workspaceRoot,
+  sessionId,
   filePort,
   executor,
   onExecuteStep,
   onCreateWorkflow,
+  testFlow,
   testFlowResult,
+  runtime,
 }: WorkflowPanelProps) {
   const [loadedWorkflows, setLoadedWorkflows] = useState<readonly LoadedWorkflowEntry[]>([]);
   const [selectedPath, setSelectedPath] = useState<string>("");
@@ -93,9 +165,18 @@ function WorkflowPanelContent({
   const [receipts, setReceipts] = useState<readonly WorkflowStepReceipt[]>([]);
   const [runResult, setRunResult] = useState<WorkflowRunResult | null>(null);
   const [running, setRunning] = useState(false);
-  const [runtimeNotice, setRuntimeNotice] = useState<string | null>(null);
+  const [runtimeAlert, setRuntimeAlert] = useState<RuntimeAlert | null>(null);
   const [logs, setLogs] = useState<readonly string[]>([]);
   const abortRef = useRef<AbortController | null>(null);
+  const runGenerationRef = useRef(0);
+  const latestSourceRef = useRef(source);
+  latestSourceRef.current = source;
+  const refreshGenerationRef = useRef(0);
+  const latestWorkspaceRootRef = useRef(workspaceRoot ?? null);
+  const contextRef = useRef(
+    JSON.stringify([workspaceRoot ?? null, sessionId ?? null]),
+  );
+  latestWorkspaceRootRef.current = workspaceRoot ?? null;
 
   // 面板卸载（关闭标签/退出工作台）时中止仍在执行的步骤，释放真实工具调用。
   useEffect(() => {
@@ -104,20 +185,55 @@ function WorkflowPanelContent({
     };
   }, []);
 
+  useEffect(() => {
+    const nextContext = JSON.stringify([
+      workspaceRoot ?? null,
+      sessionId ?? null,
+    ]);
+    if (contextRef.current === nextContext) return;
+    contextRef.current = nextContext;
+    // 旧项目的扫描请求即使晚返回，也不能把旧脚本或错误回填到新上下文。
+    refreshGenerationRef.current += 1;
+    runGenerationRef.current += 1;
+    const controller = abortRef.current;
+    abortRef.current = null;
+    controller?.abort("context-changed");
+    setRunning(false);
+    setLoadedWorkflows([]);
+    setSelectedPath("");
+    setSource(initialSource ?? "");
+    setCreatingDraft(Boolean(initialSource));
+    setLoadingFiles(false);
+    setLoadError(null);
+    setReceipts([]);
+    setRunResult(null);
+    setLogs([]);
+    setRuntimeAlert({ kind: "info", message: "会话或项目已切换，旧 Workflow 运行已中止，结果已清空。" });
+  }, [workspaceRoot, sessionId, initialSource]);
+
   const canCreateFile = Boolean(workspaceRoot && filePort?.writeTextFile);
   const createLabel = onCreateWorkflow ? "新建工作流" : canCreateFile ? "新建 Workflow 文件" : "新建草稿";
   const hasExecutor = Boolean(executor || onExecuteStep);
 
   const refreshWorkflows = useCallback(async (preferredPath = selectedPath) => {
     if (!workspaceRoot || !filePort) {
+      refreshGenerationRef.current += 1;
       setLoadedWorkflows([]);
       setSelectedPath("");
+      setLoadingFiles(false);
+      setLoadError(null);
       return;
     }
+    const generation = ++refreshGenerationRef.current;
+    const requestRoot = workspaceRoot;
+    const isCurrent = () =>
+      refreshGenerationRef.current === generation &&
+      latestWorkspaceRootRef.current === requestRoot;
     setLoadingFiles(true);
     setLoadError(null);
     try {
-      const result = await loadWorkspaceWorkflows(filePort, workspaceRoot);
+      const result = await loadWorkspaceWorkflows(filePort, requestRoot);
+      if (!isCurrent()) return;
       setLoadedWorkflows(result.workflows);
       if (result.errors.length > 0) {
         setLoadError(result.errors.join("；"));
@@ -125,18 +241,33 @@ function WorkflowPanelContent({
       if (result.workflows.length > 0) {
         const nextSelected =
           result.workflows.find((w) => w.path === preferredPath) ?? result.workflows[0]!;
+        runGenerationRef.current += 1;
         setSelectedPath(nextSelected.path);
         setSource(nextSelected.source);
         setCreatingDraft(false);
+        if (!abortRef.current) {
+          setReceipts([]);
+          setRunResult(null);
+          setLogs([]);
+          setRuntimeAlert(null);
+        }
       } else if (!initialSource) {
+        runGenerationRef.current += 1;
         setSelectedPath("");
         setSource("");
+        if (!abortRef.current) {
+          setReceipts([]);
+          setRunResult(null);
+          setLogs([]);
+          setRuntimeAlert(null);
+        }
       }
     } catch (err) {
+      if (!isCurrent()) return;
       setLoadError(err instanceof Error ? err.message : String(err));
       setLoadedWorkflows([]);
     } finally {
-      setLoadingFiles(false);
+      if (isCurrent()) setLoadingFiles(false);
     }
   }, [workspaceRoot, filePort, selectedPath, initialSource]);
 
@@ -165,6 +296,7 @@ function WorkflowPanelContent({
   }, [source]);
 
   const handleSelectWorkflow = (path: string) => {
+    runGenerationRef.current += 1;
     setSelectedPath(path);
     const entry = loadedWorkflows.find((w) => w.path === path);
     if (entry) {
@@ -173,7 +305,7 @@ function WorkflowPanelContent({
       setReceipts([]);
       setRunResult(null);
       setLogs([]);
-      setRuntimeNotice(null);
+      setRuntimeAlert(null);
     }
   };
 
@@ -181,7 +313,7 @@ function WorkflowPanelContent({
     const suggestedName = `workflow-${Date.now().toString(36).slice(-4)}`;
     const template = buildBlankWorkflowTemplate(suggestedName);
     setLoadError(null);
-    setRuntimeNotice(null);
+    setRuntimeAlert(null);
 
     if (onCreateWorkflow) {
       try {
@@ -217,28 +349,124 @@ function WorkflowPanelContent({
 
     setSource(template);
     setCreatingDraft(true);
-    setRuntimeNotice("草稿仅保留在当前面板，关闭后不会保存。");
+    setRuntimeAlert({ kind: "info", message: "草稿仅保留在当前面板，关闭后不会保存。" });
+  };
+
+  const handleOpenReview = () => {
+    if (runtime?.openReview) {
+      runtime.openReview();
+      return;
+    }
+    if (typeof window !== "undefined") {
+      const event =
+        typeof CustomEvent === "function"
+          ? new CustomEvent("workflow-review", { detail: { focus: true } })
+          : new Event("workflow-review");
+      window.dispatchEvent(event);
+    }
   };
 
   const handleRun = async () => {
-    if (!parsed.definition || running) return;
+    if (!parsed.definition || running || abortRef.current) return;
     if (!hasExecutor) {
-      setRuntimeNotice("未连接执行器：当前面板未绑定真实工具执行器，无法执行工作流。");
+      setRuntimeAlert({ kind: "info", message: "未连接执行器：当前面板未绑定真实工具执行器，无法执行工作流。" });
       return;
     }
 
     const controller = new AbortController();
     abortRef.current = controller;
-    setRunning(true);
-    setRunResult(null);
-    setReceipts([]);
-    setRuntimeNotice(null);
-    setLogs([`[${new Date().toLocaleTimeString()}] 启动工作流：${parsed.definition.name}`]);
-
+    const runGeneration = ++runGenerationRef.current;
+    const uiContext = contextRef.current;
+    const isCurrentRun = () =>
+      runGenerationRef.current === runGeneration &&
+      abortRef.current === controller &&
+      contextRef.current === uiContext;
+    const runId = createWorkflowRunId();
+    const selectedEntry = selectedPath
+      ? loadedWorkflows.find((w) => w.path === selectedPath)
+      : undefined;
+    const sourceFile =
+      selectedEntry &&
+      filePort &&
+      !creatingDraft &&
+      source === selectedEntry.source
+        ? {
+            path: selectedEntry.path,
+            rel: selectedEntry.rel,
+            expectedContent: selectedEntry.source,
+            readCurrentContent: () =>
+              filePort.readTextFile({ path: selectedEntry.path }),
+          }
+        : undefined;
+    let capturedRunContext:
+      | ReturnType<WorkflowPanelRuntimePort["captureRunContext"]>
+      | undefined;
+    let journal:
+      | ReturnType<WorkflowPanelRuntimePort["createJournal"]>
+      | undefined;
+    let unregisterRun: () => void = () => undefined;
     try {
-      const result = await runWorkflowDefinition(parsed.definition, {
+      if (runtime) {
+        capturedRunContext = runtime.captureRunContext();
+      }
+      if (runtime?.prepareRun) {
+        setRunning(true);
+        const preparation = await runtime.prepareRun({
+          runId,
+          script: source,
+          args: {},
+          runContext: capturedRunContext?.runContext,
+          signal: controller.signal,
+          sourceFile,
+          getCurrentScript: () => latestSourceRef.current,
+        });
+        if (!isCurrentRun()) {
+          return;
+        }
+        if (!preparation.allowed) {
+          setRuntimeAlert(
+            buildRuntimeAlert(
+              preparation.code,
+              preparation.message,
+              preparation.pendingRuns?.map((run) => run.runId) ?? [],
+            ),
+          );
+          return;
+        }
+      } else if (sourceFile) {
+        const checked = await verifyWorkflowSourceFile(sourceFile);
+        if (!isCurrentRun()) {
+          return;
+        }
+        if (!checked.valid) {
+          setRuntimeAlert(buildRuntimeAlert(checked.code, checked.message));
+          return;
+        }
+      }
+      if (runtime && capturedRunContext) {
+        journal = runtime.createJournal(capturedRunContext.runContext);
+        unregisterRun = runtime.registerRun({
+          runId,
+          contextKey: capturedRunContext.contextKey,
+          abort: (reason) => controller.abort(reason),
+        });
+      }
+      setRunning(true);
+      setRunResult(null);
+      setReceipts([]);
+      setRuntimeAlert(null);
+      setLogs([`[${new Date().toLocaleTimeString()}] 启动工作流：${parsed.definition.name}`]);
+
+      const prepared = executor && runtime?.prepareExecution?.(parsed.definition, executor);
+      const result = await runWorkflowDefinition(prepared?.definition ?? parsed.definition, {
         signal: controller.signal,
+        runId,
+        ...(capturedRunContext
+          ? { runContext: capturedRunContext.runContext }
+          : {}),
+        ...(journal ? { journal } : {}),
         onStepUpdate: (receipt) => {
+          if (!isCurrentRun()) return;
           setReceipts((prev) => {
             const idx = prev.findIndex((r) => r.id === receipt.id);
             if (idx === -1) return [...prev, receipt];
@@ -252,25 +480,76 @@ function WorkflowPanelContent({
             `[${receipt.id}] ${receipt.status}${exitPart}${receipt.error ? ` — ${receipt.error}` : ""}`,
           ]);
         },
-        executeStep: async (ctx) => {
-          if (executor) {
-            return executor(ctx);
-          }
+        executeStep: prepared?.executor ?? executor ?? (async (ctx) => {
           if (onExecuteStep) {
             return onExecuteStep(ctx.step.id, ctx.step.kind, ctx.step);
           }
           throw new Error("未连接执行器：无法执行工作流步骤。");
-        },
+        }),
       });
+      if (!isCurrentRun()) return;
       setRunResult(result);
       setReceipts(result.receipts);
+      if (
+        !result.ok &&
+        (result.resultUnknown ||
+          result.recheckRequired ||
+          result.code === "RESULT_UNKNOWN")
+      ) {
+        const firstProblem = result.receipts.find(
+          (receipt) =>
+            receipt.resultUnknown ||
+            receipt.recheckRequired ||
+            receipt.status === "failed" ||
+            receipt.status === "blocked" ||
+            receipt.status === "cancelled",
+        );
+        setRuntimeAlert(
+          buildRuntimeAlert(
+            "RESULT_UNKNOWN",
+            `运行 ${result.runId} 结果未知（RESULT_UNKNOWN），系统不会自动重跑，请通过「工作流核查」确认磁盘实际状态后收束。` +
+              (firstProblem?.error ? ` ${firstProblem.error}` : ""),
+            [result.runId],
+          ),
+        );
+      } else if (
+        !result.ok &&
+        (result.code === "WORKFLOW_JOURNAL_PENDING_CONFLICT" ||
+          isWorkflowJournalStorageErrorCode(result.code) ||
+          result.code === "WORKFLOW_SOURCE_CHANGED")
+      ) {
+        const firstProblem = result.receipts.find(
+          (receipt) => receipt.status === "blocked" || receipt.status === "failed",
+        );
+        setRuntimeAlert(
+          buildRuntimeAlert(
+            result.code,
+            firstProblem?.error ?? `Workflow 未执行（${result.code}）。`,
+            result.pendingJournalActions?.map((action) => action.journalRunId) ?? [],
+          ),
+        );
+      }
       setLogs((prev) => [
         ...prev,
+        `运行标识：${result.runId}`,
+        ...(result.code ? [`结果：${result.code} ${result.originalCode ?? ""}`] : []),
         `完成：ok=${String(result.ok)}，总耗时 ${result.totalDurationMs}ms`,
       ]);
+    } catch (err) {
+      if (!isCurrentRun()) return;
+      const message = err instanceof Error ? err.message : String(err);
+      setRuntimeAlert({ kind: "info", message: `Workflow 执行异常：${message}` });
+      setLogs((prev) => [
+        ...prev,
+        `[workflow] 执行异常：${message}`,
+      ]);
     } finally {
-      setRunning(false);
-      abortRef.current = null;
+      runtime?.clearRunApproval?.(runId);
+      unregisterRun();
+      if (abortRef.current === controller) {
+        setRunning(false);
+        abortRef.current = null;
+      }
     }
   };
 
@@ -278,7 +557,6 @@ function WorkflowPanelContent({
     abortRef.current?.abort("user-cancelled");
   };
 
-  const phases: readonly TestFlowPhase[] = ["setup", "run", "assert", "cleanup"];
   const showEmptyState = !source.trim() && !creatingDraft;
 
   return (
@@ -406,7 +684,121 @@ function WorkflowPanelContent({
         </div>
       )}
 
-      {runtimeNotice && (
+      {runtimeAlert?.kind === "conflict" && (
+        <div
+          role="alert"
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: "6px",
+            padding: "8px 10px",
+            borderRadius: "var(--ol-radius)",
+            border: "1px solid var(--ol-warning-border)",
+            background: "var(--ol-warning-bg)",
+            color: "var(--ol-warning)",
+            fontSize: "12px",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", flexWrap: "wrap" }}>
+            <strong>未决运行冲突（{runtimeAlert.code ?? "WORKFLOW_JOURNAL_PENDING_CONFLICT"}）</strong>
+            <Button size="sm" variant="secondary" onClick={handleOpenReview}>
+              打开工作流核查
+            </Button>
+          </div>
+          {runtimeAlert.runIds && runtimeAlert.runIds.length > 0 && (
+            <div style={{ fontFamily: "var(--ol-mono)", fontSize: "11px" }}>
+              原运行标识：{runtimeAlert.runIds.join("、")}
+            </div>
+          )}
+          <span>{runtimeAlert.message}</span>
+        </div>
+      )}
+
+      {runtimeAlert?.kind === "review" && (
+        <div
+          role="alert"
+          data-testid="workflow-review-alert"
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: "6px",
+            padding: "8px 10px",
+            borderRadius: "var(--ol-radius)",
+            border: "1px solid var(--ol-warning-border)",
+            background: "var(--ol-warning-bg)",
+            color: "var(--ol-warning)",
+            fontSize: "12px",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", flexWrap: "wrap" }}>
+            <strong>需要人工核查（{runtimeAlert.code ?? "RESULT_UNKNOWN"}）</strong>
+            <Button size="sm" variant="secondary" onClick={handleOpenReview}>
+              打开工作流核查
+            </Button>
+          </div>
+          {runtimeAlert.runIds && runtimeAlert.runIds.length > 0 && (
+            <div style={{ fontFamily: "var(--ol-mono)", fontSize: "11px" }}>
+              运行标识：{runtimeAlert.runIds.join("、")}
+            </div>
+          )}
+          <span>{runtimeAlert.message}</span>
+        </div>
+      )}
+
+      {runtimeAlert?.kind === "storage" && (
+        <div
+          role="alert"
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: "4px",
+            padding: "8px 10px",
+            borderRadius: "var(--ol-radius)",
+            border: "1px solid var(--ol-danger-border)",
+            background: "var(--ol-danger-bg)",
+            color: "var(--ol-danger)",
+            fontSize: "12px",
+          }}
+        >
+          <strong>持久化日志存储不可用，已禁止执行（{runtimeAlert.code}）</strong>
+          <span>{runtimeAlert.message}</span>
+        </div>
+      )}
+
+      {runtimeAlert?.kind === "source-stale" && (
+        <div
+          role="alert"
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: "6px",
+            padding: "8px 10px",
+            borderRadius: "var(--ol-radius)",
+            border: "1px solid var(--ol-warning-border)",
+            background: "var(--ol-warning-bg)",
+            color: "var(--ol-warning)",
+            fontSize: "12px",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", flexWrap: "wrap" }}>
+            <strong>工作流源文件已变更（{runtimeAlert.code ?? "WORKFLOW_SOURCE_CHANGED"}）</strong>
+            {workspaceRoot && filePort && (
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={loadingFiles || running}
+                onClick={() => void refreshWorkflows(selectedPath)}
+              >
+                <RefreshCw size={12} />
+                重新加载
+              </Button>
+            )}
+          </div>
+          <span>{runtimeAlert.message}</span>
+        </div>
+      )}
+
+      {runtimeAlert?.kind === "info" && (
         <div
           role="status"
           style={{
@@ -418,7 +810,7 @@ function WorkflowPanelContent({
             fontSize: "12px",
           }}
         >
-          {runtimeNotice}
+          {runtimeAlert.message}
         </div>
       )}
 
@@ -548,6 +940,7 @@ function WorkflowPanelContent({
                       </span>
                     </div>
 
+                    {receipt?.fileSummary && <div>{receipt.fileSummary}</div>}
                     {receipt?.error && (
                       <div
                         style={{
@@ -586,31 +979,16 @@ function WorkflowPanelContent({
         </>
       )}
 
-      {/* test_flow 4 阶段状态展示 */}
-      {testFlowResult && (
+      {/* test_flow 七动作与真实回执 */}
+      {(testFlow || testFlowResult || workspaceRoot) && (
         <>
           <Separator />
-          <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <strong style={{ fontSize: "12px" }}>test_flow：{testFlowResult.name}</strong>
-              <Badge variant={testFlowResult.ok ? "success" : "danger"}>
-                {testFlowResult.passed}/{testFlowResult.total} 通过
-              </Badge>
-              <Badge variant={testFlowResult.cleanupExecuted ? "accent" : "warning"}>
-                {testFlowResult.cleanupExecuted ? "临时目录已清理" : "未清理"}
-              </Badge>
-            </div>
-            <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
-              {phases.map((p) => (
-                <Badge
-                  key={p}
-                  variant={testFlowResult.phaseReached === p ? "accent" : "default"}
-                >
-                  {p}
-                </Badge>
-              ))}
-            </div>
-          </div>
+          <TestFlowPanelSection
+            workspaceRoot={workspaceRoot}
+            sessionId={sessionId}
+            port={testFlow}
+            initialResult={testFlowResult}
+          />
         </>
       )}
 

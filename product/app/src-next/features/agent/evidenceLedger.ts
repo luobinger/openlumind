@@ -12,6 +12,7 @@ import {
   normalizeFsPath,
   pathIsAtOrUnder,
 } from "../../core/security";
+import { summarizeToolArgs, type ToolReceipt } from "./receipts";
 import { isMachineReadOnlyProbeAction } from "./machineTool";
 import { isTermtaskStarting } from "./termtaskState";
 import {
@@ -30,6 +31,7 @@ import {
   isMcpReadOnlyCall,
   isMcpServerReadCall,
   isMcpToolType,
+  isTestFlowReadCall,
   isTerminalCommandCall,
   isTerminalReadCall,
   isTerminalWriteCall,
@@ -57,10 +59,12 @@ export interface ReceiptLike {
   readonly termtaskStarting?: boolean;
   readonly shellExited?: boolean;
   readonly starting?: boolean;
-  readonly mutated?: boolean;
+  readonly mutated?: boolean; readonly rolledBack?: boolean;
   readonly changedFiles?: number;
   readonly recheckRequired?: boolean;
   readonly attempted?: boolean;
+  readonly mutatedPaths?: readonly string[];
+  readonly fileSummary?: string;
   readonly artifactVerified?: boolean;
   readonly actualUrl?: string;
   readonly browserUrl?: string;
@@ -76,6 +80,104 @@ export interface ReceiptLike {
     failed: number;
     skipped?: number;
     reportComplete?: boolean;
+  };
+}
+
+function replyWasAttempted(reply: ReceiptLike | null | undefined): boolean | undefined {
+  if (!reply) return undefined;
+  // 已经报告写入、变更数或核查要求时，不能用矛盾的 attempted=false 把真实分发降级成零执行。
+  if (
+    reply.mutated === true ||
+    Number(reply.changedFiles) > 0 ||
+    reply.recheckRequired === true
+  ) {
+    return true;
+  }
+  return reply.attempted !== false && reply.failure?.attempted !== false;
+}
+
+/**
+ * 将已进入真实分发但结果未知的副作用调用收敛为 RESULT_UNKNOWN，并保留原始回执字段。
+ */
+export function makeUnknownResultReceipt(
+  operationId: string,
+  toolName: string,
+  args: unknown,
+  reply: ReceiptLike | null | undefined,
+  fallback: {
+    readonly attempted?: boolean;
+    readonly mutated?: boolean;
+    readonly cancelled?: boolean;
+    readonly content?: string;
+    readonly raw?: unknown;
+  } = {},
+): ToolReceipt {
+  const attempted = reply ? replyWasAttempted(reply) === true : fallback.attempted ?? true;
+  const changedFiles =
+    typeof reply?.changedFiles === "number" ? reply.changedFiles : undefined;
+  const reportedMutated =
+    typeof reply?.mutated === "boolean"
+      ? reply.mutated || (changedFiles ?? 0) > 0
+      : changedFiles !== undefined
+        ? changedFiles > 0
+        : fallback.mutated ?? true;
+  const rawContent = String(
+    reply?.content ??
+      reply?.combined ??
+      reply?.stdout ??
+      reply?.stderr ??
+      reply?.failure?.message ??
+      fallback.content ??
+      "",
+  );
+  const failureMessage =
+    reply?.failure?.message ??
+    fallback.content ??
+    (rawContent && rawContent !== "[RESULT_UNKNOWN] Execution result unknown."
+      ? rawContent
+      : undefined);
+  const exitCode =
+    reply?.exitCode !== undefined
+      ? reply.exitCode
+      : reply?.code !== undefined
+        ? reply.code
+        : null;
+  return {
+    operationId,
+    toolName,
+    status: "failed",
+    attempted,
+    ok: false,
+    mutated: reportedMutated,
+    argsSummary: summarizeToolArgs(args),
+    exitCode,
+    firstError: "RESULT_UNKNOWN",
+    content: rawContent || "[RESULT_UNKNOWN] Execution result unknown.",
+    failure: {
+      attempted,
+      code: "RESULT_UNKNOWN",
+      ...(failureMessage ? { message: failureMessage } : {}),
+    },
+    recheckRequired: true,
+    ...(reply?.cancelled === true || fallback.cancelled === true ? { cancelled: true } : {}),
+    ...(changedFiles !== undefined ? { changedFiles } : {}),
+    ...(reply?.mutatedPaths?.length ? { mutatedPaths: [...reply.mutatedPaths] } : {}),
+    ...(reply?.fileSummary ? { fileSummary: reply.fileSummary } : {}),
+    ...(reply?.shellExited === true ? { shellExited: true } : {}),
+    ...(reply?.running !== undefined ? { running: reply.running } : {}),
+    ...(reply?.completed !== undefined ? { completed: reply.completed } : {}),
+    ...(reply?.truncated === true ? { truncated: true } : {}),
+    ...(reply?.termtaskStarting === true ? { termtaskStarting: true } : {}),
+    ...(reply?.artifactVerified !== undefined
+      ? { artifactVerified: reply.artifactVerified }
+      : {}),
+    ...(reply?.assertions
+      ? { assertions: reply.assertions.map((assertion) => ({ ...assertion })) }
+      : {}),
+    ...(reply?.testReport
+      ? { testReport: { ...reply.testReport } }
+      : {}),
+    ...(reply || fallback.raw !== undefined ? { raw: reply ?? fallback.raw } : {}),
   };
 }
 
@@ -232,6 +334,9 @@ export function isWriting(call: AgentToolCall | null | undefined): boolean {
   if (AGENT_TASK_TOOL_NAMES.has(type)) {
     return !AGENT_TASK_READ_TOOL_NAMES.has(type);
   }
+  if (type === "test_flow") {
+    return !isTestFlowReadCall(call);
+  }
   // MCP 的只读性只认调用对象上的本地可信声明；普通 mcp_call* 与动态 mcp__* 缺省按会写处理。
   if (isMcpToolType(type)) {
     return !isMcpReadOnlyCall(call);
@@ -329,6 +434,9 @@ export function isReadOnlyQueryCall(call: AgentToolCall | null | undefined): boo
   }
   if (AGENT_TASK_TOOL_NAMES.has(type)) {
     return AGENT_TASK_READ_TOOL_NAMES.has(type);
+  }
+  if (type === "test_flow") {
+    return isTestFlowReadCall(call);
   }
   // MCP 只读性只看调用对象上的本地可信声明（模型参数在 toolLoop 入口已剥离）。
   if (isMcpToolType(type)) {

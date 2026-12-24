@@ -31,6 +31,55 @@ export interface LoadWorkspaceWorkflowsResult {
   readonly errors: readonly string[];
 }
 
+export interface WorkflowSourceFileBinding {
+  readonly path: string;
+  readonly rel?: string;
+  readonly expectedContent: string;
+  readonly readCurrentContent: () => Promise<string>;
+}
+
+export type WorkflowSourceFileCheckResult =
+  | { readonly valid: true }
+  | {
+      readonly valid: false;
+      readonly code: "WORKFLOW_SOURCE_CHANGED";
+      readonly reason: "modified" | "unreadable";
+      readonly path: string;
+      readonly message: string;
+    };
+
+/**
+ * 审批前与分发前逐字节核对磁盘 YAML 是否仍与加载时的内存快照一致。
+ * 任一修改、删除或读取失败都作废旧确认与内存快照，禁止静默执行未批准的新内容。
+ */
+export async function verifyWorkflowSourceFile(
+  sourceFile: WorkflowSourceFileBinding,
+): Promise<WorkflowSourceFileCheckResult> {
+  const label = sourceFile.rel?.trim() || sourceFile.path;
+  let currentContent: string;
+  try {
+    currentContent = await sourceFile.readCurrentContent();
+  } catch (err) {
+    return {
+      valid: false,
+      code: "WORKFLOW_SOURCE_CHANGED",
+      reason: "unreadable",
+      path: sourceFile.path,
+      message: `工作流文件「${label}」已删除或无法读取（${formatError(err)}），旧确认与内存快照已作废，未执行。请重新加载后再操作。`,
+    };
+  }
+  if (currentContent !== sourceFile.expectedContent) {
+    return {
+      valid: false,
+      code: "WORKFLOW_SOURCE_CHANGED",
+      reason: "modified",
+      path: sourceFile.path,
+      message: `磁盘工作流文件「${label}」已修改，旧确认与内存快照已作废，未执行。请重新加载后再运行。`,
+    };
+  }
+  return { valid: true };
+}
+
 export function createDefaultWorkflowFilePort(): WorkflowFilePort {
   return {
     listProjectFiles: (args) => ipc.files.listProjectFiles(args),

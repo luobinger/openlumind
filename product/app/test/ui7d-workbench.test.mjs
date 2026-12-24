@@ -33,6 +33,95 @@ test("无工作区的 Workflow 只有一个新建草稿入口，且不会声称�
   assert.doesNotMatch(panel.text, /新建 Workflow 文件/);
 });
 
+test("test_flow 清理失败显示残留错误，不显示已清理", () => {
+  const panel = mount(WorkflowPanel, {
+    testFlowResult: {
+      ok: false,
+      name: "cleanup-failure",
+      phaseReached: "cleanup",
+      tempDir: "/tmp/ol-test-cleanup-failure",
+      // 即使旧回执同时误置 cleanupExecuted，只要存在 cleanupError 就不能显示“已清理”。
+      cleanupExecuted: true,
+      cleanupError: "cleanup target is busy",
+      passed: 1,
+      failed: 0,
+      total: 1,
+      durationMs: 3,
+      stepResults: [{ index: 0, type: "wait", ok: true, durationMs: 1 }],
+      error: "cleanup target is busy",
+    },
+  });
+  assert.match(panel.text, /临时目录清理失败/);
+  assert.match(panel.text, /cleanup target is busy/);
+  assert.doesNotMatch(panel.text, /临时目录已清理/);
+});
+
+test("绑定真实 test_flow 端口后显示七动作入口", () => {
+  const panel = mount(WorkflowPanel, {
+    workspaceRoot: "/tmp/ol-test-project",
+    testFlow: {
+      execute: async () => ({
+        ok: true,
+        action: "list",
+        content: "fixture",
+        attempted: false,
+        mutated: false,
+        flows: [],
+      }),
+    },
+  });
+  const labels = panel.querySelectorAll("button").map((button) => button.text.trim());
+  for (const expected of [
+    "刷新列表",
+    "查看",
+    "保存",
+    "运行",
+    "全部运行",
+    "保存基准",
+    "移入回收站",
+  ]) {
+    assert.ok(labels.includes(expected), `缺少 test_flow 动作入口：${expected}`);
+  }
+});
+
+test("有 test_flow 端口但没有工作区时入口全部禁用并说明原因", () => {
+  const panel = mount(WorkflowPanel, {
+    testFlow: {
+      execute: async () => {
+        throw new Error("未打开工作区时不应调用执行器");
+      },
+    },
+  });
+  assert.match(panel.text, /未打开工作区/);
+  const labels = panel.querySelectorAll("button").map((button) => button.text.trim());
+  for (const expected of [
+    "刷新列表",
+    "查看",
+    "保存",
+    "运行",
+    "全部运行",
+    "保存基准",
+    "移入回收站",
+  ]) {
+    const button = panel
+      .querySelectorAll("button")
+      .find((candidate) => candidate.text.trim() === expected);
+    assert.ok(button, `缺少禁用入口：${expected}`);
+    assert.ok(button.hasAttribute("disabled"), `${expected} 应禁用`);
+  }
+});
+
+test("有工作区但未绑定 test_flow 端口时不显示假执行入口", () => {
+  const panel = mount(WorkflowPanel, {
+    workspaceRoot: "/tmp/ol-test-project",
+  });
+  assert.match(panel.text, /未连接 test_flow 执行器/);
+  const labels = panel.querySelectorAll("button").map((button) => button.text.trim());
+  for (const absent of ["刷新列表", "查看", "保存", "运行", "全部运行", "保存基准", "移入回收站"]) {
+    assert.ok(!labels.includes(absent), `未绑定端口时不应显示 ${absent}`);
+  }
+});
+
 test("全局搜索直接显示替换栏，未打开项目时不能批量替换", () => {
   const search = mount(SearchPanel);
   assert.ok(search.querySelector('input[aria-label="替换为"]'));

@@ -737,3 +737,356 @@ test("WorkflowPanel：运行中卸载会真实中止执行器，确认无后续�
     );
   }
 });
+
+test("WorkflowPanel：项目切换立即清空旧脚本，迟到扫描不能回填，运行中上下文变化会取消", async (t) => {
+  if (skipIfNoBrowser(t)) return;
+  await withHarness(
+    "case=workflow-context&mode=hang",
+    '[data-testid="workflow-panel"]',
+    async ({ page }) => {
+      await page.evaluate(() => {
+        window.__harness.setWorkflowContext?.({
+          workspaceRoot: "/project-b",
+          sessionId: "session-b",
+        });
+      });
+      await page.waitForFunction(
+        () => {
+          const editor = document.querySelector(
+            'textarea[aria-label="声明式工作流定义"]',
+          );
+          return editor?.value.includes("current-project-b");
+        },
+        null,
+        { timeout: 5000 },
+      );
+
+      // 项目 A 的慢扫描在 B 已经生效后迟到返回，不能覆盖 B 的脚本。
+      await page.evaluate(() => window.__harness.releaseWorkflowScan?.());
+      await page.waitForTimeout(150);
+      const sourceAfterLateScan = await page
+        .locator('textarea[aria-label="声明式工作流定义"]')
+        .inputValue();
+      assert.match(sourceAfterLateScan, /current-project-b/);
+      assert.doesNotMatch(sourceAfterLateScan, /stale-project-a/);
+
+      await page.locator('[data-testid="workflow-panel"] button', {
+        hasText: "运行工作流",
+      }).click();
+      await page.waitForFunction(
+        () => window.__harness.workflowRecords?.length === 1,
+        null,
+        { timeout: 5000 },
+      );
+      await page.evaluate(() => {
+        window.__harness.setWorkflowContext?.({
+          workspaceRoot: "/project-c",
+          sessionId: "session-c",
+        });
+      });
+      await page.waitForFunction(
+        () =>
+          window.__harness.workflowRecords?.[0]?.aborted === true &&
+          window.__harness.workflowRecords?.[0]?.abortReason === "context-changed",
+        null,
+        { timeout: 5000 },
+      );
+      assert.equal(await page.locator('[data-testid="workflow-panel"]').count(), 1);
+      await waitForText(page, "会话或项目已切换");
+    },
+  );
+});
+
+test("TestFlowPanelSection：项目与会话切换后刷新使用新上下文", async (t) => {
+  if (skipIfNoBrowser(t)) return;
+  await withHarness(
+    "case=test-flow-context",
+    '[data-testid="test-flow-panel"]',
+    async ({ page }) => {
+      await page.locator('[data-testid="test-flow-panel"] button', {
+        hasText: "刷新列表",
+      }).click();
+      await page.waitForFunction(
+        () => window.__harness.testFlowExecutions?.length === 1,
+        null,
+        { timeout: 5000 },
+      );
+      await waitForText(page, "内存 test_flow 刷新已完成");
+
+      await page.evaluate(() => {
+        window.__harness.setTestFlowContext?.({
+          workspaceRoot: "/project-b",
+          sessionId: "session-b",
+        });
+      });
+      await waitForText(page, "会话或项目已切换");
+
+      await page.locator('[data-testid="test-flow-panel"] button', {
+        hasText: "刷新列表",
+      }).click();
+      await page.waitForFunction(
+        () => window.__harness.testFlowExecutions?.length === 2,
+        null,
+        { timeout: 5000 },
+      );
+      const executions = await page.evaluate(() =>
+        window.__harness.testFlowExecutions?.map((execution) => ({
+          action: execution.action,
+          context: execution.context,
+          signalAborted: execution.signalAborted,
+        })),
+      );
+      assert.deepEqual(executions, [
+        {
+          action: "list",
+          context: { workspaceRoot: "/project-a", sessionId: "session-a" },
+          signalAborted: false,
+        },
+        {
+          action: "list",
+          context: { workspaceRoot: "/project-b", sessionId: "session-b" },
+          signalAborted: false,
+        },
+      ]);
+    },
+  );
+});
+
+async function readWorkflowPrepareEvents(page) {
+  return page.evaluate(() =>
+    (window.__harness.workflowPrepareEvents ?? []).map((event) => ({
+      ...event,
+    })),
+  );
+}
+
+test("WorkflowPanel：人工顶层审批只询问一次，并先完成审批再创建 journal、登记和启动步骤", async (t) => {
+  if (skipIfNoBrowser(t)) return;
+  await withHarness(
+    "case=workflow-prepare&scenario=human",
+    '[data-testid="workflow-panel"]',
+    async ({ page }) => {
+      await page.locator('[data-testid="workflow-panel"] button', {
+        hasText: "运行工作流",
+      }).click();
+      await page.waitForFunction(
+        () =>
+          window.__harness.workflowPrepareEvents?.some(
+            (event) => event.type === "step",
+          ) === true,
+        null,
+        { timeout: 5000 },
+      );
+      await waitForText(page, "完成：ok=true");
+      await page.waitForFunction(
+        () =>
+          window.__harness.workflowPrepareEvents?.some(
+            (event) => event.type === "clear-approval",
+          ) === true,
+        null,
+        { timeout: 5000 },
+      );
+      const events = await readWorkflowPrepareEvents(page);
+      const indexOf = (type) => events.findIndex((event) => event.type === type);
+      assert.equal(
+        events.filter((event) => event.type === "approval-request").length,
+        1,
+        "人工顶层审批只能询问一次",
+      );
+      assert.equal(indexOf("prepare-start") < indexOf("approval-request"), true);
+      assert.equal(indexOf("approval-request") < indexOf("prepare-settled"), true);
+      assert.equal(indexOf("prepare-settled") < indexOf("journal-created"), true);
+      assert.equal(indexOf("journal-created") < indexOf("register"), true);
+      assert.equal(indexOf("register") < indexOf("step"), true);
+      assert.equal(
+        events.find((event) => event.type === "prepare-settled")?.status,
+        "valid",
+      );
+      assert.equal(
+        events.find((event) => event.type === "register")?.status,
+        "valid",
+      );
+      assert.equal(
+        events.some((event) => event.type === "clear-approval"),
+        true,
+      );
+    },
+  );
+});
+
+test("WorkflowPanel：auto 顶层自动放行不询问人工审批也不登记人工运行授权", async (t) => {
+  if (skipIfNoBrowser(t)) return;
+  await withHarness(
+    "case=workflow-prepare&scenario=auto",
+    '[data-testid="workflow-panel"]',
+    async ({ page }) => {
+      await page.locator('[data-testid="workflow-panel"] button', {
+        hasText: "运行工作流",
+      }).click();
+      await page.waitForFunction(
+        () =>
+          window.__harness.workflowPrepareEvents?.some(
+            (event) => event.type === "step",
+          ) === true,
+        null,
+        { timeout: 5000 },
+      );
+      await waitForText(page, "完成：ok=true");
+      const events = await readWorkflowPrepareEvents(page);
+      assert.equal(
+        events.filter((event) => event.type === "approval-request").length,
+        0,
+        "auto 模式不得把自动放行当作人工审批",
+      );
+      assert.equal(
+        events.find((event) => event.type === "prepare-settled")?.status,
+        "missing",
+      );
+      assert.equal(
+        events.find((event) => event.type === "register")?.status,
+        "missing",
+      );
+      assert.equal(
+        events.some((event) => event.type === "journal-created"),
+        true,
+      );
+    },
+  );
+});
+
+test("WorkflowPanel：prepareRun 拒绝时零 journal、零登记、零步骤执行", async (t) => {
+  if (skipIfNoBrowser(t)) return;
+  await withHarness(
+    "case=workflow-prepare&scenario=deny",
+    '[data-testid="workflow-panel"]',
+    async ({ page }) => {
+      await page.locator('[data-testid="workflow-panel"] button', {
+        hasText: "运行工作流",
+      }).click();
+      await waitForText(page, "USER_DENIED");
+      const events = await readWorkflowPrepareEvents(page);
+      assert.equal(
+        events.filter((event) => event.type === "approval-request").length,
+        1,
+      );
+      assert.equal(
+        events.find((event) => event.type === "prepare-settled")?.code,
+        "USER_DENIED",
+      );
+      for (const forbidden of ["journal-created", "register", "step"]) {
+        assert.equal(
+          events.some((event) => event.type === forbidden),
+          false,
+          `拒绝后不得出现 ${forbidden}`,
+        );
+      }
+      assert.equal(
+        events.some((event) => event.type === "clear-approval"),
+        true,
+      );
+    },
+  );
+});
+
+test("WorkflowPanel：审批等待期间手动取消会中止信号，且零 journal、零登记、零步骤执行", async (t) => {
+  if (skipIfNoBrowser(t)) return;
+  await withHarness(
+    "case=workflow-prepare&scenario=wait-cancel",
+    '[data-testid="workflow-panel"]',
+    async ({ page }) => {
+      await page.locator('[data-testid="workflow-panel"] button', {
+        hasText: "运行工作流",
+      }).click();
+      await page.waitForFunction(
+        () =>
+          window.__harness.workflowPrepareEvents?.some(
+            (event) => event.type === "approval-wait",
+          ) === true,
+        null,
+        { timeout: 5000 },
+      );
+      await page.locator('[data-testid="workflow-panel"] button', {
+        hasText: /^取消$/,
+      }).click();
+      await page.waitForFunction(
+        () =>
+          window.__harness.workflowPrepareEvents?.some(
+            (event) =>
+              event.type === "approval-aborted" &&
+              event.reason === "user-cancelled",
+          ) === true &&
+          window.__harness.workflowPrepareEvents?.some(
+            (event) =>
+              event.type === "prepare-settled" &&
+              event.code === "CANCELLED",
+          ) === true &&
+          window.__harness.workflowPrepareEvents?.some(
+            (event) => event.type === "clear-approval",
+          ) === true,
+        null,
+        { timeout: 5000 },
+      );
+      const events = await readWorkflowPrepareEvents(page);
+      for (const forbidden of ["journal-created", "register", "step"]) {
+        assert.equal(
+          events.some((event) => event.type === forbidden),
+          false,
+          `取消后不得出现 ${forbidden}`,
+        );
+      }
+      assert.equal(
+        events.some((event) => event.type === "clear-approval"),
+        true,
+      );
+    },
+  );
+});
+
+test("WorkflowPanel：审批等待期间卸载会中止真实信号，且零 journal、零登记、零步骤执行", async (t) => {
+  if (skipIfNoBrowser(t)) return;
+  await withHarness(
+    "case=workflow-prepare&scenario=wait-unmount",
+    '[data-testid="workflow-panel"]',
+    async ({ page }) => {
+      await page.locator('[data-testid="workflow-panel"] button', {
+        hasText: "运行工作流",
+      }).click();
+      await page.waitForFunction(
+        () =>
+          window.__harness.workflowPrepareEvents?.some(
+            (event) => event.type === "approval-wait",
+          ) === true,
+        null,
+        { timeout: 5000 },
+      );
+      await page.locator('[data-testid="unmount-workflow"]').click();
+      await page.waitForFunction(
+        () =>
+          !document.querySelector('[data-testid="workflow-panel"]') &&
+          window.__harness.workflowPrepareEvents?.some(
+            (event) =>
+              event.type === "approval-aborted" &&
+              event.reason === "panel-unmounted",
+          ) === true &&
+          window.__harness.workflowPrepareEvents?.some(
+            (event) =>
+              event.type === "prepare-settled" &&
+              event.code === "CANCELLED",
+          ) === true &&
+          window.__harness.workflowPrepareEvents?.some(
+            (event) => event.type === "clear-approval",
+          ) === true,
+        null,
+        { timeout: 5000 },
+      );
+      const events = await readWorkflowPrepareEvents(page);
+      for (const forbidden of ["journal-created", "register", "step"]) {
+        assert.equal(
+          events.some((event) => event.type === forbidden),
+          false,
+          `卸载后不得出现 ${forbidden}`,
+        );
+      }
+    },
+  );
+});

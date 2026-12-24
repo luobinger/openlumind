@@ -124,6 +124,31 @@ export function staticToolSchema(name: string, actions: readonly string[] | unde
   };
 
   switch (name) {
+    case "test_flow":
+      return actionSchema(
+        "Save, inspect, run, baseline, or remove repeatable test flows. list/show are read-only; unsupported app/device/dir/gif fields are rejected before execution.",
+        {
+          name: { type: "string", minLength: 1, maxLength: 120 },
+          steps: {
+            type: "array",
+            minItems: 1,
+            maxItems: 200,
+            items: { type: "object" },
+          },
+          description: { type: "string", maxLength: 4000 },
+          overwrite: { type: "boolean" },
+          step: { type: "integer", minimum: 1 },
+        },
+      );
+    case "workflow":
+      return schema(
+        "Execute a declarative JSON/YAML workflow. Native JavaScript, phases, parallel steps and variable templates are not supported; args are visible only to when conditions.",
+        {
+          script: { type: "string", minLength: 1 },
+          args: { type: "object" },
+        },
+        ["script"],
+      );
     case "browser":
       return actionSchema(plan
         ? "Observe or verify the current page. Use read (offset/max_chars), find (text/pattern/limit), assert (selector/text/pattern), selector or ms for wait, pick or problemsOnly for network, errorsOnly for console."

@@ -93,7 +93,15 @@ export {
 } from "./ChatStreamView";
 export {
   ApprovalDialog,
+  ApprovalRequestDetails,
+  formatApprovalGateReason,
+  formatApprovalInitiator,
+  resolveApprovalInitiator,
   type ApprovalDialogProps,
+  type ApprovalDelegationContext,
+  type ApprovalInitiator,
+  type ApprovalRequestContext,
+  type ApprovalRequestCorrelation,
   type ApprovalRequestView,
   type ApprovalRiskLevel,
 } from "./ApprovalDialog";

@@ -582,10 +582,14 @@ test("E2 contract: full 92-entry catalog report is recomputable with complete/pa
     .filter(name => !["ask_user", "exit_plan_mode", "search_tools"].includes(name)).sort();
   assert.deepEqual(agentPlan.staticTools, core);
   assert.deepEqual(agentPlan.loadableTools, []);
-  for (const missing of ["gh", "docker_compose_up", "workflow"]) {
+  for (const missing of ["gh", "docker_compose_up"]) {
     assert.equal(agentSet.has(missing), false, `缺失工具 ${missing} 不应下发`);
     assert.ok(report.missing.includes(missing), `${missing} 应归入缺失`);
   }
+  assert.equal(agentSet.has("workflow"), true, "已接通的声明式子集必须实际下发");
+  assert.equal(agentSet.has("test_flow"), true, "已接通的 test_flow 七动作子集必须实际下发");
+  assert.ok(report.partial.includes("test_flow"), "test_flow 的未接字段与步骤仍保留在缺口表");
+  assert.equal(buildToolRequestPlan({ gatewayMode: "plan" }).staticTools.includes("test_flow"), false);
   assert.equal(agentSet.has("ask_user"), false, "无真实交互宿主时 Agent 不下发 ask_user");
   assert.ok(report.partial.includes("ask_user"), "ask_user 已按实际子集归入部分支持");
   const hostAgent = buildToolRequestPlan({ gatewayMode: "agent", interactiveQuestionHost: true });

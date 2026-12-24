@@ -188,7 +188,7 @@ test('A07 user-save（Next 冲突契约）：用户抢先保存后的冲突回�
   assert.deepEqual(conflict.raw.rollback.untouched, [file]);
 });
 
-test('A07 cancel（Next）：第 3 次检查失败后取消，停止派发且不再写入或回退', async (t) => {
+test('A07 cancel（Next）：第 3 次检查失败后取消，停止派发、保留待核查锁且不再写入或回退', async (t) => {
   const { root, file } = fixture(t);
   const ledger = createEvidenceLedger(root);
   const controller = new AbortController();
@@ -220,7 +220,11 @@ test('A07 cancel（Next）：第 3 次检查失败后取消，停止派发且不
   assert.equal(readFileSync(file, 'utf8'), 'export default 3');
   assert.equal(checks.at(-1), 3);
   assert.equal(modelRounds, 6, '取消后不得再请求模型');
-  assert.equal(ledger.rev(), 3);
+  // 第 3 次真实分发后宿主才取消；该命令可能产生副作用，必须保留待核查锁，
+  // 但不得据此重放检查或触发回退写入。
+  assert.equal(ledger.rev(), 4);
+  assert.equal(ledger.blockedReason(), 'RESULT_UNKNOWN');
+  assert.equal(result.receipts.at(-1)?.recheckRequired, true);
 });
 
 test('A07 conflict（Next CAS 契约）：回退写窗口内用户并发保存，CAS 失败立即停写并保留用户版本', async (t) => {

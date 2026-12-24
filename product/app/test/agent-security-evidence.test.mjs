@@ -283,7 +283,7 @@ describe("features/agent: termtask, evidence ledger, machine probe & toolLoop", 
     assert.match(res.content, /PID 123 node/);
   });
 
-  test("8. toolLoop 多轮执行 + 取消作废旧代际 + 门禁拒绝回执 (attempted: false) + 长日志首错提取", async () => {
+  test("8. toolLoop 多轮执行 + 分发后取消锁定 RESULT_UNKNOWN + 门禁拒绝回执 (attempted: false) + 长日志首错提取", async () => {
     assert.equal(
       extractFirstActionableError("info line 1\ninfo line 2\nTypeError: Cannot read properties of null\n  at foo.js:12"),
       "TypeError: Cannot read properties of null",
@@ -335,7 +335,7 @@ describe("features/agent: termtask, evidence ledger, machine probe & toolLoop", 
     assert.equal(loopResult.receipts[1]?.status, "executed");
     assert.equal(loopResult.receipts[2]?.passedTests, 2);
 
-    // 8b. 取消立刻作废旧代际：晚到结果不得推进账本 rev
+    // 8b. 真实分发后取消：旧代际不再继续，但已进入副作用的调用必须锁 RESULT_UNKNOWN
     const cancelLedger = createEvidenceLedger(root);
     const ac = new AbortController();
     const cancelledRes = await runToolLoop("Write file", {
@@ -348,11 +348,28 @@ describe("features/agent: termtask, evidence ledger, machine probe & toolLoop", 
       }),
       dispatch: async () => {
         ac.abort("USER_STOP");
-        return { ok: true, mutated: true };
+        return {
+          ok: true,
+          attempted: true,
+          mutated: true,
+          recheckRequired: true,
+          changedFiles: 2,
+          content: "partial write before cancellation",
+        };
       },
     });
     assert.equal(cancelledRes.outcome, "cancelled");
-    assert.equal(cancelLedger.rev(), 0);
+    assert.equal(cancelledRes.receipts.length, 1);
+    assert.equal(cancelledRes.receipts[0]?.status, "failed");
+    assert.equal(cancelledRes.receipts[0]?.failure?.code, "RESULT_UNKNOWN");
+    assert.equal(cancelledRes.receipts[0]?.attempted, true);
+    assert.equal(cancelledRes.receipts[0]?.mutated, true);
+    assert.equal(cancelledRes.receipts[0]?.recheckRequired, true);
+    assert.equal(cancelledRes.receipts[0]?.changedFiles, 2);
+    assert.equal(cancelledRes.receipts[0]?.raw?.content, "partial write before cancellation");
+    assert.equal(cancelLedger.rev(), 1);
+    assert.equal(cancelLedger.blockedReason(), "RESULT_UNKNOWN");
+    assert.equal(cancelledRes.gate.status, "RESULT_UNKNOWN");
   });
 });
 

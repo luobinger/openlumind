@@ -9,9 +9,18 @@ import {
   type AgentToolCall,
   type DesktopToolIpcPorts,
   type KnowledgeSearchClient,
+  type TestFlowToolHandlerRequest,
+  type TestFlowToolHandlerResult,
+  type WorkflowToolHandlerRequest,
+  type WorkflowToolHandlerResult,
 } from "../features/agent";
 import type { AgentApprovalOptions } from "../features/agent/approvalPolicy";
-import type { ApprovalRequestView } from "../features/chat";
+import { isSubagentForbiddenTool } from "../features/agent/subagentRuntime";
+import type {
+  ApprovalRequestContext,
+  ApprovalRequestCorrelation,
+  ApprovalRequestView,
+} from "../features/chat";
 import type { AskUserQueueController } from "./askUserQueue";
 
 // 网关 run_subagent 合同限定为只读。声明和实际派发使用同一白名单，递归时继续生效。
@@ -33,6 +42,12 @@ export function createDesktopAgent(options: {
   /** 真实交互宿主：只有传入问题卡队列时主 Agent 的 ask_user 才可提问。 */
   askUserQueue?: AskUserQueueController;
   getCommitAttribution?: () => boolean;
+  runWorkflowTool?: (
+    request: WorkflowToolHandlerRequest,
+  ) => Promise<WorkflowToolHandlerResult>;
+  runTestFlowTool?: (
+    request: TestFlowToolHandlerRequest,
+  ) => Promise<TestFlowToolHandlerResult>;
 }) {
   const { gatewayClient, ipcPorts, resolveModel, getWorkspaceRoot, requestApproval } = options;
   const modelProvider = createGatewaySubagentModelProvider(gatewayClient, SUBAGENT_TOOLS);
@@ -53,6 +68,15 @@ export function createDesktopAgent(options: {
           attempted: false,
           content: "[SUBAGENT_INTERACTIVE_DENIED] 子代理没有交互提问权限，未询问用户，未执行。",
           failure: { attempted: false, code: "SUBAGENT_INTERACTIVE_DENIED" },
+        };
+      }
+      if (isSubagentForbiddenTool(call.type)) {
+        return {
+          ok: false,
+          status: "denied",
+          attempted: false,
+          content: `[SUBAGENT_WORKFLOW_DENIED] 子代理不能调用 ${call.type}，未执行。`,
+          failure: { attempted: false, code: "SUBAGENT_WORKFLOW_DENIED" },
         };
       }
       return desktopToolDispatch(call, signal);
@@ -83,6 +107,8 @@ export function createDesktopAgent(options: {
       ? (request, signal) => options.askUserQueue!.requestQuestions(request, signal)
       : undefined,
     getCommitAttribution: options.getCommitAttribution,
+    runWorkflowTool: options.runWorkflowTool,
+    runTestFlowTool: options.runTestFlowTool,
   });
   return { subagentRunner, desktopToolDispatch };
 }
@@ -99,6 +125,8 @@ export interface ApprovalQueueController {
     call: AgentToolCall,
     decision: GateDecision,
     signal: AbortSignal,
+    correlation?: ApprovalRequestCorrelation,
+    approvalContext?: ApprovalRequestContext,
   ): Promise<boolean>;
   resolveApproval(id: string, approved: boolean): void;
   dispose(): void;
@@ -136,12 +164,21 @@ export function createApprovalQueue(): ApprovalQueueController {
         listeners.delete(listener);
       };
     },
-    requestApproval(call, decision, signal) {
+    requestApproval(call, decision, signal, correlation, approvalContextOverride) {
       if (disposed || signal.aborted) {
         return Promise.resolve(false);
       }
       seq += 1;
       const id = `approval-${Date.now()}-${seq}`;
+      const {
+        approvalContext: correlatedApprovalContext,
+        ...baseCorrelation
+      } = correlation ?? {};
+      const approvalContext =
+        approvalContextOverride ?? correlatedApprovalContext;
+      const plainCorrelation = correlation
+        ? (baseCorrelation as ApprovalRequestCorrelation)
+        : undefined;
       const view: ApprovalRequestView = {
         id,
         toolName: call.type || "unknown",
@@ -149,6 +186,8 @@ export function createApprovalQueue(): ApprovalQueueController {
         gateReason: decision.reason || "受安全门禁拦截，需人工确认后执行。",
         riskLevel: decision.action === "deny" || decision.dangerous ? "high" : "medium",
         ruleId: decision.gate,
+        ...(plainCorrelation ? { correlation: plainCorrelation } : {}),
+        ...(approvalContext ? { approvalContext } : {}),
       };
       return new Promise<boolean>((resolve) => {
         const onAbort = () => {

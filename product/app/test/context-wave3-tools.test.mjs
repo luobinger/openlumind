@@ -650,7 +650,13 @@ describe("Wave3 context tools via real ChatOrchestrator entry", () => {
       releaseAdvisor();
       const res = await pending;
       assert.equal(res.outcome, "cancelled");
-      assert.ok(res.receipts.every((receipt) => receipt.status === "cancelled"));
+      assert.equal(res.receipts.length, 1);
+      assert.equal(res.receipts[0].status, "failed");
+      assert.equal(res.receipts[0].attempted, true);
+      assert.equal(res.receipts[0].mutated, true);
+      assert.equal(res.receipts[0].recheckRequired, true);
+      assert.equal(res.receipts[0].cancelled, true);
+      assert.equal(res.receipts[0].failure?.code, "RESULT_UNKNOWN");
       orchestrator.dispose();
     } finally {
       releaseAdvisor?.();

@@ -4,6 +4,13 @@
  * 依赖边界：零外部重依赖，不依赖 React 或其他 `features/*`。
  */
 
+import {
+  classifySubagentRole,
+  normalizeScopedPath,
+  normalizeScopedPathList,
+  subagentWritableIssue,
+} from "../../shared/subagentPolicy";
+
 export type WorkflowStepKind = "run" | "delegate" | "check" | "report" | (string & {});
 
 export interface WorkflowStepSpec {
@@ -13,7 +20,13 @@ export interface WorkflowStepSpec {
   readonly needs: readonly string[];
   readonly when?: string;
   readonly writeScope: readonly string[];
+  /** 区分缺省（整工作区可写）与显式空数组（工作区内零可写目录）。 */
+  readonly writeScopeExplicit: boolean;
   readonly writeTargets: readonly string[];
+  readonly role?: string;
+  readonly scope: readonly string[];
+  readonly writable: boolean;
+  readonly isolation?: string;
   readonly timeoutMs: number;
   readonly retries: number;
   readonly command?: string;
@@ -27,6 +40,7 @@ export interface WorkflowDefinition {
   readonly name: string;
   readonly description: string;
   readonly writeScope: readonly string[];
+  readonly writeScopeExplicit: boolean;
   readonly timeoutMs: number;
   readonly retries: number;
   readonly steps: readonly WorkflowStepSpec[];
@@ -36,6 +50,52 @@ const DEFAULT_TIMEOUT_MS = 120_000;
 const MAX_TIMEOUT_MS = 3_600_000;
 const MAX_RETRIES = 5;
 const MAX_SCRIPT_CHARS = 128 * 1024;
+const WORKFLOW_TOP_LEVEL_FIELDS = new Set([
+  "name",
+  "description",
+  "worktree",
+  "writeScope",
+  "timeoutMs",
+  "timeout_ms",
+  "retries",
+  "steps",
+]);
+const WORKTREE_FIELDS = new Set(["writeScope"]);
+const WORKFLOW_STEP_FIELDS = new Set([
+  "id",
+  "name",
+  "kind",
+  "type",
+  "needs",
+  "depends_on",
+  "when",
+  "writeScope",
+  "writeTargets",
+  "role",
+  "scope",
+  "scopes",
+  "writable",
+  "write",
+  "isolation",
+  "timeoutMs",
+  "timeout_ms",
+  "retries",
+  "command",
+  "prompt",
+  "expr",
+  "template",
+  "continueOnError",
+  "continue_on_error",
+]);
+const DELEGATE_ONLY_FIELDS = [
+  "role",
+  "scope",
+  "scopes",
+  "writable",
+  "write",
+  "isolation",
+] as const;
+const DELEGATE_STEP_KINDS = new Set(["delegate", "subagent"]);
 
 export class WorkflowValidationError extends Error {
   readonly code: string;
@@ -56,50 +116,127 @@ export function isNativeJsWorkflowScript(source: string): boolean {
  * 拒绝绝对路径、空路径、`..` 路径逃逸、通配符（`*`/`?`）与控制字符。
  */
 export function normalizeSafeScopePath(rawPath: unknown): string {
-  if (typeof rawPath !== "string") {
-    throw new WorkflowValidationError("INVALID_WRITE_SCOPE", "writeScope 项必须是字符串。");
-  }
-  const trimmed = rawPath.trim().replace(/\\/g, "/").replace(/^\.\//, "").replace(/\/+$/, "");
-  if (!trimmed) {
-    throw new WorkflowValidationError("INVALID_WRITE_SCOPE", "writeScope 不允许包含空路径。");
-  }
-  if (/^(?:\/|[A-Za-z]:\/)/.test(trimmed)) {
+  const normalized = normalizeScopedPath(rawPath, "writeScope");
+  if (!normalized.ok) {
     throw new WorkflowValidationError(
-      "WRITE_SCOPE_ESCAPE",
-      `writeScope 禁止使用绝对路径「${rawPath}」，仅允许工作区相对路径。`,
+      normalized.code === "SCOPE_PATH_ESCAPE"
+        ? "WRITE_SCOPE_ESCAPE"
+        : "INVALID_WRITE_SCOPE",
+      normalized.message,
     );
   }
-  if (/[:*?\x00-\x1f]/.test(trimmed)) {
-    throw new WorkflowValidationError(
-      "INVALID_WRITE_SCOPE",
-      `writeScope 包含非法字符或通配符「${rawPath}」。`,
-    );
-  }
-  const segments = trimmed.split("/");
-  if (segments.some((seg) => !seg || seg === "." || seg === "..")) {
-    throw new WorkflowValidationError(
-      "WRITE_SCOPE_ESCAPE",
-      `writeScope 禁止路径逃逸或空段「${rawPath}」。`,
-    );
-  }
-  return trimmed;
+  return normalized.path;
 }
 
 export function normalizeWriteScopeList(rawScope: unknown): readonly string[] {
-  if (rawScope == null) {
-    return [];
+  const normalized = normalizeScopedPathList(rawScope, "writeScope");
+  if (!normalized.ok) {
+    throw new WorkflowValidationError(
+      normalized.code === "SCOPE_PATH_ESCAPE"
+        ? "WRITE_SCOPE_ESCAPE"
+        : "INVALID_WRITE_SCOPE",
+      normalized.message,
+    );
   }
-  const list = Array.isArray(rawScope) ? rawScope : [rawScope];
-  const seen = new Set<string>();
-  const normalized: string[] = [];
-  for (const item of list) {
-    const clean = normalizeSafeScopePath(item);
-    if (!seen.has(clean)) {
-      seen.add(clean);
-      normalized.push(clean);
+  return normalized.paths;
+}
+
+function normalizeDelegateScopeList(
+  rawScope: unknown,
+  fieldPath: string,
+): readonly string[] {
+  const normalized = normalizeScopedPathList(rawScope, fieldPath);
+  if (!normalized.ok) {
+    throw new WorkflowValidationError(
+      normalized.code === "SCOPE_PATH_ESCAPE"
+        ? "SCOPE_PATH_ESCAPE"
+        : "INVALID_SCOPE",
+      normalized.message,
+    );
+  }
+  return normalized.paths;
+}
+
+function resolveDelegateWritable(
+  kind: string,
+  role: string | undefined,
+  explicit: boolean | undefined,
+): boolean {
+  if (explicit !== undefined) return explicit;
+  const normalizedKind = kind.trim().toLowerCase();
+  // 显式 kind=subagent 始终是只读委派；delegate 才按角色矩阵决定只读/可写。
+  if (normalizedKind === "subagent") return false;
+  if (normalizedKind !== "delegate") return false;
+  if (classifySubagentRole(role) === "writable") return true;
+  return false;
+}
+
+function hasOwn(obj: Record<string, unknown>, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(obj, key);
+}
+
+function fieldPath(base: string, key: string): string {
+  return base ? `${base}.${key}` : key;
+}
+
+function assertAllowedFields(
+  obj: Record<string, unknown>,
+  allowed: ReadonlySet<string>,
+  basePath: string,
+  subject: string,
+): void {
+  for (const key of Object.keys(obj)) {
+    if (!allowed.has(key)) {
+      throw new WorkflowValidationError(
+        "UNKNOWN_FIELD",
+        `${subject}包含未知字段「${fieldPath(basePath, key)}」，不能静默忽略。`,
+      );
     }
   }
-  return normalized;
+}
+
+function readOptionalBoolean(
+  obj: Record<string, unknown>,
+  key: string,
+  basePath: string,
+): boolean | undefined {
+  if (!hasOwn(obj, key) || obj[key] == null) return undefined;
+  if (typeof obj[key] !== "boolean") {
+    throw new WorkflowValidationError(
+      "INVALID_FIELD_TYPE",
+      `字段「${fieldPath(basePath, key)}」必须是布尔值。`,
+    );
+  }
+  return obj[key] as boolean;
+}
+
+function readNonEmptyString(
+  obj: Record<string, unknown>,
+  key: string,
+  basePath: string,
+): string | undefined {
+  if (!hasOwn(obj, key) || obj[key] == null) return undefined;
+  const value = obj[key];
+  if (typeof value !== "string") {
+    throw new WorkflowValidationError(
+      "INVALID_FIELD_TYPE",
+      `字段「${fieldPath(basePath, key)}」必须是字符串。`,
+    );
+  }
+  const trimmed = value.trim();
+  return trimmed || undefined;
+}
+
+function normalizeNeeds(rawNeeds: unknown): readonly string[] {
+  return Array.isArray(rawNeeds)
+    ? rawNeeds.map((dependency) => String(dependency ?? "").trim()).filter(Boolean)
+    : rawNeeds
+      ? [String(rawNeeds).trim()].filter(Boolean)
+      : [];
+}
+
+function sameStringList(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((item, index) => item === b[index]);
 }
 
 function stripYamlComment(line: string): string {
@@ -432,17 +569,60 @@ export function validateWorkflowDefinition(raw: unknown): WorkflowDefinition {
     throw new WorkflowValidationError("INVALID_SPEC", "workflow 定义必须是对象。");
   }
   const spec = raw as Record<string, unknown>;
+  assertAllowedFields(spec, WORKFLOW_TOP_LEVEL_FIELDS, "", "workflow ");
+
   const name = String(spec.name ?? "").trim();
   if (!name) {
     throw new WorkflowValidationError("MISSING_NAME", "workflow 缺少必填字段 name。");
   }
   const description = String(spec.description ?? "").trim();
 
-  const worktreeSpec =
-    spec.worktree && typeof spec.worktree === "object" && !Array.isArray(spec.worktree)
-      ? (spec.worktree as Record<string, unknown>)
-      : null;
-  const globalWriteScope = normalizeWriteScopeList(spec.writeScope ?? worktreeSpec?.writeScope);
+  let worktreeSpec: Record<string, unknown> | null = null;
+  if (spec.worktree != null) {
+    if (typeof spec.worktree !== "object" || Array.isArray(spec.worktree)) {
+      throw new WorkflowValidationError(
+        "INVALID_FIELD_TYPE",
+        "字段「worktree」必须是对象。",
+      );
+    }
+    worktreeSpec = spec.worktree as Record<string, unknown>;
+    assertAllowedFields(worktreeSpec, WORKTREE_FIELDS, "worktree", "worktree ");
+  }
+
+  const specWriteScopeExplicit =
+    hasOwn(spec, "writeScope") && spec.writeScope != null;
+  const worktreeWriteScopeExplicit =
+    worktreeSpec !== null &&
+    hasOwn(worktreeSpec, "writeScope") &&
+    worktreeSpec.writeScope != null;
+  const globalWriteScopeExplicit =
+    specWriteScopeExplicit || worktreeWriteScopeExplicit;
+  const topLevelWriteScope = normalizeWriteScopeList(spec.writeScope);
+  const worktreeWriteScope = normalizeWriteScopeList(worktreeSpec?.writeScope);
+  if (
+    specWriteScopeExplicit &&
+    worktreeWriteScopeExplicit &&
+    !sameStringList(topLevelWriteScope, worktreeWriteScope)
+  ) {
+    throw new WorkflowValidationError(
+      "CONFLICTING_FIELD",
+      "字段「writeScope」与「worktree.writeScope」同时出现但值不一致。",
+    );
+  }
+  const globalWriteScope = specWriteScopeExplicit
+    ? topLevelWriteScope
+    : worktreeWriteScope;
+
+  if (
+    spec.timeoutMs != null &&
+    spec.timeout_ms != null &&
+    Number(spec.timeoutMs) !== Number(spec.timeout_ms)
+  ) {
+    throw new WorkflowValidationError(
+      "CONFLICTING_FIELD",
+      "字段「timeoutMs」与「timeout_ms」同时出现但值不一致。",
+    );
+  }
 
   const rawTimeout = spec.timeoutMs ?? spec.timeout_ms ?? DEFAULT_TIMEOUT_MS;
   const defaultTimeoutMs = Math.round(Number(rawTimeout));
@@ -466,6 +646,9 @@ export function validateWorkflowDefinition(raw: unknown): WorkflowDefinition {
       throw new WorkflowValidationError("INVALID_STEP", `第 ${idx + 1} 个 step 必须是对象。`);
     }
     const s = rawStep as Record<string, unknown>;
+    const stepPath = `steps[${idx}]`;
+    assertAllowedFields(s, WORKFLOW_STEP_FIELDS, stepPath, `第 ${idx + 1} 个 step `);
+
     const id = String(s.id ?? "").trim();
     if (!id || !/^[A-Za-z_][A-Za-z0-9_-]*$/.test(id)) {
       throw new WorkflowValidationError("INVALID_STEP_ID", `第 ${idx + 1} 步缺少合法 id：${id || "(空)"}`);
@@ -476,21 +659,146 @@ export function validateWorkflowDefinition(raw: unknown): WorkflowDefinition {
     seenIds.add(id);
 
     const stepName = String(s.name ?? id).trim() || id;
-    const kind = String(s.kind ?? s.type ?? "run").trim() || "run";
-    const rawNeeds = s.needs ?? s.depends_on ?? [];
-    const needs = Array.isArray(rawNeeds)
-      ? rawNeeds.map((d) => String(d ?? "").trim()).filter(Boolean)
-      : rawNeeds
-        ? [String(rawNeeds).trim()].filter(Boolean)
-        : [];
+    const kindValue = readNonEmptyString(s, "kind", stepPath);
+    const typeValue = readNonEmptyString(s, "type", stepPath);
+    if (
+      kindValue &&
+      typeValue &&
+      kindValue.toLowerCase() !== typeValue.toLowerCase()
+    ) {
+      throw new WorkflowValidationError(
+        "CONFLICTING_STEP_KIND",
+        `字段「${stepPath}.kind」与「${stepPath}.type」同时出现但值不一致。`,
+      );
+    }
+    const kind = kindValue ?? typeValue;
+    if (!kind) {
+      throw new WorkflowValidationError(
+        "MISSING_STEP_KIND",
+        `字段「${stepPath}」缺少必填的 kind 或 type，不能默认按 run 执行。`,
+      );
+    }
+    const normalizedKind = kind.trim().toLowerCase();
+    const isDelegate = DELEGATE_STEP_KINDS.has(normalizedKind);
+    if (!isDelegate) {
+      for (const field of DELEGATE_ONLY_FIELDS) {
+        if (hasOwn(s, field) && s[field] != null) {
+          throw new WorkflowValidationError(
+            "INVALID_FIELD_COMBINATION",
+            `字段「${stepPath}.${field}」仅适用于 delegate/subagent 步骤。`,
+          );
+        }
+      }
+    }
 
+    const needsFromCamel = normalizeNeeds(s.needs);
+    const needsFromSnake = normalizeNeeds(s.depends_on);
+    if (
+      s.needs != null &&
+      s.depends_on != null &&
+      !sameStringList(needsFromCamel, needsFromSnake)
+    ) {
+      throw new WorkflowValidationError(
+        "CONFLICTING_FIELD",
+        `字段「${stepPath}.needs」与「${stepPath}.depends_on」同时出现但值不一致。`,
+      );
+    }
+    const needs = s.needs != null ? needsFromCamel : needsFromSnake;
+
+    const stepWriteScopeExplicit =
+      hasOwn(s, "writeScope") && s.writeScope != null;
     const stepScope = normalizeWriteScopeList(s.writeScope);
-    const writeScope = stepScope.length > 0 ? stepScope : globalWriteScope;
+    const writeScope = stepWriteScopeExplicit ? stepScope : globalWriteScope;
+    const writeScopeExplicit =
+      stepWriteScopeExplicit || globalWriteScopeExplicit;
 
     const rawTargets = s.writeTargets ?? [];
+    if (rawTargets != null && !Array.isArray(rawTargets)) {
+      throw new WorkflowValidationError(
+        "INVALID_FIELD_TYPE",
+        `字段「${stepPath}.writeTargets」必须是字符串数组。`,
+      );
+    }
     const writeTargets = Array.isArray(rawTargets)
       ? rawTargets.map((t) => String(t ?? "").trim()).filter(Boolean)
       : [];
+    const role = readNonEmptyString(s, "role", stepPath);
+    const scopeFromCamel = normalizeDelegateScopeList(
+      s.scope,
+      `${stepPath}.scope`,
+    );
+    const scopeFromSnake = normalizeDelegateScopeList(
+      s.scopes,
+      `${stepPath}.scopes`,
+    );
+    if (
+      s.scope != null &&
+      s.scopes != null &&
+      !sameStringList(scopeFromCamel, scopeFromSnake)
+    ) {
+      throw new WorkflowValidationError(
+        "CONFLICTING_FIELD",
+        `字段「${stepPath}.scope」与「${stepPath}.scopes」同时出现但值不一致。`,
+      );
+    }
+    const scope = s.scope != null ? scopeFromCamel : scopeFromSnake;
+    const isolation = readNonEmptyString(s, "isolation", stepPath);
+    const writableFromCamel = readOptionalBoolean(s, "writable", stepPath);
+    const writableFromSnake = readOptionalBoolean(s, "write", stepPath);
+    if (
+      writableFromCamel !== undefined &&
+      writableFromSnake !== undefined &&
+      writableFromCamel !== writableFromSnake
+    ) {
+      throw new WorkflowValidationError(
+        "CONFLICTING_FIELD",
+        `字段「${stepPath}.writable」与「${stepPath}.write」同时出现但值不一致。`,
+      );
+    }
+    const explicitWritable = writableFromCamel ?? writableFromSnake;
+    const writable = resolveDelegateWritable(kind, role, explicitWritable);
+
+    if (writable) {
+      const issue = subagentWritableIssue(role, true);
+      const writableField = writableFromCamel !== undefined ? "writable" : "write";
+      const field =
+        explicitWritable === undefined
+          ? `${stepPath}.role`
+          : `${stepPath}.${writableField}`;
+      if (!isDelegate) {
+        throw new WorkflowValidationError(
+          "DELEGATE_WRITABLE_UNSUPPORTED",
+          `字段「${field}」声明了可写执行，但当前只有只读子代理能力。`,
+        );
+      }
+      if (issue?.kind === "read-only-role") {
+        throw new WorkflowValidationError(
+          "DELEGATE_READ_ONLY_ROLE",
+          `字段「${field}」${issue.message}`,
+        );
+      }
+      throw new WorkflowValidationError(
+        "DELEGATE_WRITABLE_UNSUPPORTED",
+        `字段「${field}」${issue?.message ?? "无法保证可写执行边界。"}`,
+      );
+    }
+    if (isDelegate && isolation) {
+      throw new WorkflowValidationError(
+        "DELEGATE_ISOLATION_UNSUPPORTED",
+        `字段「${stepPath}.isolation」声明了隔离执行，但当前宿主没有真实 isolated worker，已按 fail-closed 拒绝。`,
+      );
+    }
+
+    if (
+      s.timeoutMs != null &&
+      s.timeout_ms != null &&
+      Number(s.timeoutMs) !== Number(s.timeout_ms)
+    ) {
+      throw new WorkflowValidationError(
+        "CONFLICTING_FIELD",
+        `字段「${stepPath}.timeoutMs」与「${stepPath}.timeout_ms」同时出现但值不一致。`,
+      );
+    }
 
     const timeoutMs =
       s.timeoutMs != null || s.timeout_ms != null
@@ -505,6 +813,27 @@ export function validateWorkflowDefinition(raw: unknown): WorkflowDefinition {
       throw new WorkflowValidationError("INVALID_RETRIES", `步骤「${id}」retries 无效。`);
     }
 
+    const continueOnErrorFromCamel = readOptionalBoolean(
+      s,
+      "continueOnError",
+      stepPath,
+    );
+    const continueOnErrorFromSnake = readOptionalBoolean(
+      s,
+      "continue_on_error",
+      stepPath,
+    );
+    if (
+      continueOnErrorFromCamel !== undefined &&
+      continueOnErrorFromSnake !== undefined &&
+      continueOnErrorFromCamel !== continueOnErrorFromSnake
+    ) {
+      throw new WorkflowValidationError(
+        "CONFLICTING_FIELD",
+        `字段「${stepPath}.continueOnError」与「${stepPath}.continue_on_error」同时出现但值不一致。`,
+      );
+    }
+
     const when = s.when != null ? String(s.when).trim() : undefined;
     if (when) {
       evaluateWhenCondition(when, {});
@@ -517,14 +846,20 @@ export function validateWorkflowDefinition(raw: unknown): WorkflowDefinition {
       needs,
       when,
       writeScope,
+      writeScopeExplicit,
       writeTargets,
+      role,
+      scope,
+      writable,
+      isolation,
       timeoutMs,
       retries,
       command: s.command != null ? String(s.command) : undefined,
       prompt: s.prompt != null ? String(s.prompt) : undefined,
       expr: s.expr != null ? String(s.expr) : undefined,
       template: s.template != null ? String(s.template) : undefined,
-      continueOnError: s.continueOnError === true || s.continue_on_error === true,
+      continueOnError:
+        continueOnErrorFromCamel === true || continueOnErrorFromSnake === true,
     };
   });
 
@@ -534,6 +869,7 @@ export function validateWorkflowDefinition(raw: unknown): WorkflowDefinition {
     name,
     description,
     writeScope: globalWriteScope,
+    writeScopeExplicit: globalWriteScopeExplicit,
     timeoutMs: defaultTimeoutMs,
     retries: defaultRetries,
     steps,

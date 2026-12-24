@@ -6,6 +6,7 @@
 
 import { ipc, isNotificationPermissionGranted, sendNativeNotification, type createIpcClient } from "../../core/ipc";
 import type { AgentToolCall } from "./evidenceLedger";
+import { profileToolCall } from "./toolCallProfile";
 import {
   mergeSubagentReports, parseSubagentRequests, type SubagentSpawnRequest, type SubagentSpawnResult,
 } from "./subagentRequests";
@@ -65,10 +66,32 @@ import {
   extractFirstActionableError,
   makeCancelledReceipt,
   makeDeniedReceipt,
+  makeFailedReceipt,
   makeInvalidArgumentsReceipt,
+  makeSuccessReceipt,
   summarizeToolArgs,
   type ToolReceipt,
 } from "./receipts";
+import {
+  dispatchWorkflowToolCall,
+  type WorkflowToolHandlerRequest,
+  type WorkflowToolHandlerResult,
+} from "./workflowToolDispatch";
+import {
+  dispatchTestFlowToolCall,
+  type TestFlowToolHandlerRequest,
+  type TestFlowToolHandlerResult,
+} from "./testFlowToolDispatch";
+import { handleDesktopCommandTool } from "./desktopCommandTool";
+
+export type {
+  WorkflowToolHandlerRequest,
+  WorkflowToolHandlerResult,
+} from "./workflowToolDispatch";
+export type {
+  TestFlowToolHandlerRequest,
+  TestFlowToolHandlerResult,
+} from "./testFlowToolDispatch";
 
 type FullIpcClient = ReturnType<typeof createIpcClient>;
 
@@ -131,6 +154,19 @@ export interface CreateDesktopToolDispatchOptions {
   ) => Promise<AskUserInteractionOutcome>;
   /** 通用偏好里的提交署名开关；仅影响 Agent 的 git commit 路径。 */
   readonly getCommitAttribution?: () => boolean;
+  /** 宿主装配的声明式 Workflow 执行入口；缺失时诚实报告未接入。 */
+  readonly runWorkflowTool?: (
+    request: WorkflowToolHandlerRequest,
+  ) => Promise<WorkflowToolHandlerResult>;
+  /** 宿主装配的 test_flow 持久化与真实执行入口；缺失时诚实报告未接入。 */
+  readonly runTestFlowTool?: (
+    request: TestFlowToolHandlerRequest,
+  ) => Promise<TestFlowToolHandlerResult>;
+}
+
+export interface DesktopToolDispatchContext {
+  readonly workspaceRoot: string | null;
+  readonly sessionId: string | null;
 }
 
 export function createDefaultDesktopToolIpcPorts(): DesktopToolIpcPorts {
@@ -280,65 +316,6 @@ function matchesFilePattern(filePath: string, pattern: string): boolean {
   }
 }
 
-function makeSuccessReceipt(
-  operationId: string,
-  toolName: string,
-  args: unknown,
-  content: string,
-  options?: {
-    readonly mutated?: boolean;
-    readonly exitCode?: number | null;
-    readonly raw?: unknown;
-  },
-): ToolReceipt {
-  return {
-    operationId,
-    toolName,
-    status: "executed",
-    attempted: true,
-    ok: true,
-    mutated: options?.mutated ?? false,
-    argsSummary: summarizeToolArgs(args),
-    exitCode: options?.exitCode ?? null,
-    firstError: null,
-    content,
-    raw: options?.raw,
-  };
-}
-
-function makeFailedReceipt(
-  operationId: string,
-  toolName: string,
-  args: unknown,
-  code: string,
-  message: string,
-  options?: {
-    readonly attempted?: boolean;
-    readonly exitCode?: number | null;
-    readonly raw?: unknown;
-  },
-): ToolReceipt {
-  const attempted = options?.attempted ?? true;
-  return {
-    operationId,
-    toolName,
-    status: "failed",
-    attempted,
-    ok: false,
-    mutated: false,
-    argsSummary: summarizeToolArgs(args),
-    exitCode: options?.exitCode ?? null,
-    firstError: extractFirstActionableError(message),
-    content: message,
-    failure: {
-      attempted,
-      code,
-      message,
-    },
-    raw: options?.raw,
-  };
-}
-
 function formatErrorMessage(err: unknown): string {
   if (err instanceof Error) {
     return err.message;
@@ -360,21 +337,53 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
     call: AgentToolCall,
     signal: AbortSignal,
     beforeTaskWrite?: () => string | undefined,
+    dispatchContext?: DesktopToolDispatchContext,
   ): Promise<ToolReceipt> {
     seq += 1;
     const operationId = `${prefix}-${seq}`;
     const normalized = normalizeAgentToolCall(call);
     const toolName = String(normalized.type ?? "").trim();
+    const mayHaveSideEffect = !profileToolCall(normalized).isReadOnly;
 
     if (signal.aborted) {
       return makeCancelledReceipt(operationId, toolName, call, false, "aborted before dispatch");
     }
 
     const raw = normalized as Record<string, unknown>;
-    const workspaceRoot = options.getWorkspaceRoot();
+    const workspaceRoot =
+      dispatchContext?.workspaceRoot ?? options.getWorkspaceRoot();
+    const dispatchSessionId =
+      dispatchContext?.sessionId ?? options.getSessionId?.() ?? null;
+    const getDispatchSessionId = dispatchContext
+      ? () => dispatchContext.sessionId
+      : () => options.getSessionId?.() ?? null;
 
     try {
       switch (toolName) {
+        case "workflow": {
+          return await dispatchWorkflowToolCall({
+            handler: options.runWorkflowTool,
+            operationId,
+            toolName,
+            call,
+            raw,
+            signal,
+          });
+        }
+
+        case "test_flow": {
+          return await dispatchTestFlowToolCall({
+            handler: options.runTestFlowTool,
+            operationId,
+            toolName,
+            call,
+            raw,
+            workspaceRoot: workspaceRoot ?? null,
+            sessionId: dispatchSessionId,
+            signal,
+          });
+        }
+
         case "knowledge_search": {
           // 只接宿主本地知识库搜索：地址/身份/头由宿主注入的 GatewayClient 决定，
           // 模型参数只允许 query/domain/top_k，读操作不写任何本机状态。
@@ -419,7 +428,7 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
               call,
               raw,
               workspaceRoot,
-              sessionId: options.getSessionId?.() ?? null,
+              sessionId: dispatchSessionId,
               resolvePath: (rawPath: string | undefined) => resolveWorkspacePath(rawPath, workspaceRoot),
               ok: (content, opts) => makeSuccessReceipt(operationId, toolName, call, content, opts),
               fail: (code, message, opts) => makeFailedReceipt(operationId, toolName, call, code, message, opts),
@@ -434,7 +443,7 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
             call,
             raw,
             workspaceRoot,
-            sessionId: options.getSessionId?.() ?? null,
+            sessionId: dispatchSessionId,
             resolvePath: (rawPath: string | undefined) => resolveWorkspacePath(rawPath, workspaceRoot),
             ok: (content, opts) => makeSuccessReceipt(operationId, toolName, call, content, opts),
             fail: (code, message, opts) => makeFailedReceipt(operationId, toolName, call, code, message, opts),
@@ -448,7 +457,7 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
             call,
             raw,
             workspaceRoot,
-            sessionId: options.getSessionId?.() ?? null,
+            sessionId: dispatchSessionId,
             resolvePath: (rawPath: string | undefined) => resolveWorkspacePath(rawPath, workspaceRoot),
             ok: (content, opts) => makeSuccessReceipt(operationId, toolName, call, content, opts),
             fail: (code, message, opts) => makeFailedReceipt(operationId, toolName, call, code, message, opts),
@@ -462,7 +471,7 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
             call,
             raw,
             workspaceRoot,
-            sessionId: options.getSessionId?.() ?? null,
+            sessionId: dispatchSessionId,
             resolvePath: (rawPath: string | undefined) => resolveWorkspacePath(rawPath, workspaceRoot),
             ok: (content, opts) => makeSuccessReceipt(operationId, toolName, call, content, opts),
             fail: (code, message, opts) => makeFailedReceipt(operationId, toolName, call, code, message, opts),
@@ -472,7 +481,7 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
         case "worktree":
         case "probe_env":
         case "download_file": {
-          const h = { operationId, toolName, call, raw, workspaceRoot, sessionId: options.getSessionId?.() ?? null, resolvePath: (p: string | undefined) => resolveWorkspacePath(p, workspaceRoot), ok: (c: string, o?: { readonly mutated?: boolean; readonly exitCode?: number | null; readonly raw?: unknown }) => makeSuccessReceipt(operationId, toolName, call, c, o), fail: (code: string, msg: string, o?: { readonly attempted?: boolean; readonly exitCode?: number | null; readonly raw?: unknown }) => makeFailedReceipt(operationId, toolName, call, code, msg, o) };
+          const h = { operationId, toolName, call, raw, workspaceRoot, sessionId: dispatchSessionId, resolvePath: (p: string | undefined) => resolveWorkspacePath(p, workspaceRoot), ok: (c: string, o?: { readonly mutated?: boolean; readonly exitCode?: number | null; readonly raw?: unknown }) => makeSuccessReceipt(operationId, toolName, call, c, o), fail: (code: string, msg: string, o?: { readonly attempted?: boolean; readonly exitCode?: number | null; readonly raw?: unknown }) => makeFailedReceipt(operationId, toolName, call, code, msg, o) };
           if (toolName === "worktree") return await handleWorktreeTool(options.ipcPorts.git, h);
           return toolName === "probe_env" ? await handleProbeEnvTool(options.ipcPorts.envProbe, h) : await handleDownloadFileTool(options.ipcPorts.net, h);
         }
@@ -484,7 +493,7 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
             call,
             raw,
             workspaceRoot,
-            sessionId: options.getSessionId?.() ?? null,
+            sessionId: dispatchSessionId,
             resolvePath: (rawPath: string | undefined) => resolveWorkspacePath(rawPath, workspaceRoot),
             ok: (content, opts) => makeSuccessReceipt(operationId, toolName, call, content, opts),
             fail: (code, message, opts) => makeFailedReceipt(operationId, toolName, call, code, message, opts),
@@ -493,7 +502,7 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
 
         case "update_plan": {
           // 会话归属由宿主决定：有宿主 sessionId 时忽略模型参数里的 sessionId/session_id。
-          const hostSessionId = options.getSessionId?.() ?? null;
+          const hostSessionId = dispatchSessionId;
           const sessionId = hostSessionId ?? pickString(raw, "sessionId", "session_id") ?? null;
           return await handleUpdatePlanTool(options.ipcPorts.checklist, {
             operationId,
@@ -566,7 +575,7 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
           if (signal.aborted) {
             return makeCancelledReceipt(operationId, toolName, call, false, "aborted before asking user");
           }
-          const requestSessionId = options.getSessionId?.() ?? null;
+          const requestSessionId = dispatchSessionId;
           let outcome: AskUserInteractionOutcome;
           try {
             outcome = await options.requestAskUser(
@@ -634,7 +643,7 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
         case "task_list":
         case "task_update": {
           // 跟踪任务作用域只认宿主会话：不回落模型参数里的 sessionId/project/workspaceRoot。
-          const hostSessionId = options.getSessionId?.() ?? null;
+          const hostSessionId = dispatchSessionId;
           if (!hostSessionId || !String(hostSessionId).trim()) {
             return makeFailedReceipt(
               operationId,
@@ -647,7 +656,7 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
           }
           return await handleAgentTaskTool(options.ipcPorts.agentTasks, {
             signal,
-            getSessionId: options.getSessionId,
+            getSessionId: getDispatchSessionId,
             beforeTaskWrite,
             operationId,
             toolName,
@@ -839,62 +848,15 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
         case "shell":
         case "exec_command":
         case "task_run_capture": {
-          const command = pickString(raw, "command", "cmd");
-          if (!command) {
-            return makeInvalidArgumentsReceipt(operationId, toolName, call, "missing required argument: command");
-          }
-          const rawCwd = pickString(raw, "cwd") ?? ".";
-          const resolvedCwd = resolveWorkspacePath(rawCwd, workspaceRoot);
-          if (!resolvedCwd) {
-            return makeFailedReceipt(operationId, toolName, call, "NO_WORKSPACE", "未打开工作区，无法确定命令执行目录 cwd。", {
-              attempted: false,
-            });
-          }
-          const timeoutSecs =
-            typeof raw.timeoutSecs === "number"
-              ? raw.timeoutSecs
-              : typeof raw.timeout_secs === "number"
-                ? raw.timeout_secs
-                : null;
-          const res = await options.ipcPorts.tasks.taskRunCapture({
-            cwd: resolvedCwd,
-            command,
-            timeoutSecs,
-            // 模型/工具参数不得关闭命令沙箱；沙箱策略只能由宿主决定。
-            sandbox: true,
-          });
-          if (res.sandboxDenied) {
-            return makeDeniedReceipt(
-              operationId,
-              toolName,
-              call,
-              "SANDBOX_DENIED",
-              res.stderr || res.combined || "命令被桌面端沙箱策略拒绝执行。",
-            );
-          }
-          if (res.cancelled) {
-            return makeCancelledReceipt(operationId, toolName, call, true, res.combined || "command cancelled");
-          }
-          const ok = res.code === 0 && !res.timedOut && !res.sandboxBroken;
-          const output = res.combined || res.stdout || res.stderr || `(exit ${res.code})`;
-          if (!ok) {
-            return makeFailedReceipt(
-              operationId,
-              toolName,
-              call,
-              res.timedOut ? "TIMEOUT" : "NON_ZERO_EXIT",
-              output,
-              {
-                attempted: true,
-                exitCode: res.code,
-                raw: res,
-              },
-            );
-          }
-          return makeSuccessReceipt(operationId, toolName, call, output, {
-            mutated: true,
-            exitCode: res.code,
-            raw: res,
+          return await handleDesktopCommandTool({
+            operationId,
+            toolName,
+            call,
+            raw,
+            signal,
+            tasks: options.ipcPorts.tasks,
+            resolvePath: (rawPath) =>
+              resolveWorkspacePath(rawPath ?? ".", workspaceRoot),
           });
         }
 
@@ -1116,7 +1078,7 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
             call,
             raw,
             workspaceRoot,
-            sessionId: options.getSessionId?.() ?? null,
+            sessionId: dispatchSessionId,
             resolvePath: (rawPath: string | undefined) => resolveWorkspacePath(rawPath, workspaceRoot),
             ok: (
               content: string,
@@ -1189,10 +1151,18 @@ export function createDesktopToolDispatch(options: CreateDesktopToolDispatchOpti
       }
     } catch (error) {
       if (signal.aborted) {
-        return makeCancelledReceipt(operationId, toolName, call, true, formatErrorMessage(error));
+        return makeCancelledReceipt(
+          operationId,
+          toolName,
+          call,
+          true,
+          formatErrorMessage(error),
+          mayHaveSideEffect ? { mutated: true, recheckRequired: true } : undefined,
+        );
       }
       return makeFailedReceipt(operationId, toolName, call, "IPC_ERROR", formatErrorMessage(error), {
         attempted: true,
+        ...(mayHaveSideEffect ? { mutated: true, recheckRequired: true } : {}),
       });
     }
   };

@@ -1,3 +1,4 @@
+import { WorkflowRecovery } from "./WorkflowRecovery";
 import {
   lazy,
   Suspense,
@@ -1146,9 +1147,9 @@ function KernelApp() {
                   workflowSlot={
                     <Suspense fallback={<LazyPanelFallback label={t("workbench.tab.workflow")} />}>
                       <LazyWorkflowPanel
-                        workspaceRoot={workspaceSnapshot.rootPath}
-                        filePort={kernel.workflowFilePort}
-                        executor={kernel.workflowExecutor}
+                        workspaceRoot={workspaceSnapshot.rootPath} sessionId={activeSessionId}
+                        filePort={kernel.workflowFilePort} executor={kernel.workflowExecutor}
+                        runtime={kernel.workflowPanelRuntime} testFlow={kernel.testFlowPanelExecutor}
                       />
                     </Suspense>
                   }
@@ -1161,6 +1162,7 @@ function KernelApp() {
               </ErrorBoundary>
           </div>
         </main>
+        {kernel.isTauriRuntime && workspaceSnapshot.rootPath && <WorkflowRecovery key={workspaceSnapshot.rootPath} root={workspaceSnapshot.rootPath} />}
         {commands && <Commands close={() => setCommands(false)} run={handleAction} />}
 
         <QuickOpenDialog
@@ -1190,7 +1192,6 @@ function KernelApp() {
             }
           }}
         />
-
         <AskUserDialogHost controller={kernel.askUserQueue} />
       </div>
     </ErrorBoundary>

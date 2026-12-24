@@ -98,7 +98,7 @@ function looksLikePathValue(value: string): boolean {
   return /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(value);
 }
 
-function extractUrlsFromText(text: string): string[] {
+export function extractUrlsFromText(text: string): string[] {
   const found: string[] = [];
   const pattern = /https?:\/\/[^\s"'`<>)\]}]+/gi;
   for (const match of text.matchAll(pattern)) {
@@ -250,6 +250,11 @@ export function profileToolCall(call: AgentToolCall): CallGateProfile {
 
   // 终端写只读 handler 实际写入的 data/input/text（不读 command 诱饵）；普通命令读 command/cmd。
   const command = commandForCall(call);
+  if (command) {
+    for (const found of extractUrlsFromText(command)) {
+      addUrl(found);
+    }
+  }
 
   const isBrowser = BROWSER_TOOL_NAMES.has(type);
   const browserAction = isBrowser ? browserActionOf(type, raw) : "";

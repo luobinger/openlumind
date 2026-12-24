@@ -285,8 +285,14 @@ test("BC63 主 Agent 检索、技能和任务共存；子代理不继承，Plan 
       ["denied", false, id === "scope" ? "UNSUPPORTED_TOOL_ARGUMENT" : "PLAN_MODE_READ_ONLY"], id);
   }
   const childReceipts = byId.review.raw.raw.toolReceipts;
+  const childFailureCodes = new Map([
+    ["child-search", "TOOL_NOT_IN_ALLOWED_SCOPE"],
+    ["child-mcp", "SUBAGENT_READ_ONLY_DENIED"],
+    ["child-skill", "TOOL_NOT_IN_ALLOWED_SCOPE"],
+    ["child-update", "SUBAGENT_READ_ONLY_DENIED"],
+  ]);
   assert.deepEqual(childReceipts.map(r => [r.operationId, r.status, r.attempted, r.failure?.code]),
-    child.map(([id]) => [id, "denied", false, "TOOL_NOT_IN_ALLOWED_SCOPE"]));
+    child.map(([id]) => [id, "denied", false, childFailureCodes.get(id)]));
   h.chat.setExecutionMode("ask");
   assert.equal((await h.chat.sendMessage("仅问答")).outcome, "error", "Ask 收到伪造工具批次必须拒绝");
   assert.deepEqual(h.approvals, ["task_update", "run_subagent", selected]);
@@ -688,7 +694,7 @@ test("AW63 子代理即使猜中已激活公开名也没有检索、MCP 或审�
     },
   });
   assert.deepEqual(child.toolReceipts.map(r => [r.failure?.code, r.attempted]), [
-    ["TOOL_NOT_IN_ALLOWED_SCOPE", false], ["TOOL_NOT_IN_ALLOWED_SCOPE", false],
+    ["TOOL_NOT_IN_ALLOWED_SCOPE", false], ["SUBAGENT_READ_ONLY_DENIED", false],
   ]);
   for (const req of h.requests.slice(2)) {
     assert.equal(req.headers["x-ide-mode"], "subagent");

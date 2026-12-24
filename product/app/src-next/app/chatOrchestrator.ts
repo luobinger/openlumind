@@ -173,6 +173,7 @@ export class ChatOrchestrator implements Disposable {
   private readonly interactiveQuestionHost: boolean;
   private readonly machineProbe?: MachineToolDeps["invokeMachineProbe"];
   private readonly requestApproval?: ChatOrchestratorOptions["requestApproval"];
+  private readonly prepareApproval?: ChatOrchestratorOptions["prepareApproval"];
   private readonly transcriptLoader?: ChatOrchestratorOptions["transcriptLoader"];
   private readonly snapshotLoader?: ChatOrchestratorOptions["snapshotLoader"];
   private readonly sessionsPersist?: SessionsPersistPort;
@@ -200,6 +201,18 @@ export class ChatOrchestrator implements Disposable {
   private activeWave3Session: Wave3SessionLike | null = null;
   private readonly question = new InteractiveQuestionScope();
   private turnGeneration = 0;
+  private activeTurnGeneration: number | null = null;
+  private readonly supersededLedgerGenerations = new Set<number>();
+
+  private supersede(reason: string): void {
+    if (
+      (this.activeAbortController || this.question.sessionId !== undefined) &&
+      this.activeTurnGeneration !== null
+    ) {
+      this.supersededLedgerGenerations.add(this.activeTurnGeneration);
+    }
+    this.stop(reason);
+  }
 
   constructor(options: ChatOrchestratorOptions = {}) {
     this.workspaceRoot = options.workspaceRoot ?? "/workspace";
@@ -220,6 +233,7 @@ export class ChatOrchestrator implements Disposable {
     this.interactiveQuestionHost = Boolean(this.toolDispatch) && options.interactiveQuestionHost === true;
     this.machineProbe = options.machineProbe;
     this.requestApproval = options.requestApproval;
+    this.prepareApproval = options.prepareApproval;
     this.transcriptLoader = options.transcriptLoader;
     this.snapshotLoader = options.snapshotLoader;
     this.sessionsPersist = options.sessionsPersist;
@@ -557,7 +571,7 @@ export class ChatOrchestrator implements Disposable {
       return { outcome: "success", gate: this.lastCompletionGate, receipts: [] };
     }
 
-    this.stop("superseded_by_new_turn");
+    this.supersede("superseded_by_new_turn");
 
     const startedAt = Date.now();
     const generation = ++this.turnGeneration;
@@ -589,6 +603,7 @@ export class ChatOrchestrator implements Disposable {
 
     const abortController = new AbortController();
     this.activeAbortController = abortController;
+    this.activeTurnGeneration = generation;
 
     const onStoreAbort = () => {
       abortController.abort(turn.signal.reason ?? "aborted_by_user");
@@ -691,7 +706,9 @@ export class ChatOrchestrator implements Disposable {
         riskReview: (call, request, decision, signal) =>
           this.reviewToolRisk(call, request, decision, signal),
         requestApproval: this.requestApproval,
+        prepareApproval: this.prepareApproval,
         finalPlan: controls.finalPlan,
+        isSupersededTurn: () => this.supersededLedgerGenerations.has(generation),
         authorizeTool: (call) => modeDenial(call) ?? this.wave3Host.authorizeTool(call, { session, run: wave3Run }),
         capabilityGate,
         trustedMcpReadOnly: (call) => {
@@ -933,7 +950,9 @@ export class ChatOrchestrator implements Disposable {
     } finally {
       if (this.activeAbortController === abortController) {
         this.activeAbortController = null;
+        this.activeTurnGeneration = null;
       }
+      this.supersededLedgerGenerations.delete(generation);
       turn.signal.removeEventListener("abort", onStoreAbort);
     }
   }
@@ -981,7 +1000,7 @@ export class ChatOrchestrator implements Disposable {
     newText: string,
     attachments?: readonly ChatAttachment[],
   ): Promise<ChatTurnResult> {
-    this.stop("edit_and_resend");
+    this.supersede("edit_and_resend");
     const currentStore = this.store;
     const messages = currentStore.getSnapshot().messages;
     const target = messages.find((m) => m.id === messageId);
@@ -996,7 +1015,7 @@ export class ChatOrchestrator implements Disposable {
   }
 
   async regenerateMessage(assistantMessageId: string): Promise<ChatTurnResult> {
-    this.stop("regenerate");
+    this.supersede("regenerate");
     const currentStore = this.store;
     const messages = currentStore.getSnapshot().messages;
     const assistantIdx = messages.findIndex((m) => m.id === assistantMessageId);
@@ -1066,7 +1085,7 @@ export class ChatOrchestrator implements Disposable {
       this.emitMeta();
       return;
     }
-    this.stop("start_demo");
+    this.supersede("start_demo");
     const demoPrompt = "请演示流式吐字、安全门禁拦截与 8 类信息卡片";
     await this.runOfflinePreviewFallback(demoPrompt, { userContent: demoPrompt });
   }
@@ -1081,6 +1100,7 @@ export class ChatOrchestrator implements Disposable {
     if (this.activeAbortController) {
       this.activeAbortController.abort(reason);
       this.activeAbortController = null;
+      this.activeTurnGeneration = null;
     }
     this.store.abortTurn(reason);
     this.emitMeta();
@@ -1151,13 +1171,13 @@ export class ChatOrchestrator implements Disposable {
     const selection = ++this.selectionGeneration;
     const previous = this.store;
     if (this.activeSessionId === sessionId && this.transcript.loaded(sessionId)) return previous;
-    this.stop("switch_session");
+    this.supersede("switch_session");
 
     // 读取期间保留旧 store。抢先发布新 ID 会让 getState() 创建空白 store 并截断后续重放。
     if (!await this.loadSessionStore(sessionId, selection) ||
         this.disposables.isDisposed || selection !== this.selectionGeneration) return previous;
     // 等待读取期间旧会话仍可发送，发布新会话前也要取消这段时间打开的问题。
-    if (this.activeAbortController) this.stop("switch_session");
+    if (this.activeAbortController) this.supersede("switch_session");
     this.activeSessionId = sessionId;
     this.lastCompletionGate = null;
     this.lastCompactSummary = null;

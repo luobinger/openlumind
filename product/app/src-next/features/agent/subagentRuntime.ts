@@ -31,6 +31,15 @@ import { parseSearchArgs } from "./projectSearch";
 import { staticToolSchema } from "./toolSchemas";
 import { untilCancelled } from "./untilCancelled";
 import {
+  authorizeSubagentToolCall,
+  type SubagentToolAuthorization,
+} from "./subagentScope";
+import {
+  isReadOnlySubagentRole,
+  normalizeScopedPathList,
+  subagentWritableIssue,
+} from "../../shared/subagentPolicy";
+import {
   formatToolLoopMessages,
   runToolLoop,
   type ModelTurnOutput,
@@ -73,6 +82,9 @@ export interface SubagentRunRequest {
   readonly model?: string;
   readonly systemPrompt?: string;
   readonly workspace?: string;
+  readonly scope?: readonly string[];
+  readonly writable?: boolean;
+  readonly isolation?: string;
   readonly depth?: number;
   readonly maxRounds?: number;
   readonly headers?: GatewayHeaderOptions;
@@ -107,6 +119,9 @@ export type SubagentModelProviderInput = {
   readonly emitDelta: (delta: string) => void;
   readonly headers?: GatewayHeaderOptions;
   readonly tools?: readonly Record<string, unknown>[];
+  readonly scope: readonly string[];
+  readonly writable: boolean;
+  readonly isolation?: string;
 };
 
 export type SubagentModelProvider = (
@@ -164,6 +179,16 @@ const DEFAULT_MAX_DEPTH = 2;
 const DEFAULT_MAX_ROUNDS = 8;
 const DEFAULT_MAX_CONCURRENT = 3;
 const DEFAULT_ROLE = "subagent";
+/** 子代理无论模型是否伪造工具名、宿主是否误配白名单，都不能启动嵌套工作流。 */
+export const SUBAGENT_FORBIDDEN_TOOLS: ReadonlySet<string> = new Set([
+  "workflow",
+  "test_flow",
+]);
+
+/** 工具名进入子代理分发前统一去空白并转小写，防止大小写变体绕过硬拒绝。 */
+export function isSubagentForbiddenTool(toolName: unknown): boolean {
+  return SUBAGENT_FORBIDDEN_TOOLS.has(String(toolName ?? "").trim().toLowerCase());
+}
 
 function toErrorMessage(err: unknown): string {
   if (err instanceof Error && err.message.trim()) {
@@ -466,6 +491,11 @@ export function createSubagentRunner(options: SubagentRunnerOptions = {}): Subag
     const role = request.role?.trim() || defaultRole;
     const depth = request.depth ?? 0;
     const prompt = String(request.prompt ?? "").trim();
+    const requestedWritable = request.writable === true;
+    const rawIsolation =
+      typeof request.isolation === "string" && request.isolation.trim()
+        ? request.isolation.trim()
+        : undefined;
 
     if (disposed || scopes.has(taskId)) {
       return failResult({
@@ -492,6 +522,53 @@ export function createSubagentRunner(options: SubagentRunnerOptions = {}): Subag
         startedAt,
       });
     }
+
+    // 角色优先于 scope/isolation：只读角色不能被提升为可写；当前也没有真实的
+    // scoped isolated worker，因此任何 writable:true 都必须在模型启动前拒绝。
+    const writableIssue = subagentWritableIssue(role, requestedWritable);
+    if (writableIssue) {
+      return failResult({
+        taskId,
+        role,
+        depth,
+        error: `${
+          writableIssue.kind === "read-only-role"
+            ? "SUBAGENT_READ_ONLY_ROLE"
+            : "SUBAGENT_WRITABLE_UNSUPPORTED"
+        }: ${writableIssue.message}`,
+        startedAt,
+      });
+    }
+
+    const normalizedScope = normalizeScopedPathList(request.scope, "scope");
+    if (!normalizedScope.ok) {
+      return failResult({
+        taskId,
+        role,
+        depth,
+        error: `SUBAGENT_INVALID_SCOPE: ${normalizedScope.message}`,
+        startedAt,
+      });
+    }
+    const scope = normalizedScope.paths;
+    if (rawIsolation) {
+      return failResult({
+        taskId,
+        role,
+        depth,
+        error:
+          `SUBAGENT_ISOLATION_UNSUPPORTED: 当前宿主没有真实 isolated worker，` +
+          `不能落实 isolation="${rawIsolation}"，已按 fail-closed 拒绝。`,
+        startedAt,
+      });
+    }
+    // 显式 writable:false、只读角色或任意 scope 都按只读子代理执行。
+    // writable:true 已在上方拒绝，所以这里不再向模型/工具透传可写承诺。
+    const readOnlyMode =
+      request.writable === false ||
+      isReadOnlySubagentRole(role) ||
+      scope.length > 0;
+    const writable = false;
 
     // 桌面运行时的工作区和模型由宿主决定，模型生成的参数不能扩大权限或切换账号。
     const model = resolveModelName(options.resolveModel ? undefined : request.model);
@@ -609,6 +686,8 @@ export function createSubagentRunner(options: SubagentRunnerOptions = {}): Subag
             projectRoot: workspaceRoot ? encodeURI(workspaceRoot) : undefined,
           },
           tools: request.tools,
+          scope,
+          writable,
         }));
       };
 
@@ -626,6 +705,34 @@ export function createSubagentRunner(options: SubagentRunnerOptions = {}): Subag
           toolName: call.type,
         });
 
+        if (isSubagentForbiddenTool(call.type)) {
+          return {
+            ok: false,
+            status: "denied",
+            attempted: false,
+            content: `[SUBAGENT_WORKFLOW_DENIED] 子代理不能调用 ${call.type}，未执行。`,
+            failure: { attempted: false, code: "SUBAGENT_WORKFLOW_DENIED" },
+          };
+        }
+
+        const scopeRefusal = authorizeSubagentToolCall(call, {
+          scope,
+          readOnly: readOnlyMode,
+          workspaceRoot,
+        });
+        if (scopeRefusal && scopeRefusal.allowed === false) {
+          return {
+            ok: false,
+            status: "denied",
+            attempted: false,
+            content: `[${scopeRefusal.code}] ${scopeRefusal.message}`,
+            failure: {
+              attempted: false,
+              code: scopeRefusal.code,
+            },
+          };
+        }
+
         const refusal = approval.beforeDispatch(signal);
         if (refusal) return refusal;
 
@@ -642,6 +749,9 @@ export function createSubagentRunner(options: SubagentRunnerOptions = {}): Subag
               role: child.role,
               model: child.model ?? model,
               workspace: child.workspace ?? workspaceRoot,
+              scope: child.scope,
+              writable: child.writable,
+              ...(child.isolation ? { isolation: child.isolation } : {}),
               depth: depth + 1,
             }, signal, true);
             reports.push({ ok: result.ok, content: result.error ?? result.summary });
@@ -668,6 +778,22 @@ export function createSubagentRunner(options: SubagentRunnerOptions = {}): Subag
         ledger,
         model: modelTurnProvider,
         dispatch,
+        authorizeTool: (call) => {
+          if (isSubagentForbiddenTool(call.type)) {
+            return {
+              allowed: false,
+              code: "SUBAGENT_WORKFLOW_DENIED",
+              message: `子代理不能调用 ${call.type}，未执行。`,
+            };
+          }
+          const authorization: SubagentToolAuthorization | null =
+            authorizeSubagentToolCall(call, {
+              scope,
+              readOnly: readOnlyMode,
+              workspaceRoot,
+            });
+          return authorization;
+        },
         capabilityGate: call => call.type === "search" ? parseSearchArgs(call) : undefined,
         securityGate: approval.securityGate,
         requestApproval: options.requestApproval,
@@ -802,6 +928,9 @@ export function createSubagentRunner(options: SubagentRunnerOptions = {}): Subag
           role: request.role,
           model: request.model,
           workspace: request.workspace,
+          scope: request.scope,
+          writable: request.writable,
+          isolation: request.isolation,
           depth: typeof request.raw.depth === "number" ? request.raw.depth : 0,
         },
         signal,

@@ -79,6 +79,7 @@ export {
   formatToolLoopMessages,
   type ModelTurnOutput,
   type ModelTurnProvider,
+  type ToolApprovalPreparation,
   type ToolLoopCall,
   type ToolLoopDeps,
   type ToolLoopMessage,
@@ -93,6 +94,10 @@ export {
   type DesktopToolIpcPorts,
   type SubagentSpawnRequest,
   type SubagentSpawnResult,
+  type TestFlowToolHandlerRequest,
+  type TestFlowToolHandlerResult,
+  type WorkflowToolHandlerRequest,
+  type WorkflowToolHandlerResult,
 } from "./desktopToolDispatch";
 
 export {

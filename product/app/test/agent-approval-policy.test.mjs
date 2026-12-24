@@ -59,7 +59,15 @@ function harness(t, turns, options = {}) {
     ipcPorts: {
       tasks: { async taskRunCapture({ command }) {
         dispatched.push(command);
-        return { code: 0, combined: "fixture" };
+        return {
+          code: 0,
+          combined: "fixture",
+          sandbox: "seatbelt",
+          timedOut: false,
+          cancelled: false,
+          sandboxDenied: false,
+          sandboxBroken: false,
+        };
       } },
       files: {
         async readTextFile({ path }) {

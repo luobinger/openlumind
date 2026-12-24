@@ -34,6 +34,9 @@ const {
   runWorkflowDefinition,
   validateWritePathWithinScope,
 } = await import("../src-next/features/workflow/workflowRunner.ts");
+const { createDurableWorkflowJournalPort } = await import(
+  "../src-next/features/workflow/workflowJournal.ts"
+);
 const { runTestFlow } = await import("../src-next/features/workflow/testFlowRunner.ts");
 const { registerDefaultWorkflowPanel } = await import(
   "../src-next/features/workflow/defaultWorkflowPanel.ts"
@@ -52,6 +55,16 @@ function makeReaState(overrides = {}) {
     pinned_version: "7.0.0",
     ...overrides,
   };
+}
+
+function memoryJournal() {
+  let state;
+  return createDurableWorkflowJournalPort({
+    load: () => state,
+    save: (next) => {
+      state = structuredClone(next);
+    },
+  });
 }
 
 function makeReaPort(initialState = makeReaState(), overrides = {}) {
@@ -749,8 +762,8 @@ describe("P3-E declarative workflow & test_flow runner", () => {
           JSON.stringify({
             name: "cycle-flow",
             steps: [
-              { id: "a", needs: ["b"] },
-              { id: "b", needs: ["a"] },
+              { id: "a", kind: "run", needs: ["b"] },
+              { id: "b", kind: "run", needs: ["a"] },
             ],
           }),
         ),
@@ -817,6 +830,7 @@ steps:
       }),
     );
     const runtimeRes = await runWorkflowDefinition(runtimeBlockedDef, {
+      journal: memoryJournal(),
       executeStep: async ({ assertWriteAllowed }) => {
         assertWriteAllowed("product/app/src-next/features/models/secret.ts");
         return "ok";
@@ -837,15 +851,40 @@ steps:
       }),
     );
     const validRes = await runWorkflowDefinition(validDef, {
+      journal: memoryJournal(),
       executeStep: async ({ step, assertWriteAllowed }) => {
         if (step.id === "step2") {
-          assertWriteAllowed("product/app/src-next/features/workflow/out.txt");
+          const path = assertWriteAllowed("product/app/src-next/features/workflow/out.txt");
+          // 授权本身不证明写入，成功夹具需返回执行器实际报告的路径。
+          return { attempted: true, mutated: true, mutatedPaths: [path] };
         }
         return `done:${step.id}`;
       },
     });
     assert.equal(validRes.ok, true);
     assert.equal(validRes.receipts[1].mutatedPaths[0], "product/app/src-next/features/workflow/out.txt");
+  });
+
+  test("workflowRunner fails closed before dispatch when the journal port is unavailable", async () => {
+    const definition = parseWorkflowDefinition(
+      JSON.stringify({
+        name: "missing-journal",
+        steps: [{ id: "run", kind: "run", command: "touch should-not-exist" }],
+      }),
+    );
+    let executions = 0;
+    const result = await runWorkflowDefinition(definition, {
+      executeStep: async () => {
+        executions += 1;
+        return "should-not-run";
+      },
+    });
+
+    assert.equal(result.ok, false);
+    assert.equal(result.code, "WORKFLOW_JOURNAL_UNAVAILABLE");
+    assert.equal(result.receipts[0].status, "blocked");
+    assert.equal(result.receipts[0].attempted, false);
+    assert.equal(executions, 0);
   });
 
   test("testFlowRunner always executes cleanupTempDir in finally even when step throws", async () => {
@@ -880,6 +919,24 @@ steps:
     assert.deepEqual(cleanedDirs, ["/tmp/ol-test-failing-smoke-flow-123"]);
     assert.equal(phases[0], "setup");
     assert.equal(phases[phases.length - 1], "cleanup");
+  });
+
+  test("testFlowRunner reports cleanup failure without claiming the temp directory was cleaned", async () => {
+    const result = await runTestFlow(
+      { name: "cleanup-failure", steps: [{ type: "wait", ms: 1 }] },
+      {
+        createTempDir: async () => "/tmp/ol-test-cleanup-failure",
+        cleanupTempDir: async () => {
+          throw new Error("cleanup target is busy");
+        },
+        executeStep: async () => "ok",
+      },
+    );
+
+    assert.equal(result.ok, false);
+    assert.equal(result.cleanupExecuted, false);
+    assert.equal(result.cleanupError, "cleanup target is busy");
+    assert.equal(result.error, "cleanup target is busy");
   });
 });
 

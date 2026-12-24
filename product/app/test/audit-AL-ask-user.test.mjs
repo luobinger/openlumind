@@ -793,7 +793,7 @@ with tempfile.TemporaryDirectory() as tmp:
   const narrow = agentHost.body.tools.find((item) => item.function?.name === "ask_user").function.parameters;
   for (const wire of ["chat", "responses", "anthropic"]) {
     // 头部与模型实际收到的名称逐项相等，避免只检查前端清单漏掉网关回填。
-    for (const [key, count] of [["agentHost", 46], ["agentWithoutHost", 45], ["planHost", 25], ["askHost", 0]]) {
+    for (const [key, count] of [["agentHost", 48], ["agentWithoutHost", 47], ["planHost", 25], ["askHost", 0]]) {
       const names = cases[key].headers["x-ide-tools"].split(",").filter(Boolean);
       const actual = functions(key, wire);
       assert.equal(result[key][wire].length, count, wire + " " + key);

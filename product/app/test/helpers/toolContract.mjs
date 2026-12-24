@@ -4,8 +4,8 @@ import assert from "node:assert/strict";
 export function assertToolContractBreakdown(report) {
   assert.equal(report.catalogCount, 92);
   assert.equal(report.complete.length, 25);
-  assert.equal(report.partial.length, 23);
-  assert.equal(report.missing.length, 44);
+  assert.equal(report.partial.length, 25);
+  assert.equal(report.missing.length, 42);
   assert.deepEqual([...report.complete].sort(), [
     "advisor", "create_project", "db_query", "developer_community_search", "edit_file", "enter_plan_mode",
     "exit_plan_mode", "find_files", "git", "load_guide", "machine", "multi_edit", "notebook_edit",
@@ -15,6 +15,7 @@ export function assertToolContractBreakdown(report) {
   assert.deepEqual([...report.partial].sort(), [
     "ask_user", "bash", "browser", "download_file", "fs", "http_request", "knowledge_search", "list_dir",
     "live", "lookup", "lsp", "mcp_server", "push_notification", "pwsh", "read_file", "run_subagent",
-    "scaffold", "search", "search_tools", "task_create", "terminal", "update_plan", "web_fetch",
+    "scaffold", "search", "search_tools", "task_create", "terminal", "test_flow", "update_plan",
+    "web_fetch", "workflow",
   ]);
 }

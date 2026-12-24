@@ -79,6 +79,37 @@ export const AGENT_TASK_TOOL_NAMES = new Set([
 
 export const AGENT_TASK_READ_TOOL_NAMES = new Set(["task_get", "task_list"]);
 
+/**
+ * `test_flow` 的七动作。list/show 只读取已保存流程；其余动作会写流程、
+ * 运行真实 UI/命令或移除文件，必须按写操作经过审批。
+ */
+export const TEST_FLOW_ACTIONS = Object.freeze([
+  "save",
+  "list",
+  "show",
+  "run",
+  "run_all",
+  "baseline",
+  "remove",
+] as const);
+
+export const TEST_FLOW_READ_ACTIONS = new Set(["list", "show"]);
+
+export function testFlowActionOf(
+  call: AgentToolCall | Record<string, unknown> | null | undefined,
+): string {
+  if (!call || typeof call !== "object") return "";
+  const raw = call as Record<string, unknown>;
+  if (normalizeToolType(raw.type) !== "test_flow") return "";
+  return (pickNonEmptyString(raw, ["action"]) ?? "").trim().toLowerCase();
+}
+
+export function isTestFlowReadCall(
+  call: AgentToolCall | Record<string, unknown> | null | undefined,
+): boolean {
+  return TEST_FLOW_READ_ACTIONS.has(testFlowActionOf(call));
+}
+
 export const MCP_TOOL_NAMES = new Set([
   "mcp",
   "mcp_call",
@@ -559,8 +590,14 @@ export function commandForCall(call: AgentToolCall | null | undefined): string |
 export function browserActionOf(type: unknown, raw: Record<string, unknown>): string {
   const normalized = normalizeToolType(type);
   if (normalized === "browser") {
-    const value = pickNonEmptyString(raw, ["action", "op", "command"]);
-    return value ? value.trim().toLowerCase() : "";
+    const candidates = ["action", "op", "command"]
+      .map((key) => raw[key])
+      .filter((value): value is string => typeof value === "string" && value.trim().length > 0)
+      .map((value) => value.trim().toLowerCase());
+    // 冲突别名不能被“取第一个”静默解释成只读动作；交回能力门禁拒绝，
+    // 分类层也按无动作（有副作用/未知）处理。
+    if (new Set(candidates).size > 1) return "";
+    return candidates[0] ?? "";
   }
   if (normalized.startsWith("browser_")) {
     return normalized.slice("browser_".length);
@@ -730,6 +767,11 @@ export function normalizeAgentToolCall<T extends AgentToolCall | Record<string, 
       const normalized = rawAction.trim().toLowerCase();
       setAction(normalized, rawAction.trim().toLowerCase());
     }
+  } else if (type === "test_flow") {
+    const rawAction = pickNonEmptyString(raw, ["action"]);
+    if (rawAction !== undefined) {
+      setAction(rawAction.trim().toLowerCase(), rawAction.trim().toLowerCase());
+    }
   }
   return out as T;
 }
@@ -764,6 +806,7 @@ export function hasLocalSideEffect(
   if (AGENT_TASK_TOOL_NAMES.has(normalized)) {
     return !AGENT_TASK_READ_TOOL_NAMES.has(normalized);
   }
+  if (normalized === "test_flow") return !isTestFlowReadCall(call);
   if (normalized === "fs" || normalized === "download_file" || normalized === "create_project" || normalized === "notebook_edit" || normalized === "http_request" || normalized === "db_query" || normalized === "scaffold" || normalized === "push_notification") return true;
   if (normalized === "worktree") return !isWorktreeReadCall(call);
   if (normalized === "mcp_server") return !isMcpServerReadCall(call);
@@ -809,6 +852,7 @@ export function hasLocalWriteFlag(
   if (AGENT_TASK_TOOL_NAMES.has(normalized)) {
     return !AGENT_TASK_READ_TOOL_NAMES.has(normalized);
   }
+  if (normalized === "test_flow") return !isTestFlowReadCall(call);
   if (normalized === "fs" || normalized === "download_file" || normalized === "create_project" || normalized === "notebook_edit" || normalized === "http_request" || normalized === "db_query" || normalized === "scaffold" || normalized === "push_notification") return true;
   if (normalized === "worktree") return !isWorktreeReadCall(call);
   if (normalized === "mcp_server") return !isMcpServerReadCall(call);

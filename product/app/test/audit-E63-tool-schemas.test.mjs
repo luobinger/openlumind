@@ -36,6 +36,36 @@ const PLAN_READ_SKILL_SCHEMA = {
   required: ["name"],
   additionalProperties: false,
 };
+const AGENT_WORKFLOW_SCHEMA = {
+  type: "object",
+  properties: {
+    script: { type: "string", minLength: 1 },
+    args: { type: "object" },
+  },
+  required: ["script"],
+  additionalProperties: false,
+};
+const AGENT_TEST_FLOW_SCHEMA = {
+  type: "object",
+  properties: {
+    action: {
+      type: "string",
+      enum: ["save", "list", "show", "run", "run_all", "baseline", "remove"],
+    },
+    name: { type: "string", minLength: 1, maxLength: 120 },
+    steps: {
+      type: "array",
+      minItems: 1,
+      maxItems: 200,
+      items: { type: "object" },
+    },
+    description: { type: "string", maxLength: 4000 },
+    overwrite: { type: "boolean" },
+    step: { type: "integer", minimum: 1 },
+  },
+  required: ["action"],
+  additionalProperties: false,
+};
 
 // 捕获真实编排器和 GatewayClient 序列化后的请求，所有 fetch 都在内存终止。
 async function request(mode, settings, dynamic = [], options = {}) {
@@ -175,7 +205,7 @@ for (const wire of ["chat", "responses", "anthropic"]) {
       assert.equal("advisor" in actual, key === "on");
       assert.equal(result[key][wire + "_auto"], key === "on", key);
     }
-    assert.equal(Object.keys(agent).length, 44);
+    assert.equal(Object.keys(agent).length, 46);
     assert.equal(Object.keys(plan).length, 25);
     for (const [name, allowed, denied] of [
       ["enter_plan_mode", agent, plan], ["exit_plan_mode", plan, agent],
@@ -242,6 +272,13 @@ for (const wire of ["chat", "responses", "anthropic"]) {
       assert.match(tools.read_file.description, /2500.*1800.*nextOffset/);
       assert.deepEqual(tools.read_skill.parameters,
         mode === "agent" ? AGENT_READ_SKILL_SCHEMA : PLAN_READ_SKILL_SCHEMA, mode + ".read_skill");
+      if (mode === "agent") {
+        assert.deepEqual(tools.workflow.parameters, AGENT_WORKFLOW_SCHEMA, "agent.workflow");
+        assert.deepEqual(tools.test_flow.parameters, AGENT_TEST_FLOW_SCHEMA, "agent.test_flow");
+      } else {
+        assert.equal(tools.workflow, undefined, "Plan 不下发 workflow");
+        assert.equal(tools.test_flow, undefined, "Plan 不下发 test_flow");
+      }
       assert.deepEqual(Object.keys(props("read_skill")).sort(),
         mode === "agent" ? ["args", "name"] : ["name"], mode + ".read_skill");
       assert.deepEqual(props("read_skill").name, { type: "string" });
@@ -274,6 +311,8 @@ for (const wire of ["chat", "responses", "anthropic"]) {
           // 两个原目录参数与分发器不一致。tab 用 tabOp 避开 op 冲突，终端只认数字 id。
           if (name === "browser" && key === "tabOp") continue;
           if (name === "terminal" && key === "id") continue;
+          // 上游目录未声明 args 的类型；本地可执行契约显式限制为对象，由上面的完整 schema 断言守住。
+          if (name === "workflow" && key === "args") continue;
           const original = parameters.properties[key];
           assert.ok(original, name + "." + key);
           assert.equal(value.type, original.type, name + "." + key);

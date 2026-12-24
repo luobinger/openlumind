@@ -5,6 +5,10 @@
 
 import type { ApprovalMode, GateDecision, SecurityGateRequest } from "../../core/security";
 import type {
+  ApprovalRequestContext,
+  ApprovalRequestCorrelation,
+} from "../../core/security/approvalContext";
+import type {
   AgentToolCall,
   ArtifactProbeReply,
   CompletionGateResult,
@@ -37,6 +41,24 @@ export type ModelTurnProvider = (input: {
 export type ToolAuthorization =
   | { readonly allowed: true }
   | { readonly allowed: false; readonly code: string; readonly message: string };
+
+export type ToolApprovalPreparation =
+  | {
+      readonly allowed: true;
+      /** 预检生成的稳定运行标识，用于把审批与后续执行回执关联到同一次调用。 */
+      readonly runId?: string;
+      readonly approvalContext?: ApprovalRequestContext;
+      /** 用户确认后、真实分发前再次核对审批所见内容未发生变化。 */
+      readonly beforeDispatch?: (
+        signal: AbortSignal,
+        approvedByHuman?: boolean,
+      ) => Promise<ToolAuthorization>;
+    }
+  | {
+      readonly allowed: false;
+      readonly code: string;
+      readonly message: string;
+    };
 
 export type ToolLoopMessage =
   | { readonly role: "user"; readonly content: string }
@@ -75,7 +97,21 @@ export interface ToolLoopDeps {
     signal: AbortSignal,
   ) => Promise<{ readonly risky: boolean; readonly reason: string } | null>;
   readonly riskReviewMaxBlocks?: number;
-  readonly requestApproval?: (call: AgentToolCall, decision: GateDecision, signal: AbortSignal) => Promise<boolean>;
+  readonly requestApproval?: (
+    call: AgentToolCall,
+    decision: GateDecision,
+    signal: AbortSignal,
+    correlation?: ApprovalRequestCorrelation,
+    approvalContext?: ApprovalRequestContext,
+  ) => Promise<boolean>;
+  /**
+   * 安全门禁前只读预检。用于读取被引用资源、校验深层参数并生成审批上下文；
+   * 预检结果并入安全门禁，返回 allowed=false 时不得审批或分发。
+   */
+  readonly prepareApproval?: (
+    call: AgentToolCall,
+    signal: AbortSignal,
+  ) => Promise<ToolApprovalPreparation | null | undefined>;
   /** 宿主已接收最终方案时，核对整批回执并走完成门禁，避免再请求模型改写待确认正文。 */
   readonly finalPlan?: (receipts: readonly ToolReceipt[]) => string | undefined;
   readonly probeArtifact?: (action: "begin" | "verify" | "release", token?: string | null) => Promise<ArtifactProbeReply | null>;
@@ -87,6 +123,8 @@ export interface ToolLoopDeps {
   readonly maxRemediationRetries?: number;
   /** 单轮连续人工拒绝上限，达到后本轮不再重复弹窗并直接返回 USER_DENIED。 */
   readonly maxUserDenialsPerTurn?: number;
+  /** 本轮已被宿主的新代际替代时，晚到的取消事实不得污染新轮次共享账本。 */
+  readonly isSupersededTurn?: () => boolean;
   readonly signal?: AbortSignal;
 }
 

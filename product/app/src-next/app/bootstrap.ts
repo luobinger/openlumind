@@ -68,10 +68,15 @@ import {
 } from "@/core/registry";
 import {
   buildDynamicMcpTools,
+  checkToolCapability,
   createDefaultDesktopToolIpcPorts,
   type AgentToolCall,
   type DynamicMcpToolSpec,
   type SubagentRunner,
+  type TestFlowToolHandlerRequest,
+  type TestFlowToolHandlerResult,
+  type WorkflowToolHandlerRequest,
+  type WorkflowToolHandlerResult,
 } from "@/features/agent";
 import {
   createAgentBarModel,
@@ -146,8 +151,31 @@ import {
   createDesktopWorkflowExecutor,
   registerDefaultWorkflowPanel,
   type WorkflowFilePort,
+  type WorkflowPanelRuntimePort,
   type WorkflowStepExecutor,
 } from "@/features/workflow";
+import {
+  createWorkflowToolAuthorizer,
+  type WorkflowToolContext,
+} from "@/app/workflowToolGuard";
+import {
+  createAuthorizedTestFlowPanelExecutor,
+  type TestFlowPanelExecutionPort,
+} from "@/app/testFlowPanelRunner";
+import { createDesktopTestFlowHost } from "@/app/testFlowHost";
+import {
+  toTestFlowServiceRequest,
+  toTestFlowToolHandlerResult,
+} from "@/app/testFlowResultAdapter";
+import { prepareTestFlowApproval } from "@/app/testFlowApproval";
+import { prepareWorkflowApproval } from "@/app/workflowApproval";
+import { clearWorkflowRunApproval } from "@/app/workflowApprovalRegistry";
+import { createWorkflowRunRegistry } from "@/app/workflowRunRegistry";
+import { createWorkflowRuntimeWiring } from "@/app/workflowRuntimeWiring";
+import { createWorkflowPanelRunPreparer } from "@/app/workflowPanelRunPreparation";
+import { prepareWorkflowExecution } from "./workflowStepPreflight";
+import type { WorkflowRunContextSnapshot } from "@/core/security/workflowRunContext";
+import { parseTestFlowArgs } from "@/features/agent/testFlowToolCapability";
 import {
   createDefaultWorkspaceIpcPort,
   createWorkspaceStore,
@@ -194,6 +222,8 @@ export interface AppKernel extends Disposable {
   readonly subagentRunner?: SubagentRunner;
   readonly workflowFilePort?: WorkflowFilePort;
   readonly workflowExecutor?: WorkflowStepExecutor;
+  readonly workflowPanelRuntime: WorkflowPanelRuntimePort;
+  readonly testFlowPanelExecutor?: TestFlowPanelExecutionPort;
   readonly reaStore: ReaStore;
   readonly approvalQueue: ApprovalQueueController;
   readonly askUserQueue: AskUserQueueController;
@@ -280,13 +310,21 @@ export function createAppKernel(): AppKernel {
     call,
     decision,
     signal,
+    correlation,
+    approvalContext,
   ) => {
     if (disposed || signal.aborted) return Promise.resolve(false);
     void notificationController.notifyApprovalRequired(
       "OpenLumind 等待安全审批",
       `工具 ${call.type} 需要人工确认。`,
     );
-    return approvalQueue.requestApproval(call, decision, signal);
+    return approvalQueue.requestApproval(
+      call,
+      decision,
+      signal,
+      correlation,
+      approvalContext,
+    );
   };
 
   const modelStore = createModelStore({
@@ -399,8 +437,22 @@ export function createAppKernel(): AppKernel {
     return hit ? { server: hit.server, tool: hit.tool } : null;
   };
 
+  const workflowRunRegistry = createWorkflowRunRegistry();
+
   // 工具分发器先于编排器创建；会话归属在运行期从当前编排器读取，供 update_plan 等宿主绑定使用。
   let resolveHostSessionId: () => string | null | undefined = () => null;
+  type WorkflowToolHandler = (
+    request: WorkflowToolHandlerRequest,
+  ) => Promise<WorkflowToolHandlerResult>;
+  type TestFlowToolHandler = (
+    request: TestFlowToolHandlerRequest,
+  ) => Promise<TestFlowToolHandlerResult>;
+  let loadAgentWorkflowTool: () => Promise<WorkflowToolHandler | undefined> =
+    async () => undefined;
+  let loadAgentTestFlowTool: () => Promise<TestFlowToolHandler | undefined> =
+    async () => undefined;
+  const testFlowHost = isTauriRuntime ? createDesktopTestFlowHost() : null;
+  if (testFlowHost) store.add(testFlowHost);
   const { subagentRunner, desktopToolDispatch } = isTauriRuntime
     ? createDesktopAgent({
         gatewayClient,
@@ -413,18 +465,225 @@ export function createAppKernel(): AppKernel {
         resolveMcpToolName,
         askUserQueue,
         getCommitAttribution: () => generalPreferences.getSnapshot().commitAttribution,
+        runWorkflowTool: async (request) => {
+          const handler = await loadAgentWorkflowTool();
+          return handler
+            ? handler(request)
+            : {
+                ok: false,
+                code: "WORKFLOW_UNAVAILABLE",
+                content: "Workflow 执行器尚未完成装配，未执行。",
+                attempted: false,
+              };
+        },
+        runTestFlowTool: async (request) => {
+          const handler = await loadAgentTestFlowTool();
+          return handler
+            ? handler(request)
+            : {
+                ok: false,
+                code: "TEST_FLOW_UNAVAILABLE",
+                content: "test_flow 执行器尚未完成装配，未执行。",
+                attempted: false,
+              };
+        },
       })
     : { subagentRunner: undefined, desktopToolDispatch: undefined };
   if (subagentRunner) store.add(subagentRunner);
 
   const workflowFilePort = isTauriRuntime ? createDefaultWorkflowFilePort() : undefined;
+  if (testFlowHost) {
+    let testFlowHandler: Promise<TestFlowToolHandler> | undefined;
+    loadAgentTestFlowTool = () => {
+      testFlowHandler ??= import("@/app/testFlowTool").then(
+        ({ createTestFlowAgentToolHandler }) =>
+          createTestFlowAgentToolHandler({
+            getWorkspaceRoot: () => workspaceStore.getSnapshot().rootPath,
+            getSessionId: () => resolveHostSessionId(),
+            async execute(execution) {
+              if (!execution.workspaceRoot) {
+                return {
+                  ok: false,
+                  code: "TEST_FLOW_WORKSPACE_REQUIRED",
+                  content: "test_flow 只能在已打开的隔离项目内运行，未执行。",
+                  attempted: false,
+                };
+              }
+              const service = testFlowHost.resolveService(
+                execution.workspaceRoot,
+              );
+              if (!service) {
+                return {
+                  ok: false,
+                  code: "TEST_FLOW_UNAVAILABLE",
+                  content: "当前桌面宿主尚未接通 test_flow 执行器，未执行。",
+                  attempted: false,
+                };
+              }
+              const result = await service.execute(
+                toTestFlowServiceRequest(execution),
+                {
+                  signal: execution.signal,
+                  ...(execution.approvedExecution
+                    ? { approvedExecution: execution.approvedExecution }
+                    : {}),
+                  ...(execution.networkApproved
+                    ? { networkApproved: true }
+                    : {}),
+                },
+              );
+              return toTestFlowToolHandlerResult(result);
+            },
+          }),
+      );
+      return testFlowHandler;
+    };
+  }
+  let resolveWorkflowToolContext: () => WorkflowToolContext = () => ({
+    mode: "ask",
+    sessionId: null,
+    workspaceRoot: workspaceStore.getSnapshot().rootPath,
+  });
+  const authorizeWorkflowToolCall = createWorkflowToolAuthorizer({
+    getContext: () => resolveWorkflowToolContext(),
+    getAgentTeamEnabled: () =>
+      generalPreferences.getSnapshot().agentTeam,
+    readSecuritySettings,
+    requestApproval: requestApprovalWithNotify,
+  });
+  const workflowRuntime = createWorkflowRuntimeWiring({
+    captureRunContext: () =>
+      authorizeWorkflowToolCall.captureRunContext(),
+    registry: workflowRunRegistry,
+    invokeJournal: (request) =>
+      ipc.agentRuntime.journal({ request }),
+  });
+  const testFlowPanelExecutor = testFlowHost
+    ? createAuthorizedTestFlowPanelExecutor({
+        getContext: () => resolveWorkflowToolContext(),
+        getRunContext: workflowRuntime.captureRunContext,
+        trackPendingAbort: workflowRuntime.trackPendingAbort,
+        resolveService: (root) => testFlowHost.resolveService(root),
+        authorize: (call, signal, approvalContext, runContext) =>
+          authorizeWorkflowToolCall(call, signal, undefined, approvalContext, runContext),
+      })
+    : undefined;
   const workflowExecutor = desktopToolDispatch
     ? createDesktopWorkflowExecutor({
-        dispatchTool: async (call, signal) => {
-          const receipt = await desktopToolDispatch(call as AgentToolCall, signal);
+        validateRun: () => {
+          const context = resolveWorkflowToolContext();
+          if (context.mode === "ask") {
+            return {
+              allowed: false,
+              code: "ASK_MODE_NO_TOOLS",
+              message: "Ask 模式不执行 Workflow。",
+            };
+          }
+          if (context.mode === "plan") {
+            return {
+              allowed: false,
+              code: "PLAN_MODE_READ_ONLY",
+              message: "Plan 不允许执行 Workflow，即使步骤看起来只读也不能启动流程。",
+            };
+          }
+          if (context.mode !== "agent") {
+            return {
+              allowed: false,
+              code: "UNKNOWN_EXECUTION_MODE",
+              message: "无法确认当前执行模式，未执行 Workflow。",
+            };
+          }
+          if (!context.sessionId || !context.workspaceRoot) {
+            return {
+              allowed: false,
+              code: "WORKFLOW_CONTEXT_UNAVAILABLE",
+              message: "Workflow 需要有效的会话与项目，当前上下文不完整，未执行。",
+            };
+          }
+          return { allowed: true };
+        },
+        validateToolCall: (call) =>
+          checkToolCapability(call, {
+            gatewayMode: "agent",
+            agentTeamEnabled:
+              generalPreferences.getSnapshot().agentTeam,
+          }),
+        dispatchTool: async (
+          call,
+          signal,
+          correlation,
+          onDispatchStart,
+          runContext,
+        ) => {
+          let frozenContext: WorkflowRunContextSnapshot | undefined;
+          try {
+            frozenContext =
+              runContext === undefined
+                ? undefined
+                : workflowRuntime.freezeRunContext(runContext);
+          } catch (error) {
+            return {
+              ok: false,
+              toolName: String(call.type ?? "workflow"),
+              attempted: false,
+              blocked: true,
+              originalCode: "APPROVAL_CONTEXT_CHANGED",
+              failure: {
+                code: "APPROVAL_CONTEXT_CHANGED",
+                message:
+                  `Workflow 步骤运行上下文无效：${
+                    error instanceof Error ? error.message : String(error)
+                  }。未执行。`,
+              },
+              content:
+                `Workflow 步骤运行上下文无效：${
+                  error instanceof Error ? error.message : String(error)
+                }。未执行。`,
+              exitCode: null,
+              correlation,
+            };
+          }
+          const authorization = await authorizeWorkflowToolCall(
+            call as AgentToolCall,
+            signal,
+            correlation,
+            undefined,
+            frozenContext,
+          );
+          if (!authorization.allowed) return authorization.receipt;
+          const verified =
+            authorization.verifyDispatch?.() ?? authorization;
+          if (!verified.allowed) return verified.receipt;
+          onDispatchStart?.();
+          const receipt = await desktopToolDispatch(
+            call as AgentToolCall,
+            signal,
+            undefined,
+            frozenContext
+              ? {
+                  workspaceRoot: frozenContext.workspaceRoot,
+                  sessionId: frozenContext.sessionId,
+                }
+              : undefined,
+          );
           return {
             ok: receipt.ok,
             toolName: receipt.toolName,
+            status: receipt.status,
+            operationId: receipt.operationId,
+            attempted: receipt.attempted,
+            denied: receipt.status === "denied",
+            blocked:
+              receipt.failure?.code === "SANDBOX_BLOCKED" ||
+              receipt.failure?.code === "APPROVAL_CONTEXT_CHANGED",
+            cancelled: receipt.status === "cancelled",
+            resultUnknown: receipt.recheckRequired === true,
+            recheckRequired: receipt.recheckRequired === true,
+            originalCode: receipt.failure?.code,
+            mutated: receipt.mutated,
+            changedFiles: receipt.changedFiles,
+            mutatedPaths: receipt.mutatedPaths,
+            fileSummary: receipt.fileSummary,
             content: receipt.content,
             exitCode: receipt.exitCode ?? null,
             firstError: receipt.firstError,
@@ -434,11 +693,107 @@ export function createAppKernel(): AppKernel {
                   message: String(receipt.failure.message),
                 }
               : undefined,
+            correlation,
             raw: receipt,
           };
         },
       })
     : undefined;
+  if (workflowExecutor) {
+    let handler: Promise<WorkflowToolHandler> | undefined;
+    loadAgentWorkflowTool = () => {
+      handler ??= import("@/app/workflowAgentTool").then(
+        ({ createWorkflowAgentToolHandler }) =>
+          createWorkflowAgentToolHandler({
+            executor: workflowExecutor,
+            createJournal: workflowRuntime.createJournal,
+            onRunStart: (registration) =>
+              workflowRunRegistry.register(registration),
+          }),
+      );
+      return handler;
+    };
+  }
+
+  const prepareAgentToolApproval = async (
+    call: AgentToolCall,
+    signal: AbortSignal,
+  ) => {
+    const type = String(call.type ?? "").trim().toLowerCase();
+    if (type !== "workflow" && type !== "test_flow") return null;
+    if (signal.aborted) {
+      return {
+        allowed: false as const,
+        code: "CANCELLED",
+        message: `${type} 在审批前已取消，未执行。`,
+      };
+    }
+
+    let runContext: WorkflowRunContextSnapshot;
+    try {
+      runContext = authorizeWorkflowToolCall.captureRunContext();
+    } catch (error) {
+      return {
+        allowed: false as const,
+        code: "WORKFLOW_CONTEXT_UNAVAILABLE",
+        message: `无法确认当前会话、项目或安全策略：${
+          error instanceof Error ? error.message : String(error)
+        }。未执行。`,
+      };
+    }
+    const getRunContext = () => authorizeWorkflowToolCall.captureRunContext();
+
+    if (type === "workflow") {
+      if (!workflowExecutor) {
+        return {
+          allowed: false as const,
+          code: "WORKFLOW_UNAVAILABLE",
+          message: "当前宿主尚未接通 Workflow 执行器，未执行。",
+        };
+      }
+      const raw = call as Record<string, unknown>;
+      return prepareWorkflowApproval({
+        call,
+        script: typeof raw.script === "string" ? raw.script : "",
+        ...(raw.args !== undefined
+          ? { args: raw.args as Readonly<Record<string, unknown>> }
+          : {}),
+        workspaceRoot: runContext.workspaceRoot ?? "",
+        executor: workflowExecutor,
+        runContext, getRunContext, initiator: "agent",
+        checkPendingConflict: workflowRuntime.checkPendingConflict,
+      });
+    }
+
+    const parsed = parseTestFlowArgs(call);
+    if (!parsed.allowed) {
+      return {
+        allowed: false as const,
+        code: parsed.code,
+        message: parsed.message,
+      };
+    }
+    const root = runContext.workspaceRoot;
+    if (!root) {
+      return {
+        allowed: false as const,
+        code: "TEST_FLOW_WORKSPACE_REQUIRED",
+        message: "test_flow 只能在已打开的隔离项目内运行，当前没有工作区，未执行。",
+      };
+    }
+    const service = testFlowHost?.resolveService(root);
+    if (!service) {
+      return {
+        allowed: false as const,
+        code: "TEST_FLOW_UNAVAILABLE",
+        message: "当前桌面宿主尚未接通 test_flow 执行器，未执行。",
+      };
+    }
+    return prepareTestFlowApproval({
+      service, request: { ...parsed.command }, workspaceRoot: root,
+      call, runContext, getRunContext, initiator: "agent",
+    });
+  };
 
   const initialSessionId = isTauriRuntime ? generateSessionId(Date.now()) : "session-default";
   const chatOrchestrator = new ChatOrchestrator({
@@ -462,6 +817,7 @@ export function createAppKernel(): AppKernel {
     machineProbe: isTauriRuntime ? (args) => ipc.machine.probeCommand(args) : undefined,
     readSecuritySettings,
     requestApproval: requestApprovalWithNotify,
+    prepareApproval: prepareAgentToolApproval,
     transcriptLoader: isTauriRuntime
       ? createDesktopTranscriptLoader((id) => {
           const state = sessionsStore.getSnapshot();
@@ -497,6 +853,8 @@ export function createAppKernel(): AppKernel {
     },
     onDispose: () => {
       subagentRunner?.cancelAll("orchestrator_disposed");
+      workflowRunRegistry.cancelAll("orchestrator_disposed");
+      testFlowHost?.abortAll();
     },
     wave3Deps: {
       invoke: isTauriRuntime
@@ -517,6 +875,35 @@ export function createAppKernel(): AppKernel {
   });
   store.add(chatOrchestrator);
   resolveHostSessionId = () => chatOrchestrator.getState().sessionId;
+  resolveWorkflowToolContext = () => ({
+    mode: chatOrchestrator.getExecutionMode(),
+    sessionId: chatOrchestrator.getState().sessionId ?? null,
+    workspaceRoot: workspaceStore.getSnapshot().rootPath,
+  });
+  const workflowPanelRuntime: WorkflowPanelRuntimePort = {
+    ...workflowRuntime.panelRuntime,
+    prepareExecution: prepareWorkflowExecution,
+    prepareRun: createWorkflowPanelRunPreparer({
+      freezeRunContext: workflowRuntime.freezeRunContext,
+      getRunContext: workflowRuntime.captureRunContext,
+      trackPendingAbort: workflowRuntime.trackPendingAbort,
+      checkPendingConflict: workflowRuntime.checkPendingConflict,
+      authorize: (call, signal, approvalContext, runContext) =>
+        authorizeWorkflowToolCall(
+          call,
+          signal,
+          undefined,
+          approvalContext,
+          runContext,
+        ),
+      getExecutor: () => workflowExecutor,
+    }),
+    clearRunApproval: (runId) => clearWorkflowRunApproval(runId),
+  };
+  store.add(eventBus.on("session:selected", () => {
+    workflowRunRegistry.cancelAll("session_changed");
+    testFlowHost?.abortAll();
+  }));
   sessionsStore.setActiveSession(chatOrchestrator.getState().sessionId);
   if (isTauriRuntime) store.add(bindSessionPresence(chatOrchestrator, sessionsStore));
 
@@ -629,7 +1016,9 @@ export function createAppKernel(): AppKernel {
       const previousRoot = lastWorkspaceRoot;
       lastWorkspaceRoot = nextRoot;
       const normalized = nextRoot ?? "";
+      workflowRunRegistry.cancelAll("workspace_changed");
       subagentRunner?.cancelAll("workspace_changed");
+      testFlowHost?.abortProject(previousRoot);
       if (previousRoot) {
         editorStore.pruneWorkspaceTabs(previousRoot, nextRoot);
       }
@@ -708,6 +1097,8 @@ export function createAppKernel(): AppKernel {
     subagentRunner,
     workflowFilePort,
     workflowExecutor,
+    workflowPanelRuntime,
+    testFlowPanelExecutor,
     reaStore,
     approvalQueue,
     askUserQueue,

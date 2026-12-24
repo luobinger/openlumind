@@ -2,7 +2,7 @@
  * 终端任务（termtask）状态机分类。
  * - `not_started`（`termtaskStarting: true`）：命令已写入仍存活的 PTY、等待回显；
  *   不是执行失联，不锁死 `RESULT_UNKNOWN`，但 `ok: false`、判 `CHECK_UNAVAILABLE` 且阻止提前宣称完成；
- * - `shell_exited` / `result == null` / 非 `not_started` 的 `completed === false`：
+ * - `recheckRequired` / `shell_exited` / `result == null` / 非 `not_started` 的 `completed === false`：
  *   真正执行失联/异常提前退出，触发 `isExecutionUnknown` -> `RESULT_UNKNOWN`。
  */
 
@@ -18,6 +18,7 @@ export interface TermtaskResultLike {
   readonly stdout?: string;
   readonly stderr?: string;
   readonly cancelled?: boolean;
+  readonly recheckRequired?: boolean;
 }
 
 export type TermtaskClassificationKind = "starting" | "unknown" | "running" | "completed";
@@ -53,6 +54,9 @@ export function isExecutionUnknown(result: TermtaskResultLike | null | undefined
   if (result == null) {
     return true;
   }
+  if (result.recheckRequired === true) {
+    return true;
+  }
   if (result.shellExited === true || result.status === "shell_exited") {
     return true;
   }
@@ -72,7 +76,8 @@ export function normalizeTermtaskResult<T extends TermtaskResultLike>(result: T)
 } {
   const starting = isTermtaskStarting(result);
   const shellExited = result.shellExited === true || result.status === "shell_exited";
-  const ok = starting || shellExited ? false : result.ok === true;
+  const recheckRequired = result.recheckRequired === true;
+  const ok = starting || shellExited || recheckRequired ? false : result.ok === true;
   return {
     ...result,
     termtaskStarting: starting,
@@ -104,6 +109,18 @@ export function classifyTermtaskResult(
       kind: "unknown",
       termtaskStarting: false,
       shellExited: true,
+      ok: false,
+      executionUnknown: true,
+      blocksCompletion: true,
+      checkReason: "RESULT_UNKNOWN",
+    };
+  }
+
+  if (result.recheckRequired === true) {
+    return {
+      kind: "unknown",
+      termtaskStarting: false,
+      shellExited: false,
       ok: false,
       executionUnknown: true,
       blocksCompletion: true,

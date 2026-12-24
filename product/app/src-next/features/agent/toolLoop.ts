@@ -8,6 +8,8 @@
  */
 
 import {
+  applyApprovalContextToSecurityRequest,
+  evaluateEgressGate,
   evaluateSecurityGates,
   type SecurityGateRequest,
 } from "../../core/security";
@@ -18,6 +20,7 @@ import {
   isDocOnlyWrite,
   isWriting,
   keepsEvidence,
+  makeUnknownResultReceipt,
   mutationTargets,
   workspaceMutationFor,
   type AgentToolCall,
@@ -42,6 +45,16 @@ import {
   normalizeAgentToolCall,
 } from "./toolClassification";
 import type {
+  ApprovalRequestContext,
+  ApprovalRequestCorrelation,
+} from "../../core/security/approvalContext";
+import {
+  readPreparedWorkflowMetadata,
+  withNetworkApproval,
+} from "../../core/security/internalCallMetadata";
+import type {
+  ToolApprovalPreparation,
+  ToolAuthorization,
   ToolLoopCall,
   ToolLoopDeps,
   ToolLoopMessage,
@@ -51,6 +64,7 @@ import type {
 export type {
   ModelTurnOutput,
   ModelTurnProvider,
+  ToolApprovalPreparation,
   ToolAuthorization,
   ToolLoopCall,
   ToolLoopDeps,
@@ -175,8 +189,9 @@ function buildSecurityRequest(
   deps: ToolLoopDeps,
   blockedReason: string | null,
   profile: CallGateProfile = profileToolCall(call),
+  approvalContext?: ApprovalRequestContext,
 ): SecurityGateRequest {
-  return {
+  return applyApprovalContextToSecurityRequest({
     toolType: call.type,
     command: profile.command,
     targets: [...profile.targets],
@@ -192,7 +207,34 @@ function buildSecurityRequest(
     blockedReason,
     // 非本机出网按既有设计进入审批回调；本机/私网由 egress gate 自行裁决。
     requireEgressApproval: true,
-  };
+  }, approvalContext);
+}
+
+function hasPublicNetworkTarget(request: SecurityGateRequest): boolean {
+  const urls = [
+    request.url,
+    ...(request.urls ?? []),
+  ].filter(
+    (value): value is string =>
+      typeof value === "string" && value.trim().length > 0,
+  );
+  return urls.some((url) => {
+    const decision = evaluateEgressGate({
+      url,
+      payload: request.payload,
+      requireEgressApproval: true,
+    });
+    return (
+      decision.reason === "NON_LOCAL_EGRESS_REQUIRES_APPROVAL" ||
+      decision.reason === "NON_LOCAL_EGRESS_ALLOWED"
+    );
+  });
+}
+
+function replyWasAttempted(reply: ReceiptLike | null | undefined): boolean | undefined {
+  if (!reply) return undefined;
+  if (reply.mutated === true || Number(reply.changedFiles) > 0 || reply.recheckRequired === true) return true;
+  return reply.attempted !== false && reply.failure?.attempted !== false;
 }
 
 /**
@@ -460,11 +502,10 @@ export async function runToolLoop(
         }
 
         const blockedReason = deps.ledger.blockedReason();
-        const gateProfile = profileToolCall(call);
-        const readOnly = gateProfile.isReadOnly;
+        const baseProfile = profileToolCall(call);
 
         // 阻塞态 fail-closed 拦截写入/命令/脚本，放行只读查询。
-        if (blockedReason && !readOnly) {
+        if (blockedReason && !baseProfile.isReadOnly) {
           const denied = makeDeniedReceipt(
             rawCall.id,
             rawCall.name,
@@ -482,7 +523,116 @@ export async function runToolLoop(
           continue;
         }
 
-        const securityRequest = buildSecurityRequest(call, deps, blockedReason, gateProfile);
+        // 预检必须早于安全门禁：已保存流程的 shell 命令和 URL 不在顶层参数里。
+        // 同一结果还会传给后续审批与确认后复核，避免重复读取或确认对象漂移。
+        let approvalPreparation: ToolApprovalPreparation | null | undefined;
+        if (deps.prepareApproval) {
+          try {
+            approvalPreparation = await deps.prepareApproval(
+              call,
+              scope.signal,
+            );
+          } catch {
+            approvalPreparation = {
+              allowed: false,
+              code: "APPROVAL_PREPARATION_FAILED",
+              message: "执行前校验失败，未执行该操作。",
+            };
+          }
+          if (isStaleOrAborted()) {
+            const cancelled = makeCancelledReceipt(
+              rawCall.id,
+              rawCall.name,
+              rawCall.args,
+              false,
+            );
+            receipts.push(cancelled);
+            return {
+              outcome: "cancelled",
+              text: lastText,
+              rounds,
+              generation,
+              gate: deps.ledger.evaluateCompletionGate(),
+              receipts,
+              history,
+            };
+          }
+          if (approvalPreparation && !approvalPreparation.allowed) {
+            const denied = makeDeniedReceipt(
+              rawCall.id,
+              rawCall.name,
+              rawCall.args,
+              approvalPreparation.code,
+              approvalPreparation.message,
+            );
+            receipts.push(denied);
+            history.push({
+              role: "tool",
+              toolCallId: rawCall.id,
+              toolName: rawCall.name,
+              receipt: denied,
+            });
+            continue;
+          }
+        }
+        const approvalContext =
+          approvalPreparation?.allowed
+            ? approvalPreparation.approvalContext
+            : undefined;
+        const preparedWorkflow = readPreparedWorkflowMetadata(call);
+        const preparedRunId =
+          preparedWorkflow?.runId ??
+          (approvalPreparation?.allowed &&
+          typeof approvalPreparation.runId === "string" &&
+          approvalPreparation.runId.trim()
+            ? approvalPreparation.runId.trim()
+            : undefined);
+        const preparedStepId =
+          String(call.type ?? "").trim().toLowerCase() || "tool";
+        const approvalCorrelation: ApprovalRequestCorrelation | undefined =
+          preparedRunId
+            ? {
+                runId: preparedRunId,
+                stepId: preparedStepId,
+                stepOperationId: `${preparedRunId}:${preparedStepId}:attempt:1`,
+                attempt: 1,
+              }
+            : undefined;
+        const securityRequest = buildSecurityRequest(
+          call,
+          deps,
+          blockedReason,
+          baseProfile,
+          approvalContext,
+        );
+        const gateProfile: CallGateProfile = {
+          ...baseProfile,
+          ...(securityRequest.command !== undefined
+            ? { command: securityRequest.command }
+            : {}),
+          targets: securityRequest.targets ?? baseProfile.targets,
+          urls: securityRequest.urls ?? baseProfile.urls,
+          isWrite: securityRequest.isWrite === true,
+          isReadOnly: securityRequest.isReadOnly === true,
+        };
+        // 预检可能把表面只读的调用展开成命令、外网或写入；再次执行阻塞态检查。
+        if (blockedReason && !gateProfile.isReadOnly) {
+          const denied = makeDeniedReceipt(
+            rawCall.id,
+            rawCall.name,
+            rawCall.args,
+            blockedReason,
+            `Execution blocked by ${blockedReason}; only read-only queries are permitted.`,
+          );
+          receipts.push(denied);
+          history.push({
+            role: "tool",
+            toolCallId: rawCall.id,
+            toolName: rawCall.name,
+            receipt: denied,
+          });
+          continue;
+        }
         let gateDecision = gateFn(securityRequest);
         if (gateDecision.action !== "deny" && deps.policyGate) {
           try {
@@ -552,6 +702,7 @@ export async function runToolLoop(
           }
         }
 
+        let approvedForDispatch = false;
         if (gateDecision.action === "require_approval") {
           const autoBlocked = denialGuard.checkBlocked(call, gateDecision, gateProfile);
           if (autoBlocked.blocked) {
@@ -573,7 +724,13 @@ export async function runToolLoop(
             continue;
           }
           const approved = deps.requestApproval
-            ? await deps.requestApproval(call, gateDecision, scope.signal)
+            ? await deps.requestApproval(
+                call,
+                gateDecision,
+                scope.signal,
+                approvalCorrelation,
+                approvalContext,
+              )
             : false;
           if (isStaleOrAborted()) {
             const cancelled = makeCancelledReceipt(rawCall.id, rawCall.name, rawCall.args, false);
@@ -612,25 +769,34 @@ export async function runToolLoop(
             continue;
           }
           denialGuard.recordApproved();
-          roundActiveProgress = true;
+          approvedForDispatch = true;
         }
 
-        roundActiveProgress = true;
-        const write = isWriting(call);
-        riskBlockCount = 0;
-        const command = isCommand(call);
-        const contentWrite = write && !keepsEvidence(call);
-        if (contentWrite || command || call.type === "workflow") {
-          await ensureArtifactBaseline();
-        }
-
-        const ticket = deps.ledger.start();
-        let rawReply: ReceiptLike | null | undefined;
-        try {
-          rawReply = await deps.dispatch(call, scope.signal, rawCall.id);
-        } catch (error) {
+        // 即使门禁自动放行，也要在真实分发前确认预检对象未漂移，关闭 auto 模式 TOCTOU。
+        if (
+          approvalPreparation?.allowed &&
+          approvalPreparation.beforeDispatch
+        ) {
+          let recheck: ToolAuthorization;
+          try {
+            recheck = await approvalPreparation.beforeDispatch(
+              scope.signal,
+              approvedForDispatch,
+            );
+          } catch {
+            recheck = {
+              allowed: false,
+              code: "APPROVAL_CONTEXT_CHANGED",
+              message: "执行前无法复核操作内容，旧确认已失效，未执行。",
+            };
+          }
           if (isStaleOrAborted()) {
-            const cancelled = makeCancelledReceipt(rawCall.id, rawCall.name, rawCall.args, true);
+            const cancelled = makeCancelledReceipt(
+              rawCall.id,
+              rawCall.name,
+              rawCall.args,
+              false,
+            );
             receipts.push(cancelled);
             return {
               outcome: "cancelled",
@@ -642,11 +808,125 @@ export async function runToolLoop(
               history,
             };
           }
-          if (write || command) {
+          if (!recheck.allowed) {
+            const denied = makeDeniedReceipt(
+              rawCall.id,
+              rawCall.name,
+              rawCall.args,
+              recheck.code,
+              recheck.message,
+            );
+            receipts.push(denied);
+            history.push({
+              role: "tool",
+              toolCallId: rawCall.id,
+              toolName: rawCall.name,
+              receipt: denied,
+            });
+            continue;
+          }
+        }
+        roundActiveProgress = true;
+        const write = isWriting(call);
+        riskBlockCount = 0;
+        const command = isCommand(call);
+        const effect = !gateProfile.isReadOnly;
+        const contentWrite = write && !keepsEvidence(call);
+        if (contentWrite || command || call.type === "workflow") {
+          await ensureArtifactBaseline();
+        }
+
+        const ticket = deps.ledger.start();
+        const dispatchCall =
+          approvedForDispatch && hasPublicNetworkTarget(securityRequest)
+            ? withNetworkApproval(call, true)
+            : call;
+        let rawReply: ReceiptLike | null | undefined;
+        try {
+          rawReply = await deps.dispatch(dispatchCall, scope.signal, rawCall.id);
+        } catch (error) {
+          const errMsg = error instanceof Error ? error.message : String(error);
+          if (isStaleOrAborted()) {
+            if (effect && !deps.isSupersededTurn?.()) {
+              deps.ledger.changed();
+              deps.ledger.block("RESULT_UNKNOWN");
+              const cancelled = makeUnknownResultReceipt(
+                rawCall.id,
+                rawCall.name,
+                rawCall.args,
+                {
+                  attempted: true,
+                  mutated: true,
+                  cancelled: true,
+                  ok: false,
+                  content: errMsg,
+                  failure: {
+                    attempted: true,
+                    code: "EXECUTION_ERROR",
+                    message: errMsg,
+                  },
+                },
+                { cancelled: true, raw: error },
+              );
+              receipts.push(cancelled);
+              return {
+                outcome: "cancelled",
+                text: lastText,
+                rounds,
+                generation,
+                gate: deps.ledger.evaluateCompletionGate(),
+                receipts,
+                history,
+              };
+            }
+            const cancelled = makeCancelledReceipt(
+              rawCall.id,
+              rawCall.name,
+              rawCall.args,
+              true,
+              errMsg,
+              { raw: error },
+            );
+            receipts.push(cancelled);
+            return {
+              outcome: "cancelled",
+              text: lastText,
+              rounds,
+              generation,
+              gate: deps.ledger.evaluateCompletionGate(),
+              receipts,
+              history,
+            };
+          }
+          if (effect) {
             deps.ledger.changed();
             deps.ledger.block("RESULT_UNKNOWN");
+            const unknownReceipt = makeUnknownResultReceipt(
+              rawCall.id,
+              rawCall.name,
+              rawCall.args,
+              {
+                attempted: true,
+                mutated: true,
+                ok: false,
+                content: errMsg,
+                failure: {
+                  attempted: true,
+                  code: "EXECUTION_ERROR",
+                  message: errMsg,
+                },
+              },
+              { mutated: true, raw: error },
+            );
+            receipts.push(unknownReceipt);
+            history.push({
+              role: "tool",
+              toolCallId: rawCall.id,
+              toolName: rawCall.name,
+              receipt: unknownReceipt,
+            });
+            continue;
           }
-          const errMsg = error instanceof Error ? error.message : String(error);
           const failedReceipt: ToolReceipt = {
             operationId: rawCall.id,
             toolName: rawCall.name,
@@ -658,6 +938,7 @@ export async function runToolLoop(
             firstError: extractFirstActionableError(errMsg),
             content: errMsg,
             failure: { attempted: true, code: "EXECUTION_ERROR", message: errMsg },
+            raw: error,
           };
           receipts.push(failedReceipt);
           history.push({
@@ -670,8 +951,55 @@ export async function runToolLoop(
         }
 
         if (isStaleOrAborted()) {
-          // 旧代际取消后晚到的结果不得污染账本。
-          const cancelled = makeCancelledReceipt(rawCall.id, rawCall.name, rawCall.args, true);
+          const replyAttempted = replyWasAttempted(rawReply) ?? true;
+          const reportedMutation =
+            rawReply?.mutated === true || Number(rawReply?.changedFiles) > 0;
+          if (effect && !deps.isSupersededTurn?.() && (replyAttempted || reportedMutation)) {
+            deps.ledger.changed();
+            deps.ledger.block("RESULT_UNKNOWN");
+            const cancelled = makeUnknownResultReceipt(
+              rawCall.id,
+              rawCall.name,
+              rawCall.args,
+              rawReply,
+              { attempted: true, mutated: true, cancelled: true },
+            );
+            receipts.push(cancelled);
+            return {
+              outcome: "cancelled",
+              text: lastText,
+              rounds,
+              generation,
+              gate: deps.ledger.evaluateCompletionGate(),
+              receipts,
+              history,
+            };
+          }
+          const cancelled = makeCancelledReceipt(
+            rawCall.id,
+            rawCall.name,
+            rawCall.args,
+            replyAttempted,
+            String(
+              rawReply?.content ??
+                rawReply?.combined ??
+                rawReply?.stdout ??
+                rawReply?.stderr ??
+                "",
+            ),
+            {
+              mutated: reportedMutation,
+              recheckRequired: rawReply?.recheckRequired === true,
+              ...(rawReply?.changedFiles !== undefined
+                ? { changedFiles: rawReply.changedFiles }
+                : {}),
+              ...(rawReply?.mutatedPaths?.length
+                ? { mutatedPaths: [...rawReply.mutatedPaths] }
+                : {}),
+              ...(rawReply?.fileSummary ? { fileSummary: rawReply.fileSummary } : {}),
+              ...(rawReply ? { raw: rawReply } : {}),
+            },
+          );
           receipts.push(cancelled);
           return {
             outcome: "cancelled",
@@ -684,26 +1012,26 @@ export async function runToolLoop(
           };
         }
 
-        const effect = write || command || call.type === "workflow";
         const background = command && rawReply?.running === true;
         const starting = command && isTermtaskStarting(rawReply);
+        const replyAttempted = replyWasAttempted(rawReply) ?? true;
+        // 明确的回退回执已给出恢复结果和待重验范围，属于可核查的已知变更；
+        // 不能与“已分发但结果失联”的通用 recheckRequired 混为一谈。
+        const explicitRollback = rawReply?.rolledBack === true;
+        const executionIsUnknown =
+          !explicitRollback &&
+          (rawReply?.recheckRequired === true ||
+            (!background && isExecutionUnknown(rawReply)));
 
-        if (effect && !background && isExecutionUnknown(rawReply)) {
+        if (effect && replyAttempted && executionIsUnknown) {
           deps.ledger.changed();
           deps.ledger.block("RESULT_UNKNOWN");
-          const unknownReceipt: ToolReceipt = {
-            operationId: rawCall.id,
-            toolName: rawCall.name,
-            status: "failed",
-            attempted: true,
-            ok: false,
-            mutated: rawReply?.mutated === true || Number(rawReply?.changedFiles) > 0,
-            argsSummary: summarizeToolArgs(rawCall.args),
-            firstError: "RESULT_UNKNOWN",
-            content: String(rawReply?.content ?? "[RESULT_UNKNOWN] Execution result unknown."),
-            failure: { attempted: true, code: "RESULT_UNKNOWN" },
-            shellExited: rawReply?.shellExited,
-          };
+          const unknownReceipt = makeUnknownResultReceipt(
+            rawCall.id,
+            rawCall.name,
+            rawCall.args,
+            rawReply,
+          );
           receipts.push(unknownReceipt);
           history.push({
             role: "tool",
@@ -720,7 +1048,12 @@ export async function runToolLoop(
 
         const targets = mutationTargets(call);
         const check = inspectReceipt(call, rawReply, deps.root);
-        let ok = !starting && rawReply?.ok !== false && !rawReply?.failure && !check?.reason;
+        let ok =
+          !starting &&
+          replyAttempted &&
+          rawReply?.ok !== false &&
+          !rawReply?.failure &&
+          !check?.reason;
         // 宿主可能只给出 status 或 cancelled。拒绝、未执行和取消优先于稀疏回执中的默认成功。
         const workspaceRead = isSearch || isWorkspaceReadTool(call.type);
         if (workspaceRead) {
@@ -732,7 +1065,8 @@ export async function runToolLoop(
           ok = ok && rawReply?.ok === true && rawReply.status === "executed" &&
             rawReply.attempted === true && !rawReply.cancelled;
         }
-        const recheckRequired = rawReply?.recheckRequired === true;
+        const reportedRecheckRequired = rawReply?.recheckRequired === true;
+        const recheckRequired = replyAttempted && reportedRecheckRequired;
         let mutated =
           rawReply?.mutated === true ||
           Number(rawReply?.changedFiles) > 0 ||
@@ -805,7 +1139,7 @@ export async function runToolLoop(
           completed: rawReply?.completed,
           truncated: rawReply?.truncated,
           ...(ok && TEXT_READ_TOOL_TYPES.has(call.type) && rawReply?.readPage ? { readPage: rawReply.readPage } : {}),
-          recheckRequired,
+          recheckRequired: reportedRecheckRequired,
           ...(dispatchFailure ? { failure: dispatchFailure } : {}),
           raw: rawReply,
         };

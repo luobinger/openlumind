@@ -25,6 +25,8 @@ import { validateAgentTaskArgs } from "./agentTaskStore";
 import { parseAskUserArgs } from "./askUserTool";
 import { parseListDirArgs } from "./listDirTool";
 import { validateKnowledgeSearchArgs } from "./knowledgeSearchTool";
+import { checkWorkflowCapability } from "./workflowToolCapability";
+import { checkTestFlowCapability, TEST_FLOW_ACTIONS } from "./testFlowToolCapability";
 import { parseReadRange } from "./readFilePage";
 import { parseSearchArgs } from "./projectSearch";
 import { mcpSchema, selectMcpWindow, searchToolsSchema, type DynamicMcpToolSpec } from "./toolSearch";
@@ -54,7 +56,6 @@ import {
   terminalTaskAction,
   terminalWriteData,
 } from "./toolClassification";
-
 export type ToolContractStatus = "complete" | "partial" | "missing";
 
 export interface ToolContractEntry {
@@ -148,6 +149,8 @@ export const WIRED_TOOL_CONTRACTS: Readonly<Record<string, ToolContractEntry>> =
   },
   enter_plan_mode: { name: "enter_plan_mode", status: "complete", gaps: [] },
   exit_plan_mode: { name: "exit_plan_mode", status: "complete", planReadOnly: true, gaps: [] },
+  workflow: { name: "workflow", status: "partial", gaps: ["仅接通声明式 JSON/YAML 步骤；原生 JS、阶段、并行与变量模板未实现", "args 仅可供 when 条件读取，不插值 command/prompt/template"] },
+  test_flow: { name: "test_flow", status: "partial", actions: TEST_FLOW_ACTIONS, gaps: ["app/device/dir/gif 与原生驱动式步骤未接通，调用前明确拒绝", "只接真实宿主执行端口；缺宿主、运行失败或清理失败如实返回"] },
   download_file: { name: "download_file", status: "partial", gaps: ["unpack 未映射：仅下载至工作区新文件（Rust PublicOnly SSRF 防护、200MB 上限、拒绝覆盖），不自动解压"] },
   edit_file: {
     name: "edit_file",
@@ -652,6 +655,7 @@ const IMPLEMENTED_TOOL_NAMES: ReadonlySet<string> = new Set([
   "cmd", "bash", "pwsh", "run_cmd", "run_command", "shell", "exec_command", "task_run_capture",
   "web_search", "web_fetch", "download_file", "run_subagent", "subagent", "machine", "probe_env", "worktree", ...EXTRA_CATALOG_TOOL_NAMES,
   "agent_artifact_probe", "search_tools",
+  "workflow", "test_flow",
   // 新增优先接通项
   "terminal", "fs", "mcp_server", "git", "lsp", "update_plan", "enter_plan_mode", "exit_plan_mode",
   ...AGENT_TASK_TOOL_NAMES,
@@ -1144,6 +1148,8 @@ export function checkToolCapability(
   if (type === "probe_env") return checkProbeEnv(normalized, context);
   if (type === "download_file") return checkDownloadFile(normalized, context);
   if (EXTRA_CATALOG_TOOL_NAMES.has(type)) return checkExtraCatalogTool(type, normalized, context.gatewayMode);
+  if (type === "workflow") return checkWorkflowCapability(normalized, context.gatewayMode);
+  if (type === "test_flow") return checkTestFlowCapability(normalized, context.gatewayMode);
   if (type === "lsp") return checkLsp(normalized);
   if (type === "enter_plan_mode" || type === "exit_plan_mode") {
     const exit = type === "exit_plan_mode";

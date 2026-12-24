@@ -35,6 +35,19 @@ const { parseWorkflowDefinition } = await import(
 const { runWorkflowDefinition } = await import(
   "../src-next/features/workflow/workflowRunner.ts"
 );
+const { createDurableWorkflowJournalPort } = await import(
+  "../src-next/features/workflow/workflowJournal.ts"
+);
+
+function memoryJournal() {
+  let state;
+  return createDurableWorkflowJournalPort({
+    load: () => state,
+    save: (next) => {
+      state = structuredClone(next);
+    },
+  });
+}
 
 function createFakeSearchIpc(overrides = {}) {
   return {
@@ -748,7 +761,19 @@ describe("features/workflow: zero fake execution, real YAML loader & desktop exe
         "    needs: [s2]",
       ].join("\n"),
     );
-    const okRes = await runWorkflowDefinition(okDef, { executeStep: executor });
+    const blockedWithoutJournal = await runWorkflowDefinition(okDef, {
+      executeStep: executor,
+    });
+    assert.equal(blockedWithoutJournal.ok, false);
+    assert.equal(blockedWithoutJournal.code, "WORKFLOW_JOURNAL_UNAVAILABLE");
+    assert.equal(blockedWithoutJournal.receipts[0].status, "blocked");
+    assert.equal(blockedWithoutJournal.receipts[0].attempted, false);
+    assert.deepEqual(ranCommands, []);
+
+    const okRes = await runWorkflowDefinition(okDef, {
+      executeStep: executor,
+      journal: memoryJournal(),
+    });
     assert.equal(okRes.ok, true);
     assert.equal(okRes.receipts[0].exitCode, 0);
     assert.equal(okRes.receipts[0].output.output, "ran:echo hi");
@@ -769,7 +794,10 @@ describe("features/workflow: zero fake execution, real YAML loader & desktop exe
         '    command: "should-not-run"',
       ].join("\n"),
     );
-    const failRes = await runWorkflowDefinition(failDef, { executeStep: executor });
+    const failRes = await runWorkflowDefinition(failDef, {
+      executeStep: executor,
+      journal: memoryJournal(),
+    });
     assert.equal(failRes.ok, false);
     assert.equal(failRes.receipts[0].status, "failed");
     assert.equal(failRes.receipts[0].exitCode, 2);

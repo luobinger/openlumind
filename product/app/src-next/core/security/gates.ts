@@ -699,6 +699,9 @@ export interface SecurityGateRequest {
   readonly toolType: string;
   readonly command?: string;
   readonly targets?: readonly string[];
+  /** 预检阶段确认的写入范围；不替代目标路径门禁，供宿主策略统一审阅。 */
+  readonly writeScope?: readonly string[];
+  readonly writeScopeExplicit?: boolean;
   readonly workspaceRoots?: readonly string[];
   readonly url?: string;
   /** 一次调用可能携带多个地址（浏览器/嵌套 MCP 参数），全部必须经过出网门禁。 */

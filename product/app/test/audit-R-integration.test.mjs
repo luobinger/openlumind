@@ -596,6 +596,10 @@ function nominalCall(name, action) {
   if (name === "task_create") Object.assign(call, { subject: "fixture", description: "fixture" });
   if (name === "task_get") call.taskId = "fixture-task";
   if (name === "task_update") Object.assign(call, { taskId: "fixture-task", status: "completed" });
+  if (name === "workflow") {
+    call.script = JSON.stringify({ name: "fixture", steps: [{ id: "report", kind: "report" }] });
+  }
+  if (name === "test_flow") call.action = "list";
   return call;
 }
 
@@ -646,7 +650,7 @@ test("R gateway declarations: Next real requests yield the same wired tool contr
   for (const wire of WIRES) {
     const agent = toolMap("agentDefault", wire);
     assert.deepEqual(sorted(Object.keys(agent)), sorted(EXPECTED_AGENT));
-    assert.equal(Object.keys(agent).length, 45, "44 个静态工具 + 默认开启的 advisor");
+    assert.equal(Object.keys(agent).length, 47, "46 个静态工具 + 默认开启的 advisor");
     assert.ok(agent.advisor, "默认设置下发 advisor");
     assert.equal(GATEWAY_RESULT.agentDefault[wire].auto, true);
 

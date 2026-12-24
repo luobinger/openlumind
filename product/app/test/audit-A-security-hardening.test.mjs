@@ -30,6 +30,7 @@ function createSandboxProbePorts() {
           combined: "ok",
           cancelled: false,
           timedOut: false,
+          sandbox: "seatbelt",
           sandboxDenied: false,
           sandboxBroken: false,
         };
