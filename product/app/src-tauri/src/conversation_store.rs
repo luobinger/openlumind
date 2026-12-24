@@ -888,7 +888,7 @@ fn decode_snapshot(payload: String, expected_checksum: String) -> Option<Value> 
     serde_json::from_str(&plain).ok()
 }
 
-async fn upsert_session_tx(
+pub(crate) async fn upsert_session_tx(
     tx: &mut Transaction<'_, Sqlite>,
     session: &Value,
     is_closed: bool,
@@ -3260,6 +3260,17 @@ pub(crate) async fn delete_session(
     .execute(&mut *tx)
     .await
     .map_err(|error| format!("conversation delete tombstone write failed: {error}"))?;
+    // 级联删除会抹去尚未核查的副作用，换会话即可重复执行。
+    let has_runs: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='agent_runs')"
+    ).fetch_one(&mut *tx).await.map_err(|e| e.to_string())?;
+    if has_runs {
+        let pending: i64 = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM agent_runs r JOIN agent_steps s ON s.run_id=r.run_id
+              WHERE r.session_id=? AND substr(r.run_id,1,3)='wf_' AND s.state IN ('intent','unknown'))"
+        ).bind(id).fetch_one(&mut *tx).await.map_err(|e| e.to_string())?;
+        if pending != 0 { return Err("RESULT_UNKNOWN: 请先核查未决操作".into()); }
+    }
     // 清单表没有外键（它可能先于首条转录写入），删除会话时显式级联。
     sqlx::query("DELETE FROM conversation_checklist_steps WHERE session_id = ?")
         .bind(id)

@@ -16,13 +16,16 @@
 //!
 //! This is **write confinement**, deliberately, not a full jail:
 //!
-//!   * WRITES are denied everywhere except the workspace, temp dirs, and a curated set of
-//!     package-manager caches. That is what stops persistence — shell rc files, LaunchAgents,
-//!     ssh `authorized_keys`, another repo's git hooks — and destructive writes outside the
-//!     project.
+//!   * WRITES are denied everywhere except the workspace (or its explicit `write_scope`
+//!     subdirectories), temp dirs, and a curated set of package-manager caches. That is what
+//!     stops persistence — shell rc files, LaunchAgents, ssh `authorized_keys`, another repo's
+//!     git hooks — and destructive writes outside the project.
 //!   * READS stay open. Confining them breaks git-over-ssh (`~/.ssh`), toolchains, and
 //!     compilers in ways that would get the sandbox switched off, which is strictly worse
 //!     than a narrower sandbox that stays on.
+//!   * On Linux, mandatory capture checks pre-existing project hard links before launch.
+//!     Shared caches, temporary directories outside the project and concurrent namespace
+//!     changes are not covered by this check. Other launch paths do not enforce it.
 //!   * NETWORK stays open. Egress filtering needs a proxy with a domain allowlist; that is a
 //!     separate piece of work and is the natural follow-on, because without it a sandboxed
 //!     command can still exfiltrate anything it can read.
@@ -33,13 +36,16 @@
 //!
 //! # Failure posture
 //!
-//! Every entry point degrades to "no sandbox" rather than "no command". A missing
-//! `sandbox-exec`, an unusable `bwrap`, an unresolvable workspace path — all return `None`
-//! and the caller runs the command unconfined, exactly as it did before this module existed.
-//! Silently refusing to run commands would be a far worse regression than the status quo, and
-//! the caller reports which mode was used so the UI never implies protection it did not get.
+//! `wrap` / `wrap_with_options` / `wrap_interactive` retain their historical `Option` return for
+//! callers that explicitly allow an unconfined fallback. Mandatory agent command capture uses
+//! [`wrap_with_options_verified`]: it validates the exact policy, runs a harmless probe through
+//! the same launcher and profile, and returns an error on any failure so the caller can refuse
+//! before starting the user's command.
 
 use std::path::{Path, PathBuf};
+
+#[cfg(any(target_os = "linux", all(test, unix)))]
+mod project_links;
 
 /// A command rewritten to run under OS confinement.
 #[derive(Debug, Clone)]
@@ -52,13 +58,18 @@ pub struct SandboxPlan {
     pub kind: &'static str,
 }
 
-/// 沙箱附加隔离策略：Lockdown 断网与 Core-Zone 内核级禁读写路径。
+/// 沙箱附加隔离策略：Lockdown 断网、Core-Zone 禁读写与工作区写入范围。
 #[derive(Debug, Clone, Default)]
 pub struct SandboxOptions {
     /// Lockdown 模式：禁止命令及子进程访问外部网络（fail-closed 由调用方保证）。
     pub no_network: bool,
     /// 核心区禁读写路径列表：在内核层同时拒绝 `file-read*` 与 `file-write*`。
     pub core_deny: Vec<PathBuf>,
+    /// 可选的工作区相对可写目录列表。
+    ///
+    /// `None` 保持旧语义，整个工作区可写；`Some([])` 表示工作区内不授予任何可写目录；
+    /// `Some(paths)` 时每个目录都会在构造计划前解析并校验必须位于工作区真实路径内。
+    pub write_scope: Option<Vec<PathBuf>>,
 }
 
 /// Directories every sandboxed command may write to regardless of workspace, because the
@@ -171,17 +182,15 @@ fn too_broad_for_write_root(p: &Path) -> bool {
     )
 }
 
-/// Every directory a sandboxed command may write to.
-fn writable_roots(workspace: &Path, extra: &[PathBuf]) -> Vec<PathBuf> {
+fn sort_and_dedup(mut roots: Vec<PathBuf>) -> Vec<PathBuf> {
+    roots.sort();
+    roots.dedup();
+    roots
+}
+
+/// Writable roots shared by legacy workspace-wide confinement and scoped confinement.
+fn shared_writable_roots(extra: &[PathBuf]) -> Vec<PathBuf> {
     let mut roots: Vec<PathBuf> = Vec::new();
-    // A too-broad workspace is dropped rather than making the whole plan bail out: the command
-    // still runs confined (tmp + caches writable, credentials and autostart denied) and a write
-    // it genuinely needed fails visibly with EPERM. Bailing out would run it with no confinement
-    // at all, which is the strictly worse of the two.
-    let ws = real(workspace);
-    if !too_broad_for_write_root(&ws) {
-        roots.push(ws);
-    }
     roots.push(real(&std::env::temp_dir()));
     for fixed in ["/tmp", "/private/tmp", "/var/folders", "/private/var/folders"] {
         let p = PathBuf::from(fixed);
@@ -202,9 +211,123 @@ fn writable_roots(workspace: &Path, extra: &[PathBuf]) -> Vec<PathBuf> {
             roots.push(p);
         }
     }
-    roots.sort();
-    roots.dedup();
-    roots
+    sort_and_dedup(roots)
+}
+
+/// Every directory a legacy (unscoped) sandboxed command may write to.
+fn writable_roots(workspace: &Path, extra: &[PathBuf]) -> Vec<PathBuf> {
+    let mut roots: Vec<PathBuf> = Vec::new();
+    // A too-broad workspace is dropped rather than making the whole plan bail out: the command
+    // still runs confined (tmp + caches writable, credentials and autostart denied) and a write
+    // it genuinely needed fails visibly with EPERM. Bailing out would run it with no confinement
+    // at all, which is the strictly worse of the two.
+    let ws = real(workspace);
+    if !too_broad_for_write_root(&ws) {
+        roots.push(ws);
+    }
+    roots.extend(shared_writable_roots(extra));
+    sort_and_dedup(roots)
+}
+
+/// Validate one host-supplied `writeScope` entry before joining it to the canonical workspace.
+pub(crate) fn normalize_write_scope_entry(raw: &Path) -> Result<PathBuf, String> {
+    let raw_text = raw
+        .to_str()
+        .ok_or_else(|| "writeScope 路径必须是 UTF-8 文本".to_string())?;
+    let mut normalized = raw_text.trim().replace('\\', "/");
+    if let Some(stripped) = normalized.strip_prefix("./") {
+        normalized = stripped.to_string();
+    }
+    while normalized.ends_with('/') {
+        normalized.pop();
+    }
+    if normalized.is_empty() {
+        return Err("writeScope 不允许空路径".into());
+    }
+    if normalized.starts_with('/') {
+        return Err(format!("writeScope 禁止绝对路径：{raw_text}"));
+    }
+    if normalized
+        .chars()
+        .any(|c| c.is_control() || matches!(c, ':' | '*' | '?'))
+    {
+        return Err(format!(
+            "writeScope 包含非法字符或通配符：{raw_text}"
+        ));
+    }
+    let mut relative = PathBuf::new();
+    for segment in normalized.split('/') {
+        if segment.is_empty() || segment == "." || segment == ".." {
+            return Err(format!(
+                "writeScope 禁止路径逃逸、当前目录或空段：{raw_text}"
+            ));
+        }
+        relative.push(segment);
+    }
+    if relative.as_os_str().is_empty() {
+        return Err("writeScope 不允许空路径".into());
+    }
+    Ok(relative)
+}
+
+/// Resolve host-supplied relative directories and prove every canonical target stays inside the
+/// workspace. Symlinks are resolved before the containment check, so a link inside the project
+/// cannot silently widen the policy to `$HOME` or a sibling repository.
+fn resolve_write_scope(workspace: &Path, raw_scope: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
+    let workspace = std::fs::canonicalize(workspace)
+        .map_err(|e| format!("无法解析工作区真实路径：{e}"))?;
+    let mut resolved = Vec::with_capacity(raw_scope.len());
+    for raw in raw_scope {
+        let relative = normalize_write_scope_entry(raw)?;
+        let candidate = workspace.join(&relative);
+        let canonical = std::fs::canonicalize(&candidate)
+            .map_err(|e| format!("writeScope 目录不存在或无法解析「{}」：{e}", raw.display()))?;
+        if !canonical.is_dir() {
+            return Err(format!(
+                "writeScope 必须是目录：「{}」不是目录",
+                raw.display()
+            ));
+        }
+        if !canonical.starts_with(&workspace) {
+            return Err(format!(
+                "writeScope 越出工作区：「{}」解析到「{}」，工作区为「{}」",
+                raw.display(),
+                canonical.display(),
+                workspace.display()
+            ));
+        }
+        if canonical == workspace {
+            return Err(format!(
+                "writeScope 不能通过符号链接重新放开整个工作区：「{}」",
+                raw.display()
+            ));
+        }
+        if too_broad_for_write_root(&canonical) {
+            return Err(format!(
+                "writeScope 目录范围过宽，拒绝启用：「{}」",
+                canonical.display()
+            ));
+        }
+        resolved.push(canonical);
+    }
+    resolved.sort();
+    resolved.dedup();
+    // If both `src` and `src/sub` are listed, the parent already grants the child.
+    let all = resolved.clone();
+    resolved.retain(|root| {
+        !all.iter()
+            .any(|parent| parent != root && root.starts_with(parent))
+    });
+    Ok(resolved)
+}
+
+/// Scoped confinement replaces the default workspace write root with the validated directories.
+/// Temp/cache/extra roots remain for toolchains; the caller separately carves the workspace root
+/// back out when one of those broader roots happens to contain it.
+fn writable_roots_with_scope(extra: &[PathBuf], write_scope: &[PathBuf]) -> Vec<PathBuf> {
+    let mut roots = shared_writable_roots(extra);
+    roots.extend(write_scope.iter().cloned());
+    sort_and_dedup(roots)
 }
 
 /// Paths carved back out of the writable set (see `HOME_DENY_RELATIVE`).
@@ -246,6 +369,15 @@ fn seatbelt_profile(writable: &[PathBuf]) -> String {
 }
 
 fn seatbelt_profile_with_options(writable: &[PathBuf], opts: &SandboxOptions) -> String {
+    seatbelt_profile_for_policy(writable, None, &[], opts)
+}
+
+fn seatbelt_profile_for_policy(
+    writable: &[PathBuf],
+    carve_workspace: Option<&Path>,
+    write_scope: &[PathBuf],
+    opts: &SandboxOptions,
+) -> String {
     let mut profile = String::from("(version 1)\n(allow default)\n(deny file-write*)\n(allow file-write*\n");
     for root in writable {
         profile.push_str(&format!("  (subpath \"{}\")\n", escape_sbpl(root)));
@@ -269,6 +401,24 @@ fn seatbelt_profile_with_options(writable: &[PathBuf], opts: &SandboxOptions) ->
     profile.push_str(")\n");
     // ioctl/write on ttys and other char devices, without granting node creation under /dev.
     profile.push_str("(allow file-write-data (subpath \"/dev\"))\n");
+    // A shared writable root such as `/tmp` or a cache directory can contain the workspace. In
+    // scoped mode, carve the whole workspace back out first and then re-allow only the validated
+    // subdirectories. SBPL is last-match-wins, so this block must precede the readonly holes.
+    if let Some(workspace) = carve_workspace {
+        profile.push_str("(deny file-write*\n");
+        profile.push_str(&format!(
+            "  (subpath \"{}\")\n",
+            escape_sbpl(workspace)
+        ));
+        profile.push_str(")\n");
+        if !write_scope.is_empty() {
+            profile.push_str("(allow file-write*\n");
+            for root in write_scope {
+                profile.push_str(&format!("  (subpath \"{}\")\n", escape_sbpl(root)));
+            }
+            profile.push_str(")\n");
+        }
+    }
     // …then carve the PATH directories and auto-executed configs back out. Last match wins, so
     // this must come after every allow above — including the `/dev` one, or a future writable
     // root added below this line would silently re-open the hole.
@@ -305,6 +455,38 @@ fn seatbelt_profile_with_options(writable: &[PathBuf], opts: &SandboxOptions) ->
     profile
 }
 
+#[derive(Debug, Clone)]
+struct SandboxPolicy {
+    workspace: PathBuf,
+    writable: Vec<PathBuf>,
+    write_scope: Option<Vec<PathBuf>>,
+}
+
+fn prepare_policy(
+    workspace: &Path,
+    extra_writable: &[PathBuf],
+    opts: &SandboxOptions,
+) -> Result<SandboxPolicy, String> {
+    let workspace = std::fs::canonicalize(workspace)
+        .map_err(|e| format!("无法解析工作区真实路径：{e}"))?;
+    if !workspace.is_dir() {
+        return Err("命令工作目录不是目录".into());
+    }
+    let (writable, write_scope) = match &opts.write_scope {
+        Some(raw_scope) => {
+            let scopes = resolve_write_scope(&workspace, raw_scope)?;
+            let writable = writable_roots_with_scope(extra_writable, &scopes);
+            (writable, Some(scopes))
+        }
+        None => (writable_roots(&workspace, extra_writable), None),
+    };
+    Ok(SandboxPolicy {
+        workspace,
+        writable,
+        write_scope,
+    })
+}
+
 #[cfg(target_os = "macos")]
 fn seatbelt_available() -> bool {
     Path::new("/usr/bin/sandbox-exec").exists()
@@ -319,7 +501,10 @@ fn seatbelt_available() -> bool {
 fn bubblewrap_available() -> bool {
     static PROBE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *PROBE.get_or_init(|| {
-        let out = crate::process_util::command("bwrap")
+        let Some(program) = bubblewrap_program() else {
+            return false;
+        };
+        let out = crate::process_util::command(&program)
             .args([
                 "--ro-bind", "/", "/",
                 "--dev", "/dev",
@@ -333,6 +518,74 @@ fn bubblewrap_available() -> bool {
             .status();
         matches!(out, Ok(status) if status.success())
     })
+}
+
+/// Fixed system locations that may provide bubblewrap. Relative names are deliberately absent:
+/// command capture later prepends workspace `node_modules/.bin` and venv directories to `PATH`,
+/// so resolving a bare `bwrap` at spawn time would let the workspace replace the sandbox launcher.
+#[cfg(target_os = "linux")]
+const BWRAP_TRUSTED_CANDIDATES: &[&str] = &[
+    "/usr/bin/bwrap",
+    "/bin/bwrap",
+    "/usr/local/bin/bwrap",
+    "/run/current-system/sw/bin/bwrap",
+];
+
+#[cfg(target_os = "linux")]
+const BWRAP_TRUSTED_DIRS: &[&str] = &[
+    "/usr/bin",
+    "/bin",
+    "/usr/local/bin",
+    "/run/current-system/sw/bin",
+];
+
+/// Accept only a canonical root-owned executable in a fixed system directory (or the immutable
+/// Nix store). Reject symlinks that escape to user-writable locations as well as group/world
+/// writable binaries and directories.
+#[cfg(target_os = "linux")]
+fn trusted_bubblewrap_candidate(candidate: &Path) -> Option<PathBuf> {
+    use std::os::unix::fs::MetadataExt;
+
+    let canonical = std::fs::canonicalize(candidate).ok()?;
+    if canonical.file_name().and_then(|name| name.to_str()) != Some("bwrap") {
+        return None;
+    }
+    let metadata = std::fs::metadata(&canonical).ok()?;
+    if !metadata.is_file()
+        || metadata.uid() != 0
+        || metadata.mode() & 0o022 != 0
+        || metadata.mode() & 0o111 == 0
+    {
+        return None;
+    }
+    let parent = canonical.parent()?;
+    let parent_metadata = std::fs::metadata(parent).ok()?;
+    if parent_metadata.uid() != 0 || parent_metadata.mode() & 0o022 != 0 {
+        return None;
+    }
+    let fixed_system_dir = BWRAP_TRUSTED_DIRS.iter().any(|candidate| {
+        std::fs::canonicalize(candidate)
+            .ok()
+            .is_some_and(|trusted| trusted == parent)
+    });
+    if !fixed_system_dir && !parent.starts_with("/nix/store") {
+        return None;
+    }
+    Some(canonical)
+}
+
+/// Resolve bubblewrap once. The same frozen absolute path is used by availability probing, the
+/// preflight probe, and the final execution plan.
+#[cfg(target_os = "linux")]
+fn bubblewrap_program() -> Option<PathBuf> {
+    static PROGRAM: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    PROGRAM
+        .get_or_init(|| {
+            BWRAP_TRUSTED_CANDIDATES
+                .iter()
+                .find_map(|candidate| trusted_bubblewrap_candidate(Path::new(candidate)))
+        })
+        .clone()
 }
 
 /// Whether this platform can confine commands at all.
@@ -382,35 +635,30 @@ pub fn wrap(
     )
 }
 
-fn build_plan(
+fn build_plan_from_policy(
     program: &str,
     args: &[&str],
     trailing_arg: Option<&str>,
-    workspace: &Path,
-    extra_writable: &[PathBuf],
+    policy: &SandboxPolicy,
     opts: &SandboxOptions,
-) -> Option<SandboxPlan> {
-    if !available() {
-        return None;
-    }
-    // A workspace that does not resolve to a real directory would produce a profile whose
-    // write rules match nothing — every write inside the project would fail. Refuse to build
-    // a plan rather than hand back a sandbox that breaks the task.
-    let ws = real(workspace);
-    if !ws.is_dir() {
-        return None;
-    }
-    let writable = writable_roots(&ws, extra_writable);
-
+) -> Result<SandboxPlan, String> {
     #[cfg(target_os = "macos")]
     {
-        let profile = seatbelt_profile_with_options(&writable, opts);
+        let profile = match &policy.write_scope {
+            Some(write_scope) => seatbelt_profile_for_policy(
+                &policy.writable,
+                Some(&policy.workspace),
+                write_scope,
+                opts,
+            ),
+            None => seatbelt_profile_with_options(&policy.writable, opts),
+        };
         let mut plan_args = vec!["-p".to_string(), profile, program.to_string()];
         plan_args.extend(args.iter().map(|s| s.to_string()));
         if let Some(tail) = trailing_arg {
             plan_args.push(tail.to_string());
         }
-        return Some(SandboxPlan {
+        return Ok(SandboxPlan {
             program: "/usr/bin/sandbox-exec".to_string(),
             args: plan_args,
             kind: "seatbelt",
@@ -419,60 +667,128 @@ fn build_plan(
 
     #[cfg(target_os = "linux")]
     {
-        let mut plan_args: Vec<String> = vec![
-            "--ro-bind".into(), "/".into(), "/".into(),
-            "--dev".into(), "/dev".into(),
-            "--proc".into(), "/proc".into(),
-        ];
-        plan_args.push("--unshare-net".into());
-        for root in &writable {
-            // Bind only what exists: bwrap aborts on a missing source, which would turn one
-            // absent cache directory into "no commands run at all".
-            if root.exists() {
-                let p = root.to_string_lossy().to_string();
-                plan_args.push("--bind".into());
-                plan_args.push(p.clone());
-                plan_args.push(p);
-            }
-        }
-        // Carve the PATH directories and auto-executed configs back out. Later binds win in
-        // bwrap, so this must come after every `--bind` above — same invariant as the SBPL
-        // deny block on macOS.
-        for hole in readonly_mounts(&writable) {
-            if hole.exists() {
-                let p = hole.to_string_lossy().to_string();
-                plan_args.push("--ro-bind".into());
-                plan_args.push(p.clone());
-                plan_args.push(p);
-            }
-        }
-        for target in &opts.core_deny {
-            let resolved = real(target);
-            if resolved.is_dir() {
-                plan_args.push("--tmpfs".into());
-                plan_args.push(resolved.to_string_lossy().to_string());
-            } else if resolved.is_file() {
-                plan_args.push("--ro-bind".into());
-                plan_args.push("/dev/null".into());
-                plan_args.push(resolved.to_string_lossy().to_string());
-            }
-        }
-        plan_args.push("--chdir".into());
-        plan_args.push(ws.to_string_lossy().to_string());
-        plan_args.push("--".into());
-        plan_args.push(program.to_string());
-        plan_args.extend(args.iter().map(|s| s.to_string()));
-        if let Some(tail) = trailing_arg {
-            plan_args.push(tail.to_string());
-        }
-        return Some(SandboxPlan { program: "bwrap".to_string(), args: plan_args, kind: "bubblewrap" });
+        let launcher = bubblewrap_program()
+            .ok_or_else(|| "当前平台没有可信的系统 bubblewrap 启动器".to_string())?;
+        return Ok(build_linux_plan(
+            &launcher,
+            program,
+            args,
+            trailing_arg,
+            policy,
+            opts,
+        ));
     }
 
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
-        let _ = (program, args, trailing_arg, writable, opts);
-        None
+        let _ = (program, args, trailing_arg, policy, opts);
+        Err("当前平台没有可用的真实命令沙箱".into())
     }
+}
+
+#[cfg(target_os = "linux")]
+fn build_linux_plan(
+    launcher: &Path,
+    program: &str,
+    args: &[&str],
+    trailing_arg: Option<&str>,
+    policy: &SandboxPolicy,
+    opts: &SandboxOptions,
+) -> SandboxPlan {
+    let mut plan_args: Vec<String> = vec![
+        "--ro-bind".into(), "/".into(), "/".into(),
+        "--dev".into(), "/dev".into(),
+        "--proc".into(), "/proc".into(),
+    ];
+    if opts.no_network {
+        plan_args.push("--unshare-net".into());
+    }
+    for root in &policy.writable {
+        // Bind only what exists: bwrap aborts on a missing source, which would turn one
+        // absent cache directory into "no commands run at all".
+        if root.exists() {
+            let p = root.to_string_lossy().to_string();
+            plan_args.push("--bind".into());
+            plan_args.push(p.clone());
+            plan_args.push(p);
+        }
+    }
+    if let Some(write_scope) = &policy.write_scope {
+        // The base writable roots can contain the workspace (for example `/tmp`). Re-bind the
+        // workspace read-only, then layer the validated scopes back on top; later bwrap
+        // mounts win, just like the last-match-wins SBPL rules on macOS.
+        let ws = policy.workspace.to_string_lossy().to_string();
+        plan_args.push("--ro-bind".into());
+        plan_args.push(ws.clone());
+        plan_args.push(ws);
+        for root in write_scope {
+            let p = root.to_string_lossy().to_string();
+            plan_args.push("--bind".into());
+            plan_args.push(p.clone());
+            plan_args.push(p);
+        }
+    }
+    // Carve the PATH directories and auto-executed configs back out. Later binds win in
+    // bwrap, so this must come after every `--bind` above — same invariant as the SBPL
+    // deny block on macOS.
+    for hole in readonly_mounts(&policy.writable) {
+        if hole.exists() {
+            let p = hole.to_string_lossy().to_string();
+            plan_args.push("--ro-bind".into());
+            plan_args.push(p.clone());
+            plan_args.push(p);
+        }
+    }
+    for target in &opts.core_deny {
+        let resolved = real(target);
+        if resolved.is_dir() {
+            plan_args.push("--tmpfs".into());
+            plan_args.push(resolved.to_string_lossy().to_string());
+        } else if resolved.is_file() {
+            plan_args.push("--ro-bind".into());
+            plan_args.push("/dev/null".into());
+            plan_args.push(resolved.to_string_lossy().to_string());
+        }
+    }
+    plan_args.push("--chdir".into());
+    plan_args.push(policy.workspace.to_string_lossy().to_string());
+    plan_args.push("--".into());
+    plan_args.push(program.to_string());
+    plan_args.extend(args.iter().map(|s| s.to_string()));
+    if let Some(tail) = trailing_arg {
+        plan_args.push(tail.to_string());
+    }
+    SandboxPlan {
+        program: launcher.to_string_lossy().to_string(),
+        args: plan_args,
+        kind: "bubblewrap",
+    }
+}
+
+fn build_plan_checked(
+    program: &str,
+    args: &[&str],
+    trailing_arg: Option<&str>,
+    workspace: &Path,
+    extra_writable: &[PathBuf],
+    opts: &SandboxOptions,
+) -> Result<SandboxPlan, String> {
+    if !available() {
+        return Err("当前平台没有可用的真实命令沙箱".into());
+    }
+    let policy = prepare_policy(workspace, extra_writable, opts)?;
+    build_plan_from_policy(program, args, trailing_arg, &policy, opts)
+}
+
+fn build_plan(
+    program: &str,
+    args: &[&str],
+    trailing_arg: Option<&str>,
+    workspace: &Path,
+    extra_writable: &[PathBuf],
+    opts: &SandboxOptions,
+) -> Option<SandboxPlan> {
+    build_plan_checked(program, args, trailing_arg, workspace, extra_writable, opts).ok()
 }
 
 pub fn wrap_with_options(
@@ -484,6 +800,80 @@ pub fn wrap_with_options(
     opts: &SandboxOptions,
 ) -> Option<SandboxPlan> {
     build_plan(shell, shell_args, Some(command), workspace, extra_writable, opts)
+}
+
+fn sandbox_probe_program() -> &'static str {
+    #[cfg(target_os = "macos")]
+    {
+        "/usr/bin/true"
+    }
+    #[cfg(target_os = "linux")]
+    {
+        "/bin/true"
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        "/bin/true"
+    }
+}
+
+fn ensure_sandbox_probe_succeeds<F>(run_probe: F) -> Result<(), String>
+where
+    F: FnOnce() -> std::io::Result<std::process::Output>,
+{
+    match run_probe() {
+        Ok(output) if output.status.success() => Ok(()),
+        Ok(output) => {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let detail: String = stderr.trim().chars().take(512).collect();
+            if detail.is_empty() {
+                Err(format!("沙箱启动探针失败（{}）", output.status))
+            } else {
+                Err(format!("沙箱启动探针失败（{}）：{detail}", output.status))
+            }
+        }
+        Err(error) => Err(format!("沙箱启动探针未能启动：{error}")),
+    }
+}
+
+/// Build a confinement plan and prove the exact launcher/profile combination works before the
+/// caller starts the user's command. Mandatory command execution must use this entry point:
+/// `None` from the legacy `wrap*` helpers is not an acceptable fallback for a requested sandbox.
+pub fn wrap_with_options_verified(
+    shell: &str,
+    shell_args: &[&str],
+    command: &str,
+    workspace: &Path,
+    extra_writable: &[PathBuf],
+    opts: &SandboxOptions,
+) -> Result<SandboxPlan, String> {
+    if !available() {
+        return Err("当前平台没有可用的真实命令沙箱".into());
+    }
+    let policy = prepare_policy(workspace, extra_writable, opts)?;
+    #[cfg(target_os = "linux")]
+    {
+        let roots = policy.write_scope.as_deref().unwrap_or_else(|| {
+            if policy.writable.contains(&policy.workspace) {
+                std::slice::from_ref(&policy.workspace)
+            } else {
+                &[]
+            }
+        });
+        let mut denied = readonly_mounts(&policy.writable);
+        denied.extend(opts.core_deny.iter().map(|path| real(path)));
+        project_links::check(roots, &denied)?;
+    }
+    let plan = build_plan_from_policy(shell, shell_args, Some(command), &policy, opts)?;
+    let probe = build_plan_from_policy(sandbox_probe_program(), &[], None, &policy, opts)?;
+    ensure_sandbox_probe_succeeds(|| {
+        crate::process_util::command(&probe.program)
+            .args(&probe.args)
+            .current_dir(&policy.workspace)
+            .stdin(std::process::Stdio::null())
+            .output()
+    })?;
+    Ok(plan)
 }
 
 /// Rewrite an interactive shell invocation (e.g. an agent-spawned PTY) into a write-confined
@@ -805,6 +1195,7 @@ mod tests {
         let opts = SandboxOptions {
             no_network: true,
             core_deny: vec![PathBuf::from("/Users/t/proj/secret")],
+            ..SandboxOptions::default()
         };
         let profile = seatbelt_profile_with_options(&[PathBuf::from("/Users/t/proj")], &opts);
         assert!(profile.contains("(deny network*)"));
@@ -814,5 +1205,273 @@ mod tests {
         assert!(core_at > allow_at, "coreDeny 必须在最后生效（last-match-wins）");
         assert!(profile[core_at..].contains("(subpath \"/Users/t/proj/secret\")"));
         assert!(profile[core_at..].contains("(literal \"/Users/t/proj/secret\")"));
+    }
+
+    #[test]
+    fn write_scope_replaces_workspace_root_and_carves_shared_temp_root() {
+        let _serial = crate::test_env::EnvGuard::serial();
+        let root = std::env::temp_dir().join(format!(
+            "ol-write-scope-policy-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let allowed = root.join("allowed");
+        let blocked = root.join("blocked");
+        std::fs::create_dir_all(&allowed).unwrap();
+        std::fs::create_dir_all(&blocked).unwrap();
+        let ws = std::fs::canonicalize(&root).unwrap();
+        let allowed = std::fs::canonicalize(&allowed).unwrap();
+        let blocked = std::fs::canonicalize(&blocked).unwrap();
+
+        let opts = SandboxOptions {
+            write_scope: Some(vec![PathBuf::from("allowed")]),
+            ..SandboxOptions::default()
+        };
+        let policy = prepare_policy(&ws, &[], &opts).unwrap();
+        assert_eq!(policy.write_scope.as_deref(), Some(&[allowed.clone()][..]));
+        assert!(policy.writable.contains(&allowed));
+        assert!(!policy.writable.contains(&ws));
+        assert!(!policy.writable.contains(&blocked));
+
+        let profile = seatbelt_profile_for_policy(
+            &policy.writable,
+            Some(&policy.workspace),
+            policy.write_scope.as_deref().unwrap_or_default(),
+            &opts,
+        );
+        let carve = format!(
+            "(deny file-write*\n  (subpath \"{}\")",
+            escape_sbpl(&policy.workspace)
+        );
+        let carve_at = profile.find(&carve).expect("workspace carve rule");
+        let scope_allow = format!("(subpath \"{}\")", escape_sbpl(&allowed));
+        let scope_at = profile[carve_at..]
+            .find(&scope_allow)
+            .map(|offset| carve_at + offset)
+            .expect("scoped allow after workspace carve");
+        assert!(carve_at < scope_at, "scope must be re-allowed after the carve");
+        assert!(
+            !profile.contains(&escape_sbpl(&blocked)),
+            "an undeclared sibling must never appear as a writable root"
+        );
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn empty_write_scope_denies_all_workspace_writes_but_keeps_temp_and_cache() {
+        let _serial = crate::test_env::EnvGuard::serial();
+        let root = std::env::temp_dir().join(format!(
+            "ol-write-scope-empty-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let ws = std::fs::canonicalize(&root).unwrap();
+        let opts = SandboxOptions {
+            write_scope: Some(Vec::new()),
+            ..SandboxOptions::default()
+        };
+        let policy = prepare_policy(&ws, &[], &opts).unwrap();
+        assert_eq!(policy.write_scope.as_deref(), Some(&[][..]));
+        assert!(!policy.writable.contains(&ws));
+        assert!(
+            policy
+                .writable
+                .iter()
+                .any(|p| p == &real(&std::env::temp_dir())),
+            "temp remains writable for ordinary toolchains"
+        );
+
+        let profile = seatbelt_profile_for_policy(
+            &policy.writable,
+            Some(&policy.workspace),
+            &[],
+            &opts,
+        );
+        let carve = format!(
+            "(deny file-write*\n  (subpath \"{}\")",
+            escape_sbpl(&policy.workspace)
+        );
+        let carve_at = profile.find(&carve).expect("workspace carve rule");
+        assert!(
+            profile[carve_at..].find("(allow file-write*").is_none(),
+            "empty scope must not re-open any workspace path"
+        );
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn write_scope_rejects_invalid_escape_missing_and_non_directory_entries() {
+        let _serial = crate::test_env::EnvGuard::serial();
+        let root = std::env::temp_dir().join(format!(
+            "ol-write-scope-invalid-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(root.join("allowed/nested")).unwrap();
+        std::fs::write(root.join("allowed/file.txt"), b"x").unwrap();
+        let ws = std::fs::canonicalize(&root).unwrap();
+
+        for raw in [
+            "",
+            ".",
+            "..",
+            "../outside",
+            "/tmp",
+            "allowed/../allowed",
+            "allowed//nested",
+            "allowed/*",
+            "allowed/.",
+            "C:\\outside",
+        ] {
+            assert!(
+                resolve_write_scope(&ws, &[PathBuf::from(raw)]).is_err(),
+                "{raw:?} must be rejected"
+            );
+        }
+        for raw in ["missing", "allowed/file.txt"] {
+            assert!(
+                resolve_write_scope(&ws, &[PathBuf::from(raw)]).is_err(),
+                "{raw:?} must be rejected"
+            );
+        }
+
+        let scopes = resolve_write_scope(
+            &ws,
+            &[
+                PathBuf::from("./allowed/nested/"),
+                PathBuf::from("allowed"),
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            scopes,
+            vec![std::fs::canonicalize(root.join("allowed")).unwrap()],
+            "valid relative paths normalize and a parent subsumes its child"
+        );
+
+        #[cfg(unix)]
+        {
+            let outside = std::env::temp_dir().join(format!(
+                "ol-write-scope-outside-{}",
+                uuid::Uuid::new_v4()
+            ));
+            std::fs::create_dir_all(&outside).unwrap();
+            std::os::unix::fs::symlink(&outside, root.join("escape")).unwrap();
+            std::os::unix::fs::symlink(&root, root.join("root-link")).unwrap();
+            assert!(
+                resolve_write_scope(&ws, &[PathBuf::from("escape")]).is_err(),
+                "symlink escaping the workspace must be rejected"
+            );
+            assert!(
+                resolve_write_scope(&ws, &[PathBuf::from("root-link")]).is_err(),
+                "a symlink back to the workspace root must not widen the whole project"
+            );
+            let _ = std::fs::remove_dir_all(outside);
+        }
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn sandbox_probe_spawn_and_nonzero_failures_are_rejected() {
+        let spawn_err = ensure_sandbox_probe_succeeds(|| {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "missing launcher",
+            ))
+        })
+        .unwrap_err();
+        assert!(spawn_err.contains("沙箱启动探针未能启动"));
+
+        #[cfg(unix)]
+        {
+            let failed = ensure_sandbox_probe_succeeds(|| {
+                std::process::Command::new("/bin/sh")
+                    .args(["-c", "echo probe-failed >&2; exit 7"])
+                    .stdin(std::process::Stdio::null())
+                    .output()
+            })
+            .unwrap_err();
+            assert!(failed.contains("沙箱启动探针失败"));
+            assert!(failed.contains("probe-failed"));
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn bubblewrap_launcher_resolution_rejects_workspace_shadow_and_stays_absolute() {
+        let workspace = std::env::temp_dir().join(format!(
+            "ol-bwrap-shadow-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let binary = workspace.join("node_modules/.bin/bwrap");
+        std::fs::create_dir_all(binary.parent().unwrap()).unwrap();
+        std::fs::write(&binary, b"#!/bin/sh\nexit 0\n").unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut permissions = std::fs::metadata(&binary).unwrap().permissions();
+            permissions.set_mode(0o755);
+            std::fs::set_permissions(&binary, permissions).unwrap();
+        }
+
+        assert_eq!(
+            trusted_bubblewrap_candidate(&binary),
+            None,
+            "a workspace-controlled bwrap must never become the sandbox launcher"
+        );
+        assert!(BWRAP_TRUSTED_CANDIDATES
+            .iter()
+            .all(|candidate| Path::new(candidate).is_absolute()));
+        if let Some(program) = bubblewrap_program() {
+            assert!(program.is_absolute());
+            assert_eq!(program.file_name().and_then(|name| name.to_str()), Some("bwrap"));
+        }
+
+        let _ = std::fs::remove_dir_all(workspace);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn bubblewrap_plan_only_unshares_network_when_lockdown_requests_it() {
+        let workspace = std::env::temp_dir().join(format!(
+            "ol-bwrap-network-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&workspace).unwrap();
+        let workspace = std::fs::canonicalize(&workspace).unwrap();
+        let policy = prepare_policy(&workspace, &[], &SandboxOptions::default()).unwrap();
+
+        let denied = build_linux_plan(
+            Path::new("/usr/bin/bwrap"),
+            "/bin/sh",
+            &["-lc"],
+            Some("true"),
+            &policy,
+            &SandboxOptions {
+                no_network: true,
+                ..SandboxOptions::default()
+            },
+        );
+        assert_eq!(denied.program, "/usr/bin/bwrap");
+        assert_eq!(denied.kind, "bubblewrap");
+        assert!(denied.args.iter().any(|arg| arg == "--unshare-net"));
+
+        let approved = build_linux_plan(
+            Path::new("/usr/bin/bwrap"),
+            "/bin/sh",
+            &["-lc"],
+            Some("true"),
+            &policy,
+            &SandboxOptions::default(),
+        );
+        assert_eq!(approved.program, "/usr/bin/bwrap");
+        assert!(!approved.args.iter().any(|arg| arg == "--unshare-net"));
+        assert_eq!(approved.args[approved.args.len() - 6], "--chdir");
+        assert_eq!(approved.args[approved.args.len() - 5], workspace.to_string_lossy());
+        assert_eq!(approved.args[approved.args.len() - 4], "--");
+        assert_eq!(approved.args[approved.args.len() - 3], "/bin/sh");
+        assert_eq!(approved.args[approved.args.len() - 2], "-lc");
+        assert_eq!(approved.args[approved.args.len() - 1], "true");
+
+        let _ = std::fs::remove_dir_all(workspace);
     }
 }

@@ -31,7 +31,7 @@ test('controlled completion', async () => {
 "#).unwrap();
     let job = tokio::spawn(run_capture_queued(
         command_slots(), dir.to_string_lossy().into_owned(), "node --test sum.test.mjs".into(),
-        Some(seconds), false, Some(id), None, Default::default(),
+        Some(seconds), false, Some(id), None, Default::default(), Vec::new(),
     ));
     let pid = timeout(Duration::from_secs(6), async {
         loop {

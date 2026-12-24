@@ -1113,6 +1113,7 @@ export interface TaskDiagnostics {
 
 export interface TaskRunResult {
   effectiveTimeoutSecs: number;
+  targetChanges?: string[] | null;
   spoolPaths: string[];
   code: number;
   stdout: string;

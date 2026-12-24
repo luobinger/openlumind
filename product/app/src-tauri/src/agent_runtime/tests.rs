@@ -972,3 +972,172 @@ async fn receipt_splits_actual_write_from_workspace_change() {
     );
     pool.close().await;
 }
+
+// 首跑、换会话绕过、冷启动和显式核查必须使用同一个 SQLite 事务协议。
+#[tokio::test]
+async fn workflow_session_recovery_and_run_identity() {
+    let (dir, pool) = fixture().await;
+    let begin = |id: &str, run: &str| json!({"sessionId":id,"root":dir,"op":"begin","origin":"interactive","workflowRunId":run});
+    let mut h = dispatch(&pool,"main",begin("fresh","wf_first")).await.unwrap();
+    assert_eq!(h["runId"],"wf_first");
+    let mut finish = request(&dir,&h,"finish",json!({"outcome":"success"}));
+    finish["sessionId"]=json!("fresh");
+    assert_eq!(dispatch(&pool,"main",finish).await.unwrap()["state"],"terminal");
+    h=dispatch(&pool,"main",begin("fresh","wf_second")).await.unwrap();
+    assert_eq!(h["generation"],2);
+    assert_eq!(h["runId"],"wf_second");
+    let other=dispatch(&pool,"main",begin("s","wf_other")).await.unwrap();
+    let mut intent=request(&dir,&h,"intent",json!({"stepId":"write","effect":"command","stepNumber":2,"attempt":1}));
+    intent["sessionId"]=json!("fresh");
+    dispatch(&pool,"main",intent).await.unwrap();
+    let conflict=request(&dir,&other,"intent",json!({"stepId":"again","effect":"command"}));
+    assert_eq!(dispatch(&pool,"main",conflict).await.unwrap_err(),"PENDING_CONFLICT");
+    assert!(conversation_store::delete_session(&pool,"fresh").await.is_err());
+    let scan=json!({"op":"recover_workspace","root":dir});
+    let live=dispatch(&pool,"main",scan.clone()).await.unwrap();
+    assert_eq!(live["runs"][0]["steps"][0]["state"],"intent");
+    sqlx::query("UPDATE agent_runs SET owner='previous-process' WHERE run_id='wf_second'").execute(&pool).await.unwrap();
+    pool.close().await;
+    let pool=conversation_store::open_pool_in_dir(&dir).await.unwrap();
+    let found=dispatch(&pool,"main",scan.clone()).await.unwrap();
+    let run=&found["runs"][0];
+    assert_eq!(run["steps"][0]["state"],"unknown");
+    assert_eq!(run["steps"][0]["stepNumber"],2);
+    assert_eq!(run["steps"][0]["attempt"],1);
+    assert_eq!(dispatch(&pool,"main",begin("third","wf_retry")).await.unwrap_err(),"PENDING_CONFLICT");
+    let mut review=request(&dir,run,"reconcile_step",json!({"stepId":run["steps"][0]["stepId"],"resolution":"verified_applied","mutated":true}));
+    review["sessionId"]=run["sessionId"].clone();
+    review["confirmed"]=json!(true);
+    review["closeAfterReview"]=json!(true);
+    let mut stale=review.clone();
+    stale["expectedSeq"]=json!(0);
+    assert_eq!(dispatch(&pool,"main",stale).await.unwrap_err(),"STALE_SEQUENCE");
+    assert_eq!(dispatch(&pool,"main",review).await.unwrap()["state"],"terminal");
+    assert_eq!(dispatch(&pool,"main",scan).await.unwrap()["runs"],json!([]));
+    dispatch(&pool,"main",begin("third","wf_retry")).await.unwrap();
+    pool.close().await;
+}
+
+// 未决冲突按工作区隔离；预检后的并发 intent 碰撞在写锁内拦截；
+// closeAfterReview=true 若缺少 confirmed=true 必须拒绝且不得解除阻断。
+#[tokio::test]
+async fn workflow_pending_conflict_workspace_isolation_and_review_guards() {
+    let (dir_a, pool) = fixture().await;
+    let dir_b = std::env::temp_dir().join(format!("ol-agent-runtime-b-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&dir_b).unwrap();
+    let dir_b = std::fs::canonicalize(&dir_b).unwrap();
+    let begin_in = |root: &std::path::Path, id: &str, run: &str| {
+        json!({"sessionId": id, "root": root, "op": "begin", "origin": "interactive", "workflowRunId": run})
+    };
+
+    // 预检通过后两个会话同时 begin，A 先写 intent，B 再写 intent 必须返回 PENDING_CONFLICT。
+    let a = dispatch(&pool, "main", begin_in(&dir_a, "sess-a", "wf_a1")).await.unwrap();
+    let b = dispatch(&pool, "main", begin_in(&dir_a, "sess-b", "wf_b1")).await.unwrap();
+    let mut intent_a = request(&dir_a, &a, "intent", json!({"stepId": "write-a", "effect": "command", "stepNumber": 1, "attempt": 1}));
+    intent_a["sessionId"] = json!("sess-a");
+    dispatch(&pool, "main", intent_a).await.unwrap();
+
+    let mut intent_b = request(&dir_a, &b, "intent", json!({"stepId": "write-b", "effect": "command", "stepNumber": 1, "attempt": 1}));
+    intent_b["sessionId"] = json!("sess-b");
+    assert_eq!(dispatch(&pool, "main", intent_b).await.unwrap_err(), "PENDING_CONFLICT");
+    let b_steps: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM agent_steps WHERE run_id='wf_b1'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(b_steps, 0, "冲突的并发会话不得写入 agent_steps");
+
+    // 新会话 C 在项目 A 调 begin 也返回 PENDING_CONFLICT，且无新增运行。
+    assert_eq!(
+        dispatch(&pool, "main", begin_in(&dir_a, "sess-c", "wf_c1")).await.unwrap_err(),
+        "PENDING_CONFLICT"
+    );
+    let c_runs: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM agent_runs WHERE run_id='wf_c1'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(c_runs, 0, "冲突的新会话不得创建 agent_runs");
+
+    // 同项目 recover_workspace 返回原 runId/sessionId/steps。
+    let scan_a = dispatch(&pool, "main", json!({"op": "recover_workspace", "root": &dir_a})).await.unwrap();
+    assert_eq!(scan_a["runs"].as_array().unwrap().len(), 1);
+    assert_eq!(scan_a["runs"][0]["runId"], "wf_a1");
+    assert_eq!(scan_a["runs"][0]["sessionId"], "sess-a");
+    assert_eq!(scan_a["runs"][0]["steps"].as_array().unwrap().len(), 1);
+
+    // 不同项目 B 不受项目 A 未决状态影响，recover_workspace 返回空，begin/intent/receipt/finish 均成功。
+    let scan_b = dispatch(&pool, "main", json!({"op": "recover_workspace", "root": &dir_b})).await.unwrap();
+    assert_eq!(scan_b["runs"], json!([]));
+    let mut hb = dispatch(&pool, "main", begin_in(&dir_b, "sess-other-proj", "wf_proj_b")).await.unwrap();
+    let mut ib = request(&dir_b, &hb, "intent", json!({"stepId": "b-step", "effect": "write"}));
+    ib["sessionId"] = json!("sess-other-proj");
+    let ib_reply = dispatch(&pool, "main", ib).await.unwrap();
+    hb["seq"] = ib_reply["seq"].clone();
+    let mut rb = request(&dir_b, &hb, "receipt", json!({
+        "stepId": "b-step", "attempted": true, "mutated": true, "workspaceMutated": true,
+        "ok": true, "verification": "verified"
+    }));
+    rb["sessionId"] = json!("sess-other-proj");
+    let rb_reply = dispatch(&pool, "main", rb).await.unwrap();
+    hb["seq"] = rb_reply["seq"].clone();
+    let mut fb = request(&dir_b, &hb, "finish", json!({"outcome": "success"}));
+    fb["sessionId"] = json!("sess-other-proj");
+    assert_eq!(dispatch(&pool, "main", fb).await.unwrap()["state"], "terminal");
+
+    // 模拟旧进程退出，触发冷启动 unknown 升级后验证核查二次确认守卫。
+    sqlx::query("UPDATE agent_runs SET owner='dead-owner' WHERE run_id='wf_a1'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let cold_a = dispatch(&pool, "main", json!({"op": "recover_workspace", "root": &dir_a})).await.unwrap();
+    let run_a = &cold_a["runs"][0];
+    let step_id = run_a["steps"][0]["stepId"].clone();
+    assert_eq!(run_a["steps"][0]["state"], "unknown");
+
+    // needs_user 后继续阻断。
+    let mut needs = request(&dir_a, run_a, "reconcile_step", json!({"stepId": step_id, "resolution": "needs_user"}));
+    needs["sessionId"] = run_a["sessionId"].clone();
+    let after_needs = dispatch(&pool, "main", needs).await.unwrap();
+    assert_eq!(after_needs["pending"], true);
+    assert_eq!(
+        dispatch(&pool, "main", begin_in(&dir_a, "sess-c", "wf_c2")).await.unwrap_err(),
+        "PENDING_CONFLICT"
+    );
+
+    // closeAfterReview=true 缺少 confirmed=true 或 confirmed=false 均返回 PROTOCOL_MISMATCH 且保持阻断。
+    let mut missing_confirm = request(&dir_a, &after_needs, "reconcile_step", json!({"stepId": step_id, "resolution": "not_applied", "mutated": false}));
+    missing_confirm["sessionId"] = run_a["sessionId"].clone();
+    missing_confirm["closeAfterReview"] = json!(true);
+    assert_eq!(dispatch(&pool, "main", missing_confirm).await.unwrap_err(), "PROTOCOL_MISMATCH");
+
+    let mut false_confirm = request(&dir_a, &after_needs, "reconcile_step", json!({"stepId": step_id, "resolution": "not_applied", "mutated": false}));
+    false_confirm["sessionId"] = run_a["sessionId"].clone();
+    false_confirm["closeAfterReview"] = json!(true);
+    false_confirm["confirmed"] = json!(false);
+    assert_eq!(dispatch(&pool, "main", false_confirm).await.unwrap_err(), "PROTOCOL_MISMATCH");
+
+    assert_eq!(
+        dispatch(&pool, "main", json!({"op": "recover_workspace", "root": &dir_a})).await.unwrap()["runs"].as_array().unwrap().len(),
+        1
+    );
+    assert_eq!(
+        dispatch(&pool, "main", begin_in(&dir_a, "sess-c", "wf_c3")).await.unwrap_err(),
+        "PENDING_CONFLICT"
+    );
+
+    // 二次确认通过后，未决清零且新运行恢复放行。
+    let mut confirmed_review = request(&dir_a, &after_needs, "reconcile_step", json!({"stepId": step_id, "resolution": "not_applied", "mutated": false}));
+    confirmed_review["sessionId"] = run_a["sessionId"].clone();
+    confirmed_review["closeAfterReview"] = json!(true);
+    confirmed_review["confirmed"] = json!(true);
+    let closed = dispatch(&pool, "main", confirmed_review).await.unwrap();
+    assert_eq!(closed["state"], "terminal");
+    assert_eq!(closed["reason"], "USER_REVIEWED");
+    assert_eq!(
+        dispatch(&pool, "main", json!({"op": "recover_workspace", "root": &dir_a})).await.unwrap()["runs"],
+        json!([])
+    );
+    dispatch(&pool, "main", begin_in(&dir_a, "sess-c", "wf_c4")).await.unwrap();
+
+    pool.close().await;
+    let _ = std::fs::remove_dir_all(&dir_b);
+}

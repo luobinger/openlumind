@@ -219,16 +219,69 @@ async fn promote_orphaned_intents(
 /// 锁仅覆盖状态检查和日志提交。重复的意图只确认旧记录，前端不能再次执行。
 pub(super) async fn dispatch(pool:&SqlitePool,label:&str,req:Value)->Reply {
     let op=field(&req,"op")?;
-    let id=field(&req,"sessionId")?;
+
     let root=field(&req,"root")?;
     let owner=owner(label);
     let mut tx=pool.begin_with("BEGIN IMMEDIATE").await.map_err(db)?;
     check_schema(&mut tx).await?;
+    if op=="recover_workspace" {
+        let checked=validate_project_root(root)?;
+        let key=hash(checked.to_str().ok_or("SCOPE_REQUIRED")?);
+        let sessions:Vec<String>=sqlx::query_scalar(
+            "SELECT session_id FROM agent_runs WHERE root_key=? AND state IN ('running','reconcile','cancelling')
+             AND EXISTS (SELECT 1 FROM agent_steps WHERE run_id=agent_runs.run_id AND state IN ('intent','unknown'))
+             ORDER BY updated_ms"
+        ).bind(&key).fetch_all(&mut *tx).await.map_err(db)?;
+        let mut runs=Vec::new();
+        for id in sessions {
+            session(&mut tx,&id,root).await?;
+            let same_window:bool=sqlx::query_scalar(
+                "SELECT window_key=? FROM agent_runs WHERE session_id=? ORDER BY generation DESC LIMIT 1"
+            ).bind(hash(label)).bind(&id).fetch_one(&mut *tx).await.map_err(db)?;
+            if same_window {
+                promote_orphaned_intents(&mut tx,&id,&key,&owner,now_millis()).await?;
+            }
+            let mut s=snapshot(&mut tx,&id,&key).await?;
+            if let Some(steps)=s["pendingSteps"].as_array_mut() {
+                for step in steps {
+                    let detail:String=sqlx::query_scalar(
+                        "SELECT details_json FROM agent_events WHERE run_id=(SELECT run_id FROM agent_runs WHERE session_id=? ORDER BY generation DESC LIMIT 1) AND event_id=?"
+                    ).bind(&id).bind(format!("intent:{}",field(step,"stepId")?)).fetch_one(&mut *tx).await.map_err(db)?;
+                    let detail:Value=serde_json::from_str(&detail).map_err(|_|"STORE_CORRUPT")?;
+                    step["stepNumber"]=detail["stepNumber"].clone();
+                    step["attempt"]=detail["attempt"].clone();
+                }
+            }
+            runs.push(json!({"sessionId":id,"runId":s["runId"],"generation":s["generation"],
+                "seq":s["seq"],"steps":s["pendingSteps"],"sameWindow":same_window}));
+        }
+        tx.commit().await.map_err(db)?;
+        return Ok(json!({"runs":runs}))
+    }
+    let id=field(&req,"sessionId")?;
+    let workflow=op=="begin" && req.get("workflowRunId").is_some();
     let key=match session(&mut tx,id,root).await {
         Err(e) if op=="recover" && e=="SESSION_NOT_SAVED"=>return Ok(json!({"pending":false,"pendingSteps":[],"ledger":null})),
+        Err(e) if workflow && e=="SESSION_NOT_SAVED"=>{
+            // BEGIN IMMEDIATE 内只补空缺会话，绝不覆盖历史或复活已删除的会话。
+            validate_project_root(root)?;
+            let now=now_millis();
+            let fresh=json!({"id":id,"project":root,"name":"新对话","mode":"chat","created":now,"updatedAt":now,
+                "memory":{"totalTurns":0,"recent":[],"transcriptCheckpoint":0}});
+            conversation_store::upsert_session_tx(&mut tx,&fresh,false,now).await.map_err(|_|"STORE_UNAVAILABLE")?;
+            session(&mut tx,id,root).await?
+        },
         other=>other?,
     };
     let now=now_millis();
+    // begin 与 intent 均在写锁内复查，挡住两次 begin 先后成功、随后交叉分发的竞态。
+    if workflow || (op=="intent" && req["runId"].as_str().is_some_and(|r| r.starts_with("wf_"))) {
+        let conflict:bool=sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM agent_runs r JOIN agent_steps s ON s.run_id=r.run_id
+              WHERE r.root_key=? AND r.session_id<>? AND s.state IN ('intent','unknown'))"
+        ).bind(&key).bind(id).fetch_one(&mut *tx).await.map_err(db)?;
+        if conflict { return Err("PENDING_CONFLICT".into()) }
+    }
     let response=match op {
         "recover"|"abandon"=>{
             if op=="recover" {
@@ -266,7 +319,13 @@ pub(super) async fn dispatch(pool:&SqlitePool,label:&str,req:Value)->Reply {
             if !matches!(origin,"interactive"|"schedule"|"scheduled"|"routine"|"unattended"|"automation"|"autonomy"){return Err("PROTOCOL_MISMATCH".into())}
             let old=snapshot(&mut tx,id,&key).await?;
             if old["pending"]==true {return Err("RESULT_UNKNOWN".into())}
-            let run=Uuid::new_v4().to_string();
+            let run=if workflow {
+                let run=field(&req,"workflowRunId")?;
+                if !run.starts_with("wf_") || run.len()>80 || !run.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c,b'_'|b'-')) {
+                    return Err("PROTOCOL_MISMATCH".into())
+                }
+                run.to_owned()
+            } else { Uuid::new_v4().to_string() };
             let generation:i64=sqlx::query_scalar("SELECT COALESCE(max(generation),0)+1 FROM agent_runs WHERE session_id=?").bind(id).fetch_one(&mut *tx).await.map_err(db)?;
             // 无未决动作的旧句柄可失效，晚到的下一步由代次检查挡住。
             sqlx::query("UPDATE agent_runs SET state='terminal',outcome='incomplete',reason='SUPERSEDED' WHERE session_id=? AND state='running'").bind(id).execute(&mut *tx).await.map_err(db)?;
@@ -324,6 +383,9 @@ async fn append(tx:&mut Tx,req:&Value,owner:&str,key:&str,now:i64)->Reply {
             if !matches!(effect,"read"|"write"|"command"){return Err("PROTOCOL_MISMATCH".into())}
             sqlx::query("INSERT INTO agent_steps(run_id,step_id,effect,state,start_rev) VALUES(?,?,?,'intent',?)").bind(run).bind(&step).bind(effect).bind(rev).execute(&mut **tx).await.map_err(db)?;
             details["effect"]=json!(effect);
+            for key in ["stepNumber","attempt"] {
+                if let Some(n)=data[key].as_u64() { details[key]=json!(n); }
+            }
         }
         "receipt"=>{
             let attempted=data["attempted"].as_bool().ok_or("PROTOCOL_MISMATCH")?;
@@ -345,6 +407,7 @@ async fn append(tx:&mut Tx,req:&Value,owner:&str,key:&str,now:i64)->Reply {
             if unknown {state="reconcile".into();reason=Some("RESULT_UNKNOWN");}
             if state=="cancelling" && pending==0 {state="cancelled".into();outcome=Some("cancelled");reason=Some("CANCELLED");}
             details=json!({"v":1,"step":step,"attempted":attempted,"mutated":mutated,"workspaceMutated":workspace_mutated,"ok":ok,"verification":verification,"changeRev":rev,"reason":reason});
+            if let Some(n)=data["changedFiles"].as_u64() { details["changedFiles"]=json!(n); }
         }
         "finish"|"cancel"=>{
             if op=="cancel" || data["outcome"]=="cancelled" {
@@ -644,12 +707,16 @@ async fn reconcile_step(
     if resolution == "not_applied" && mutated == Some(true) {
         return Err("PROTOCOL_MISMATCH".into());
     }
+    if req["closeAfterReview"] == true && req["confirmed"] != true {
+        return Err("PROTOCOL_MISMATCH".into());
+    }
     let mutated_flag = mutated.unwrap_or(false);
     let reason = sanitize_reason(data.get("reason"));
 
     let hashed_step = hash(raw_step_id);
     let step_row = sqlx::query(
-        "SELECT step_id, state
+        "SELECT step_id, state,
+            (SELECT details_json FROM agent_events WHERE run_id=agent_steps.run_id AND event_id='receipt:' || agent_steps.step_id) AS receipt
          FROM agent_steps
          WHERE run_id=? AND (step_id=? OR step_id=?)
          LIMIT 1",
@@ -662,6 +729,11 @@ async fn reconcile_step(
     .map_err(db)?
     .ok_or("STEP_NOT_FOUND")?;
     let canonical_step_id: String = step_row.try_get("step_id").map_err(db)?;
+    // 并发步骤可能推进全局版本，不能由 start_rev/end_rev 推断本步骤曾否计数。
+    let already_counted = match step_row.try_get::<Option<String>, _>("receipt").map_err(db)? {
+        Some(raw) => serde_json::from_str::<Value>(&raw).map_err(|_| "STORE_CORRUPT")?["workspaceMutated"] == true,
+        None => false,
+    };
     let step_state: String = step_row.try_get("state").map_err(db)?;
 
     let event_id = format!("reconcile:{canonical_step_id}:{resolution}");
@@ -725,7 +797,7 @@ async fn reconcile_step(
     let mut reason_out = reason.clone();
     match resolution {
         "verified_applied" => {
-            if mutated_flag {
+            if mutated_flag && !already_counted {
                 rev += 1;
             }
             let affected = sqlx::query(
@@ -789,6 +861,10 @@ async fn reconcile_step(
                 state = "cancelled".into();
                 outcome = Some("cancelled");
                 reason_out = Some("CANCELLED".to_string());
+            } else if req["closeAfterReview"] == true && req["confirmed"] == true {
+                state = "terminal".into();
+                outcome = Some("incomplete");
+                reason_out = Some("USER_REVIEWED".to_string());
             } else if state == "reconcile" {
                 state = "running".into();
             }

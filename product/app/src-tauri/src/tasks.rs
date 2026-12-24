@@ -410,6 +410,7 @@ pub struct TaskRunResult {
     // 只在联测时暴露最终生效值，避免把页面请求值误认为执行器的截止时间。
     #[cfg(test)]
     effective_timeout_secs: u64,
+    target_changes: Option<Vec<String>>,
     spool_paths: Vec<String>,
     code: i32,
     stdout: String,
@@ -444,6 +445,9 @@ const MAX_TASK_OUTPUT: usize = 2 * 1024 * 1024;
 const TASK_TIMEOUT_SECS: u64 = 600;
 
 mod capture_control;
+mod target_evidence;
+#[cfg(unix)]
+mod parent_guard;
 use capture_control::{
     cancelled_before_spawn, capture_timeout_secs, command_slots, run_capture_queued,
     CaptureRegistration, AGENT_CAPTURE_MAX_SECS,
@@ -469,6 +473,23 @@ fn not_executed(reason: impl std::fmt::Display) -> String {
     format!("[BLOCKED] 没执行：{reason}")
 }
 
+fn sandbox_refusal_reason(
+    opts: &crate::sandbox::SandboxOptions,
+    reason: impl std::fmt::Display,
+) -> String {
+    if opts.no_network {
+        format!(
+            "当前环境无法启用网络隔离沙箱，Lockdown 模式下已拒绝执行该命令（fail-closed）：{reason}"
+        )
+    } else if !opts.core_deny.is_empty() {
+        format!(
+            "当前环境无法启用核心区隔离沙箱，已拒绝执行该命令以防核心区内容外泄：{reason}"
+        )
+    } else {
+        format!("当前环境无法启用真实命令沙箱，已拒绝执行该命令（fail-closed）：{reason}")
+    }
+}
+
 /// Truncate a UTF-8 string to at most `max` bytes without splitting a code
 /// point. Returns true when truncation happened.
 fn truncate_on_boundary(s: &mut String, max: usize) -> bool {
@@ -488,8 +509,9 @@ fn task_shell() -> String {
     std::env::var("SHELL").unwrap_or_else(|_| "/bin/bash".into())
 }
 
-/// 请求中止排队中或已启动的命令。true 只表示命中编号；最终状态由命令回执确认。
-/// 运行中的进程树仍由持有 child 句柄的抓取线程回收，以保留停止前的输出。
+/// 请求中止排队中或已启动的命令；取消先于 Rust 登记到达时会留下待取消标记，由同号登记原子消费。
+/// true 表示请求已接受（命中活跃任务或登记为待取消）；false 表示编号已结束或登记表不可用。
+/// 最终状态仍由命令回执确认，运行中的进程树由持有 child 句柄的抓取线程回收。
 #[tauri::command]
 pub fn task_cancel_capture(capture_id: u64) -> bool {
     capture_control::cancel(capture_id)
@@ -509,6 +531,8 @@ pub fn task_cancel_stale_captures(through: u64) -> usize {
 /// `sandbox` confines the command to the workspace at the OS level and defaults to ON: an
 /// agent-run command is the one place a prompt injection turns into persistence. The caller
 /// passes `false` only for an explicit, user-approved escape (see `sandbox_denied`).
+/// `write_scope` optionally narrows that workspace confinement to validated relative directories;
+/// when a sandbox is required, failure to build or start it is refused before spawning the command.
 /// `capture_id` 由前端生成，用来在用户按停时点名中止这一条（见 `task_cancel_capture`）；
 /// 不传就是不可中止的旧行为（IDE 内部探针、版本检查那些）。
 pub async fn task_run_capture(
@@ -520,6 +544,8 @@ pub async fn task_run_capture(
     capture_id: Option<u64>,
     no_network: Option<bool>,
     core_deny: Option<Vec<String>>,
+    write_scope: Option<Vec<String>>,
+    write_targets: Option<Vec<String>>,
 ) -> Result<TaskRunResult, String> {
     // Run the blocking spawn + wait loop on the blocking pool, NOT the Tauri
     // event-loop thread. A sync command here blocks that thread for the command's
@@ -536,8 +562,9 @@ pub async fn task_run_capture(
             .filter(|p| !p.is_empty())
             .map(PathBuf::from)
             .collect(),
+        write_scope: write_scope.map(|scope| scope.into_iter().map(PathBuf::from).collect()),
     };
-    run_capture_queued(command_slots(), cwd, command, timeout_secs, sandbox.unwrap_or(true), capture_id, live, opts).await
+    run_capture_queued(command_slots(), cwd, command, timeout_secs, sandbox.unwrap_or(true), capture_id, live, opts, write_targets.unwrap_or_default()).await
 }
 
 /// 命令还在跑的时候把输出**逐块**推给前端（事件 `task-capture-chunk`）。
@@ -651,6 +678,7 @@ fn task_run_capture_inner(
         CaptureRegistration::new(capture_id)?,
         live,
         crate::sandbox::SandboxOptions::default(),
+        &[],
     )
 }
 
@@ -662,6 +690,7 @@ fn task_run_capture_inner_with_opts(
     registration: CaptureRegistration,
     live: Option<CaptureLive>,
     sandbox_opts: crate::sandbox::SandboxOptions,
+    write_targets: &[String],
 ) -> Result<TaskRunResult, String> {
     if registration.cancelled() {
         return Ok(cancelled_before_spawn());
@@ -687,9 +716,22 @@ fn task_run_capture_inner_with_opts(
     }
     let dir = crate::terminal::validated_command_cwd(&cwd).map_err(not_executed)?;
     crate::shell_env::check_build_disk(&dir, &command).map_err(not_executed)?;
+    let must_confine = sandbox_opts.no_network || !sandbox_opts.core_deny.is_empty();
+    let requires_sandbox = sandbox || must_confine;
+    if !requires_sandbox && sandbox_opts.write_scope.is_some() {
+        return Err(not_executed(
+            "writeScope 只能由真实命令沙箱落实；sandbox:false 时拒绝把写入范围当成已生效的假约束",
+        ));
+    }
 
     #[cfg(windows)]
     let mut cmd = {
+        if requires_sandbox {
+            return Err(not_executed(sandbox_refusal_reason(
+                &sandbox_opts,
+                "当前平台没有可用的真实命令沙箱",
+            )));
+        }
         // 解释器由 shell_env 决定：装了 Git for Windows 就走 bash，模型写的 POSIX 直接是对的；
         // 没装才降级到 cmd.exe。降级不是静悄悄的——前端会把 kind 告诉模型，也会提示用户。
         //
@@ -748,40 +790,42 @@ fn task_run_capture_inner_with_opts(
         // node_modules/.bin and the user's real login-shell PATH. (A private helper here used to omit
         // all of those, so an AI-installed venv was invisible → "环境丢失、重装" loop.)
         //
-        // When confinement is available the same shell invocation runs under it instead. The
-        // plan is `None` on an unsupported platform or an unresolvable workspace, and then
-        // this behaves exactly as it did before the sandbox existed — degrade to unconfined,
-        // never to "command refused".
+        // Mandatory confinement must be built and preflighted before this function can reach
+        // `spawn()`. Only an explicit `sandbox:false` (without lockdown/core-zone requirements)
+        // is allowed to take the historical unconfined path below.
         let shell = task_shell();
-        let must_confine = sandbox_opts.no_network || !sandbox_opts.core_deny.is_empty();
         // Source the user's interactive-shell function snapshot (if any) ahead of the
         // command, so a helper defined in .zshrc works inside the agent's login shell.
         let shell_command = crate::shell_snapshot::prefixed(&command);
-        let plan = if sandbox || must_confine {
-            crate::sandbox::wrap_with_options(&shell, &["-lc"], &shell_command, &dir, &[], &sandbox_opts)
+        let plan = if requires_sandbox {
+            Some(
+                crate::sandbox::wrap_with_options_verified(
+                    &shell,
+                    &["-lc"],
+                    &shell_command,
+                    &dir,
+                    &[],
+                    &sandbox_opts,
+                )
+                .map_err(|reason| not_executed(sandbox_refusal_reason(&sandbox_opts, reason)))?,
+            )
         } else {
             None
         };
-        if must_confine && plan.is_none() {
-            return Err(not_executed(if sandbox_opts.no_network {
-                "当前环境无法启用网络隔离沙箱，Lockdown 模式下已拒绝执行该命令（fail-closed）"
-            } else {
-                "当前环境无法启用核心区隔离沙箱，已拒绝执行该命令以防核心区内容外泄"
-            }));
-        }
         let kind = plan.as_ref().map(|p| p.kind).unwrap_or("none");
-        let mut c = match &plan {
-            Some(p) => {
-                let mut c = crate::process_util::command(&p.program);
-                c.args(&p.args);
-                c
-            }
-            None => {
-                let mut c = crate::process_util::command(&shell);
-                c.arg("-lc").arg(&shell_command);
-                c
-            }
+        let program: &std::ffi::OsStr = match &plan {
+            Some(p) => p.program.as_ref(),
+            None => shell.as_ref(),
         };
+        let mut c = if registration.tracked() {
+            parent_guard::guarded(program)
+        } else {
+            crate::process_util::command(program)
+        };
+        match &plan {
+            Some(p) => { c.args(&p.args); }
+            None => { c.arg("-lc").arg(&shell_command); }
+        }
         c.current_dir(&dir)
             .env("PATH", crate::process_util::augmented_path(Some(&cwd)))
             .env("CI", "1")
@@ -814,8 +858,12 @@ fn task_run_capture_inner_with_opts(
         // Make the shell a process-group leader so a timeout can terminate npm,
         // cargo, test runners, and every grandchild instead of only the wrapper shell.
         cmd.process_group(0);
+        if registration.tracked() { cmd.stdin(std::process::Stdio::piped()); }
     }
 
+    let targets = target_evidence::Targets::capture(&dir,
+        write_targets, sandbox_opts.write_scope.as_deref())
+        .map_err(|e| not_executed(format!("writeTargets 核查失败：{e}")))?;
     // 工作目录、解释器与沙箱准备期间也可能收到取消。
     if registration.cancelled() {
         return Ok(cancelled_before_spawn());
@@ -1030,7 +1078,13 @@ fn task_run_capture_inner_with_opts(
         output_bytes: captured_output_bytes,
         read_error,
     };
+    // 后验取证失败不能伪造零变更，保留退出码并让前端进入未决核查。
+    let target_changes = targets.changes(&dir).unwrap_or_else(|err| {
+        eprintln!("writeTargets 核查失败：{err}");
+        None
+    });
     Ok(TaskRunResult {
+        target_changes,
         #[cfg(test)]
         effective_timeout_secs: timeout_secs,
         spool_paths,
@@ -1484,13 +1538,32 @@ mod tests {
     }
 
     #[cfg(not(windows))]
-    fn skip_if_nested_seatbelt_blocks_sandbox() -> bool {
+    pub(super) fn skip_if_nested_seatbelt_blocks_sandbox() -> bool {
         #[cfg(target_os = "macos")]
         if crate::sandbox::available() && !seatbelt_apply_works() {
             eprintln!("SKIP: nested Seatbelt prevents sandbox_apply in this test environment");
             return true;
         }
         false
+    }
+
+    #[cfg(not(windows))]
+    fn run_capture_with_sandbox_opts(
+        root: &Path,
+        command: String,
+        sandbox: bool,
+        opts: crate::sandbox::SandboxOptions,
+    ) -> Result<TaskRunResult, String> {
+        task_run_capture_inner_with_opts(
+            root.to_string_lossy().into_owned(),
+            command,
+            Some(10),
+            sandbox,
+            CaptureRegistration::new(None).unwrap(),
+            None,
+            opts,
+            &[],
+        )
     }
 
     #[cfg(not(windows))]
@@ -1508,6 +1581,7 @@ mod tests {
         )
         .expect("task should run");
         assert_eq!(result.code, 0);
+        assert_ne!(result.sandbox, "none", "normal sandbox execution must stay confined");
         assert!(result.combined.contains("lumind-ide"));
         assert!(!result.sandbox_denied);
         let _ = std::fs::remove_dir_all(root);
@@ -1673,6 +1747,165 @@ mod tests {
         let _ = std::fs::remove_dir_all(root);
     }
 
+    #[cfg(not(windows))]
+    #[test]
+    fn required_sandbox_either_runs_confined_or_refuses_without_starting_command() {
+        let root = temp_root("required-sandbox");
+        let marker = root.join("marker.txt");
+        let command = format!("printf ran > '{}'", marker.display());
+        let outcome = run_capture_with_sandbox_opts(
+            &root,
+            command,
+            true,
+            crate::sandbox::SandboxOptions::default(),
+        );
+        match outcome {
+            Ok(result) => {
+                assert_eq!(result.code, 0, "stderr={}", result.stderr);
+                assert_ne!(result.sandbox, "none");
+                assert!(marker.exists(), "a successful confined command should have run");
+            }
+            Err(error) => {
+                assert!(
+                    error.starts_with("[BLOCKED] 没执行："),
+                    "sandbox failure must be a pre-spawn refusal: {error}"
+                );
+                assert!(
+                    !marker.exists(),
+                    "the user's command must not start when the sandbox is unavailable: {error}"
+                );
+            }
+        }
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn invalid_write_scope_never_starts_user_command() {
+        let root = temp_root("invalid-write-scope");
+        let marker = root.join("marker.txt");
+        let opts = crate::sandbox::SandboxOptions {
+            write_scope: Some(vec![PathBuf::from("../outside")]),
+            ..crate::sandbox::SandboxOptions::default()
+        };
+        let error = run_capture_with_sandbox_opts(
+            &root,
+            format!("printf ran > '{}'", marker.display()),
+            true,
+            opts,
+        )
+        .expect_err("an escaping writeScope must be refused");
+        assert!(error.starts_with("[BLOCKED] 没执行："), "{error}");
+        assert!(error.contains("writeScope"), "{error}");
+        assert!(!marker.exists(), "writeScope validation must precede spawn");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn write_scope_without_sandbox_is_refused_before_spawn() {
+        let root = temp_root("scope-without-sandbox");
+        let marker = root.join("marker.txt");
+        let opts = crate::sandbox::SandboxOptions {
+            write_scope: Some(vec![PathBuf::from("allowed")]),
+            ..crate::sandbox::SandboxOptions::default()
+        };
+        let error = run_capture_with_sandbox_opts(
+            &root,
+            format!("printf ran > '{}'", marker.display()),
+            false,
+            opts,
+        )
+        .expect_err("writeScope must not be silently ignored without confinement");
+        assert!(error.starts_with("[BLOCKED] 没执行："), "{error}");
+        assert!(error.contains("writeScope"), "{error}");
+        assert!(!marker.exists());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn explicit_unconfined_capture_keeps_none_semantics() {
+        let root = temp_root("explicit-unconfined");
+        let marker = root.join("marker.txt");
+        let result = run_capture_with_sandbox_opts(
+            &root,
+            format!("printf ran > '{}'", marker.display()),
+            false,
+            crate::sandbox::SandboxOptions::default(),
+        )
+        .expect("explicit sandbox:false should retain its legacy behavior");
+        assert_eq!(result.code, 0, "stderr={}", result.stderr);
+        assert_eq!(result.sandbox, "none");
+        assert!(marker.exists());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn write_scope_confines_writes_to_declared_subdirectory() {
+        let _serial = crate::test_env::EnvGuard::serial();
+        if !crate::sandbox::available() || skip_if_nested_seatbelt_blocks_sandbox() {
+            return;
+        }
+        let root = temp_root("write-scope-runtime");
+        let allowed = root.join("allowed");
+        let blocked = root.join("blocked");
+        std::fs::create_dir_all(&allowed).unwrap();
+        std::fs::create_dir_all(&blocked).unwrap();
+        let opts = crate::sandbox::SandboxOptions {
+            write_scope: Some(vec![PathBuf::from("allowed")]),
+            ..crate::sandbox::SandboxOptions::default()
+        };
+
+        let inside = run_capture_with_sandbox_opts(
+            &root,
+            "printf ok > allowed/inside.txt".into(),
+            true,
+            opts.clone(),
+        )
+        .expect("declared write scope should start under a real sandbox");
+        assert_eq!(inside.code, 0, "stderr={}", inside.stderr);
+        assert_ne!(inside.sandbox, "none");
+        assert_eq!(
+            std::fs::read_to_string(allowed.join("inside.txt")).unwrap(),
+            "ok"
+        );
+
+        for (relative, label) in [
+            ("blocked/outside.txt", "sibling directory"),
+            ("top.txt", "workspace root"),
+        ] {
+            let escaped = run_capture_with_sandbox_opts(
+                &root,
+                format!("printf bad > {relative}"),
+                true,
+                opts.clone(),
+            )
+            .expect("the confined command should start and then be denied by policy");
+            assert_ne!(escaped.code, 0, "{label} write must fail");
+            assert!(!root.join(relative).exists(), "{label} write must not land");
+            assert!(escaped.sandbox_denied, "{label} refusal should be classified as denial");
+        }
+
+        let empty_scope = crate::sandbox::SandboxOptions {
+            write_scope: Some(Vec::new()),
+            ..crate::sandbox::SandboxOptions::default()
+        };
+        let empty = run_capture_with_sandbox_opts(
+            &root,
+            "printf bad > allowed/empty-denied.txt".into(),
+            true,
+            empty_scope,
+        )
+        .expect("the confined command should start under an empty write scope");
+        assert_ne!(empty.code, 0);
+        assert!(!allowed.join("empty-denied.txt").exists());
+        assert!(empty.sandbox_denied);
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
     #[test]
     fn sandbox_apply_failure_reports_sandbox_broken_and_not_denied() {
         let sample = "sandbox-exec: sandbox_apply: Operation not permitted";
@@ -1692,22 +1925,59 @@ mod capture_cancel_tests {
     use super::{task_cancel_capture, CaptureRegistration};
 
     #[test]
-    fn cancel_hits_only_registered_ids_and_registration_cleans_up() {
+    fn cancel_before_registration_is_consumed_atomically() {
         let id = 0xC0FF_EE01;
-        assert!(!task_cancel_capture(id), "没登记的 id 不能说「已中止」");
+        assert!(task_cancel_capture(id), "尚未登记也必须接受为待取消");
+        let reg = CaptureRegistration::new(Some(id)).unwrap();
+        assert!(reg.cancelled(), "登记时必须消费待取消标记，命令不得启动");
+        drop(reg);
+        assert!(!task_cancel_capture(id), "任务结束后迟到取消必须返回 false");
+    }
+
+    #[test]
+    fn active_cancel_is_seen_and_late_cancel_does_not_poison_reuse() {
+        let id = 0xC0FF_EE02;
         let reg = CaptureRegistration::new(Some(id)).unwrap();
         assert!(!reg.cancelled(), "刚登记不该是已取消");
         assert!(task_cancel_capture(id), "登记过的 id 要能按到");
         assert!(reg.cancelled(), "置位之后轮询循环就该看到");
         drop(reg);
-        assert!(!task_cancel_capture(id), "Drop 之后 id 必须注销，否则下一次复用同一个数会误杀");
+        assert!(!task_cancel_capture(id), "任务结束后的迟到取消不能算命中");
+
+        let reused = CaptureRegistration::new(Some(id)).unwrap();
+        assert!(!reused.cancelled(), "迟到取消不得污染同号的新登记");
+        drop(reused);
     }
 
     #[test]
-    fn unregistered_capture_never_reports_cancelled() {
+    fn cancel_and_registration_race_never_lets_command_start_uncancelled() {
+        use std::sync::{Arc, Barrier};
+
+        for offset in 0..32_u64 {
+            let id = 0xC0FF_EE10 + offset;
+            let barrier = Arc::new(Barrier::new(2));
+            let reg = std::thread::scope(|scope| {
+                let cancel_barrier = Arc::clone(&barrier);
+                let cancel = scope.spawn(move || {
+                    cancel_barrier.wait();
+                    task_cancel_capture(id)
+                });
+                barrier.wait();
+                let reg = CaptureRegistration::new(Some(id)).unwrap();
+                let accepted = cancel.join().unwrap();
+                assert!(accepted, "活跃或待取消登记都应接受取消");
+                reg
+            });
+            assert!(reg.cancelled(), "两种锁顺序最终都必须取消该命令");
+            drop(reg);
+            assert!(!task_cancel_capture(id));
+        }
+    }
+
+    #[test]
+    fn capture_without_id_is_never_cancelled() {
         let reg = CaptureRegistration::new(None).unwrap();
         assert!(!reg.cancelled());
-        assert!(!task_cancel_capture(0));
     }
 }
 

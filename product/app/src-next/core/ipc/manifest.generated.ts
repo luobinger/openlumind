@@ -375,7 +375,7 @@ export interface IpcCommandArgsMap {
   marketplace_install: { entry: MarketplaceEntry };
   marketplace_search: { query: string };
   tasks_list: { root: string };
-  task_run_capture: { cwd: string; command: string; timeoutSecs?: number | null; sandbox?: boolean | null; captureId?: number | null; noNetwork?: boolean | null; coreDeny?: string[] | null };
+  task_run_capture: { cwd: string; command: string; timeoutSecs?: number | null; sandbox?: boolean | null; captureId?: number | null; noNetwork?: boolean | null; coreDeny?: string[] | null; writeScope?: string[] | null; writeTargets?: string[] | null };
   task_cancel_capture: { captureId: number };
   sandbox_available: Record<string, never>;
   core_zone_realpath: { path: string };
@@ -1506,7 +1506,7 @@ export const IPC_COMMAND_SPECS: Record<IpcCommandName, IpcCommandSpec> = {
   marketplace_install: { command: "marketplace_install", module: "marketplace", modulePath: "marketplace", renameAll: "camelCase", params: ["entry"], requiredParams: ["entry"] },
   marketplace_search: { command: "marketplace_search", module: "marketplace", modulePath: "marketplace", renameAll: "camelCase", params: ["query"], requiredParams: ["query"] },
   tasks_list: { command: "tasks_list", module: "tasks", modulePath: "tasks", renameAll: "camelCase", params: ["root"], requiredParams: ["root"] },
-  task_run_capture: { command: "task_run_capture", module: "tasks", modulePath: "tasks", renameAll: "camelCase", params: ["cwd", "command", "timeoutSecs", "sandbox", "captureId", "noNetwork", "coreDeny"], requiredParams: ["cwd", "command"] },
+  task_run_capture: { command: "task_run_capture", module: "tasks", modulePath: "tasks", renameAll: "camelCase", params: ["cwd", "command", "timeoutSecs", "sandbox", "captureId", "noNetwork", "coreDeny", "writeScope", "writeTargets"], requiredParams: ["cwd", "command"] },
   task_cancel_capture: { command: "task_cancel_capture", module: "tasks", modulePath: "tasks", renameAll: "camelCase", params: ["captureId"], requiredParams: ["captureId"] },
   sandbox_available: { command: "sandbox_available", module: "sandbox", modulePath: "sandbox", renameAll: "camelCase", params: [], requiredParams: [] },
   core_zone_realpath: { command: "core_zone_realpath", module: "core_zone", modulePath: "core_zone", renameAll: "camelCase", params: ["path"], requiredParams: ["path"] },

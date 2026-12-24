@@ -18,7 +18,7 @@ fn run_test_capture(
 ) -> impl Future<Output = Result<TaskRunResult, String>> + Send + 'static {
     run_capture_queued(
         slots.clone(), root.to_string_lossy().into_owned(), command.to_owned(),
-        seconds, false, id, None, Default::default(),
+        seconds, false, id, None, Default::default(), Vec::new(),
     )
 }
 
@@ -92,6 +92,32 @@ async fn queued_capture_cancel_never_starts_the_command() {
     assert_eq!(slots.available_permits(), 1);
 }
 
+/// 取消先于 Rust 登记到达时，登记本身必须看到已取消，且不占用名额、不启动命令。
+#[tokio::test]
+async fn pre_registration_cancel_never_starts_the_command() {
+    let root = temp_root("cancel-before-registration");
+    let slots = Arc::new(Semaphore::new(1));
+    let id = 9_001_386;
+    let accepted = task_cancel_capture(id);
+    let result = run_test_capture(
+        &slots,
+        &root,
+        "echo ran > unexpected.txt",
+        Some(5),
+        Some(id),
+    )
+    .await
+    .unwrap();
+    let started = root.join("unexpected.txt").exists();
+    std::fs::remove_dir_all(root).unwrap();
+    assert!(
+        accepted && result.cancelled && !result.timed_out && !started,
+        "accepted={accepted}, result={result:?}, marker={started}"
+    );
+    assert!(!task_cancel_capture(id));
+    assert_eq!(slots.available_permits(), 1);
+}
+
 /// 同号请求不得执行第二次，也不能在返回时注销第一条仍在运行的命令。
 #[cfg(unix)]
 #[tokio::test]
@@ -160,4 +186,22 @@ async fn capture_cancel_stops_child_and_preserves_peer() {
     assert!(!other.cancelled && other.code == 0 && other.stdout.contains("peer-finished"));
     assert!(!task_cancel_capture(9_001_382) && !task_cancel_capture(9_001_383));
     assert_eq!(slots.available_permits(), 2);
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn seatbelt_capture_reports_changed_targets() {
+    if super::tests::skip_if_nested_seatbelt_blocks_sandbox() { return; }
+    let dir = temp_root("seatbelt-targets");
+    std::fs::create_dir_all(dir.join("docs")).unwrap();
+    std::fs::write(dir.join("docs/same"), "same").unwrap();
+    let result = run_capture_queued(
+        Arc::new(Semaphore::new(1)), dir.to_string_lossy().into_owned(),
+        "printf ok > docs/out".into(), Some(10), true, Some(19987011), None,
+        crate::sandbox::SandboxOptions { write_scope: Some(vec!["docs".into()]), ..Default::default() },
+        vec!["docs/out".into(), "docs/same".into()],
+    ).await.unwrap();
+    assert_eq!(result.code, 0, "{}", result.stderr);
+    assert_eq!(result.sandbox, "seatbelt");
+    assert_eq!(result.target_changes.unwrap(), ["docs/out"]);
 }
