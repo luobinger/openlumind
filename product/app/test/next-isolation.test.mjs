@@ -458,3 +458,32 @@ describe("Next build configuration and dry-run", () => {
     }
   });
 });
+
+// macOS /var 别名和 Cargo 增量复用曾分别导致包扫描误报。执行真实的路径解析和资源选择片段，
+// 不运行签名或打包。内容与本次 dist 的匹配仍由 bundle 扫描器独立判定。
+test("隔离构建从逻辑路径进入时解析物理根目录并传递旧版 Cargo 缓存", { skip: process.platform === "win32" }, async () => {
+  const { realpathSync, symlinkSync, utimesSync } = await import("node:fs");
+  const tmp = realpathSync(mkdtempSync(join(tmpdir(), "next-incremental-")));
+  try {
+    const scripts = join(tmp, "repo/product/scripts");
+    mkdirSync(scripts, { recursive: true });
+    symlinkSync(join(tmp, "repo"), join(tmp, "alias"));
+    const assets = join(tmp, "release/build/lumind-ide/abc/out/tauri-codegen-assets");
+    mkdirSync(assets, { recursive: true });
+    const cached = join(assets, "cached.js");
+    writeFileSync(cached, "fixture");
+    utimesSync(cached, 1, 1);
+    const src = readFileSync(join(REPO_ROOT, "product/scripts/build_next_app.sh"), "utf8");
+    const root = src.match(/^ROOT=.*$/m)[0];
+    const select = src.slice(src.indexOf("EXTRA_AUDIT_ARGS=()"), src.indexOf('if [ -n "${OPENLUMIND_TRUSTED_RUNTIME_MANIFEST:-}"'));
+    writeFileSync(join(scripts, "probe"), [
+      "set -eu", root, 'TARGET_DIR="$1"', 'BUILD_MODE=release', "BUILD_START_MS=2000000",
+      "say() { :; }", select, 'echo "$ROOT" "${EXTRA_AUDIT_ARGS[@]}"',
+    ].join("\n"));
+    const result = spawnSync("bash", [join(tmp, "alias/product/scripts/probe"), tmp], { encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.trim(), join(tmp, "repo") + " --codegen-assets-dir " + assets);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});

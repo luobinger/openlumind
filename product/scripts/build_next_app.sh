@@ -17,7 +17,7 @@
 #   bash product/scripts/build_next_app.sh --verify-sidecars-only
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd -P)"
 APP_DIR="$ROOT/product/app"
 TRIPLE="aarch64-apple-darwin"
 TAURI_BIN_DIR="$APP_DIR/src-tauri/binaries"
@@ -542,10 +542,9 @@ verify_brain_runtime_stats "$BUNDLE/Contents/MacOS/openlumind-brain" "bundled op
 
 say "verifying staged extension and bundle independence (phase=bundle)"
 EXTRA_AUDIT_ARGS=()
-CODEGEN_ASSETS_DIR="$(python3 - "$TARGET_DIR/$BUILD_MODE/build" "$BUILD_START_MS" <<'PY'
+CODEGEN_ASSETS_DIR="$(python3 - "$TARGET_DIR/$BUILD_MODE/build" <<'PY'
 import glob, os, sys
-build_root, min_ms_raw = sys.argv[1], sys.argv[2]
-min_ms = float(min_ms_raw)
+build_root = os.path.realpath(sys.argv[1])
 candidates = []
 for pattern in (
     os.path.join(build_root, "lumind-ide", "*", "out", "tauri-codegen-assets"),
@@ -560,7 +559,8 @@ for pattern in (
                 )
             except OSError:
                 continue
-            if newest >= min_ms:
+            # Cargo 可复用旧资源。这里只排序，扫描器仍须解压、匹配当前 dist 摘要并复扫明文。
+            if newest and os.path.realpath(p) == p:
                 candidates.append((newest, p))
 if candidates:
     candidates.sort(reverse=True)
