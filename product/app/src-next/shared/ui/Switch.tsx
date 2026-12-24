@@ -15,8 +15,8 @@ export function Switch({ className, ref, ...props }: SwitchProps) {
     <SwitchPrimitive.Root
       ref={ref}
       className={cn(
-        "peer inline-flex h-[22px] w-9 shrink-0 cursor-pointer items-center rounded-full border-0 p-0.5",
-        "bg-[color-mix(in_srgb,var(--ol-ink)_34%,var(--ol-card))] shadow-[var(--ol-inset)]",
+        "peer inline-flex h-[21px] w-[35px] shrink-0 cursor-pointer items-center rounded-full border-0 p-[2px]",
+        "bg-[color-mix(in_srgb,var(--ol-ink)_28%,transparent)]",
         "transition-colors duration-150",
         "data-[state=checked]:bg-[var(--accent-solid)]",
         "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ol-cool)]",
@@ -27,11 +27,11 @@ export function Switch({ className, ref, ...props }: SwitchProps) {
     >
       <SwitchPrimitive.Thumb
         className={cn(
-          "pointer-events-none block h-[18px] w-[18px] rounded-full",
+          "pointer-events-none block h-[17px] w-[17px] rounded-full",
           "bg-[var(--ol-card)] shadow-[var(--ol-shadow)]",
           "transition-transform duration-150",
           "data-[state=unchecked]:translate-x-0",
-          "data-[state=checked]:translate-x-3.5 data-[state=checked]:bg-[var(--accent-on)]",
+          "data-[state=checked]:bg-[var(--accent-on)] ol-switch-thumb",
         )}
       />
     </SwitchPrimitive.Root>

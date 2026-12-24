@@ -112,6 +112,13 @@ export const enUS: Record<MessageKey, string> = {
   "general.section.conversation": "Conversation",
   "general.section.window": "Window",
   "general.section.team": "Team",
+  "general.main.languageHint": "Default is Simplified Chinese; applies as the global language preference for the UI, AI replies, and data tools.",
+  "general.main.countryHint": "Shown in your local profile flag and used as the region preference for AI and data tools.",
+  "general.main.timelineLabel": "Timeline",
+  "general.main.timelineHint": "Show a timeline on the right of agent chats with one entry per prompt; hover to preview and click to jump.",
+  "general.main.sendTimeHint": "Show the send time below each message you send; older messages without a timestamp do not display it.",
+  "general.main.autoRecoverLabel": "Auto-resume after unexpected exit",
+  "general.main.autoRecoverHint": "If the app crashes, is killed, or is quit or updated mid-task, resume the unfinished turn within 24 hours. It stops and waits for you after two further interruptions.",
   "general.language.label": "Software language",
   "general.language.hint":
     "English covers General, Appearance, Editor, Agent, Privacy & Security, Shortcuts, Office, Labs, About and the core workbench. Some other settings pages and some panels remain in Chinese.",
@@ -916,6 +923,7 @@ export const enUS: Record<MessageKey, string> = {
   "workbench.welcome.empty":
     "An editor with a built-in AI assistant. Open a folder, pick a file, and ask the assistant on the right.",
   "workbench.welcome.newFile": "New file",
+  "workbench.welcome.loadDemo": "Load a sample project",
   "workbench.welcome.openProject": "Open project",
   "workbench.welcome.openFolder": "Open folder…",
   "workbench.welcome.recentProjects": "Recent projects",
@@ -1053,6 +1061,7 @@ export const enUS: Record<MessageKey, string> = {
 
   // ---- Assistant header ----
   "assistant.newSession": "New session",
+  "assistant.viewMode": "View mode",
   "assistant.team": "Team",
   "assistant.teamPending": "{team} (not connected)",
   "assistant.closeChat": "Close AI chat",

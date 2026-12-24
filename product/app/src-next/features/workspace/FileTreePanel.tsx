@@ -672,33 +672,36 @@ function FileTreePanelInner({
       className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", className)}
     >
       <div className="wb-tree-bar">
-        <span className="truncate uppercase" title={state.rootPath ?? undefined}>
-          {state.rootName ? state.rootName.toUpperCase() : t("tree.noFolder")}
+        <span className="truncate normal-case" title={state.rootPath ?? undefined}>
+          {state.rootName || t("tree.noFolder")}
         </span>
-        <div className="flex shrink-0 gap-0.5">
+        <div className="flex shrink-0 gap-1">
           <button
             type="button"
             title={t("tree.newFile")}
+            aria-label={t("tree.newFile")}
             disabled={!state.rootPath}
             onClick={() => state.rootPath && handleStartCreate("file", state.rootPath)}
           >
-            <SolarIcon name="new-file" size={15} />
+            <SolarIcon name="new-file" size={14} />
           </button>
           <button
             type="button"
             title={t("tree.newFolder")}
+            aria-label={t("tree.newFolder")}
             disabled={!state.rootPath}
             onClick={() => state.rootPath && handleStartCreate("dir", state.rootPath)}
           >
-            <SolarIcon name="new-folder" size={15} />
+            <SolarIcon name="new-folder" size={14} />
           </button>
           <button
             type="button"
             title={t("tree.refresh")}
+            aria-label={t("tree.refresh")}
             disabled={!state.rootPath || state.loading}
             onClick={() => void store.refreshDir().catch(() => {})}
           >
-            <SolarIcon name="refresh" size={15} />
+            <SolarIcon name="refresh" size={14} />
           </button>
         </div>
       </div>
@@ -814,7 +817,7 @@ function FileTreePanelInner({
       ) : (
         <div
           onContextMenu={handleBlankContextMenu}
-          className="wb-tree min-h-0 flex-1 overflow-y-auto pt-1 pb-2"
+            className="wb-tree min-h-0 flex-1 overflow-y-auto pt-0 pb-2"
         >
           <button
             type="button"
@@ -826,7 +829,7 @@ function FileTreePanelInner({
               event.stopPropagation();
               setContextMenu({ kind: "blank", x: event.clientX, y: event.clientY });
             }}
-            className="wb-tree-root flex h-6 w-full cursor-pointer items-center gap-1.5 px-2 text-left text-[13px] font-semibold text-[var(--ol-ink)] transition-colors hover:bg-[var(--ol-hover)]"
+            className="wb-tree-root flex h-6 w-full cursor-pointer items-center gap-1 px-2 text-left text-[13px] font-medium text-[var(--ol-ink)] transition-colors hover:bg-[var(--ol-hover)]"
             title={state.rootPath}
           >
             <span className="flex w-[18px] shrink-0 items-center justify-center text-[var(--ol-muted)]">

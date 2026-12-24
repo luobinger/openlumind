@@ -6,30 +6,26 @@ export interface PixelMascotProps {
   className?: string;
 }
 
-/**
- * Pixel robot mascot reusing existing `.wb-mascot` semantic color classes from `ide.css`
- * (zero hardcoded hex values in this component).
- */
+/** 原版问候语左侧的像素小助手（红帽 + 蓝白叠层身体），颜色走 CSS 语义类。 */
 export function PixelMascot({ variant = "floating", className }: PixelMascotProps) {
   return (
     <svg
       className={cn(
-        "wb-mascot",
+        "wb-mascot ol-pixel-mascot",
         variant === "docked" ? "wb-mascot--docked" : "wb-mascot--floating",
         className,
       )}
       aria-hidden="true"
-      width={variant === "docked" ? 32 : 36}
-      height={variant === "docked" ? 35 : 39}
-      viewBox="0 0 12 13"
+      width={variant === "docked" ? 32 : 40}
+      height={variant === "docked" ? 32 : 36}
+      viewBox="0 0 16 14"
       shapeRendering="crispEdges"
     >
-      {/* Original pixel companion: the open ring and light bar echo the app mark. */}
-      <path className="beacon" d="M5 0h2v2H5z" />
-      <path className="shade" d="M5 2h2v2H5zM2 9h8v3H8v1H7v-2H5v2H3v-1H2z" />
-      <path className="body" d="M2 3h8v1h1v2h1v3h-2v1H2V9H0V6h1V4h1z" />
-      <path className="visor" d="M2 5h8v4H2z" />
-      <path className="light" fillRule="evenodd" d="M3 5h4v4H3zM4 6v2h2V6zM8 5h1v4H8z" />
+      <path className="pm-red" d="M6 0h4v1H6zM4 1h8v2H4zM3 3h10v1H3z" />
+      <path className="pm-light" d="M5 4h6v2H5zM2 8h2v2H2zM12 8h2v2h-2z" />
+      <path className="pm-blue" d="M4 6h8v2h2v3H2V8h2z" />
+      <path className="pm-deep" d="M3 11h10v1H3zM2 12h3v1H2zM11 12h3v1h-3z" />
+      <path className="pm-face" d="M6 6h1v2H6zM9 6h1v2H9z" />
     </svg>
   );
 }

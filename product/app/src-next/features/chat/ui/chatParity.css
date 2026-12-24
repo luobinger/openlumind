@@ -1,0 +1,865 @@
+/* 原版 main@6dc2a70e 对话与输入区视觉（中性黑白灰 + 衬线问候语 + 统一圆角输入卡）。 */
+
+.ol-pixel-mascot .pm-red { fill: var(--ol-pm-red, #e26d5c); }
+.ol-pixel-mascot .pm-light { fill: var(--ol-pm-light, #e8f0ff); }
+.ol-pixel-mascot .pm-blue { fill: var(--ol-pm-blue, #5b7cfa); }
+.ol-pixel-mascot .pm-deep { fill: var(--ol-pm-deep, #2b3f9c); }
+.ol-pixel-mascot .pm-face { fill: var(--ol-pm-face, #23232b); }
+
+.ol-chat-v2-stream {
+  background: var(--ol-card);
+}
+
+/* 原版空态问候语与输入卡片作为一个整体在可用区域垂直居中。 */
+:root:root .ol-chat-v2-stream:has(.ol-chat-v2-opening) {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+}
+
+:root:root .ol-chat-v2-stream .ol-chat-v2-opening {
+  flex: 0 0 auto;
+  width: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  padding: 0 12px;
+  margin: 0;
+  min-height: 0;
+  text-align: center;
+}
+
+:root:root .ol-chat-v2-greeting {
+  display: inline-flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 16px;
+  position: relative;
+}
+
+:root:root .ol-greeting-mascot {
+  display: inline-flex;
+  flex: none;
+  margin-bottom: 2px;
+}
+
+.ol-greeting-mascot .ol-pixel-mascot {
+  width: 36px;
+  height: 32px;
+}
+
+:root:root .ol-chat-v2-stream .ol-chat-v2-opening h1.chat-opening__title {
+  margin: 0;
+  font-family: "Newsreader", "Songti SC", "STSong", "Noto Serif CJK SC", Georgia, serif;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 30px;
+  letter-spacing: 0;
+  color: var(--ol-ink);
+}
+
+:root[data-ui-mode="desktop"] .ol-chat-v2-stream .ol-chat-v2-opening h1.chat-opening__title {
+  font-size: 28px;
+  line-height: 36px;
+}
+
+:root[data-ui-mode="desktop"] .ol-greeting-mascot .ol-pixel-mascot {
+  width: 44px;
+  height: 38px;
+}
+
+/* 空态输入框：把卡片自带 floating 吉祥物收起，宽度紧贴问候语下方。 */
+:root:root .ol-chat-v2-stream .ol-composer-mascot-slot {
+  display: none;
+}
+
+:root:root .ol-chat-v2-stream > .wb-composer-wrap.wb-floating {
+  flex: 0 0 auto;
+  width: min(446px, calc(100% - 24px));
+  max-width: calc(100% - 24px);
+  margin: 0;
+  padding: 0;
+  transform: none;
+}
+
+:root[data-ui-mode="desktop"] .ol-chat-v2-stream > .wb-composer-wrap.wb-floating {
+  width: min(770px, calc(100% - 48px));
+  max-width: calc(100% - 48px);
+}
+
+/* 输入卡本体：原版中性圆角深灰卡片，无青绿描边。 */
+:root:root .ol-chat-v2-stream .wb-composer-wrap .wb-composer,
+:root:root .wb-composer-wrap .wb-composer.ol-chat-v2-composer {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+  border-radius: 16px;
+  background: #ffffff;
+  border: 1px solid rgba(24, 24, 27, 0.12);
+  box-shadow: 0 4px 18px -8px rgba(0, 0, 0, 0.14), 0 1px 3px rgba(0, 0, 0, 0.06);
+  padding: 10px 12px 9px;
+}
+
+:root:root[data-theme="dark"] .ol-chat-v2-stream .wb-composer-wrap .wb-composer,
+:root:root[data-theme="dark"] .wb-composer-wrap .wb-composer.ol-chat-v2-composer {
+  background: #1b1b1f;
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow: 0 6px 24px -10px rgba(0, 0, 0, 0.5);
+}
+
+:root:root:not([data-game="on"]) .wb-composer-wrap .wb-composer.ol-chat-v2-composer:focus-within {
+  border-color: rgba(24, 24, 27, 0.28);
+  box-shadow: 0 6px 24px -10px rgba(0, 0, 0, 0.16), 0 0 0 3px rgba(24, 24, 27, 0.06);
+}
+
+:root:root[data-theme="dark"] .wb-composer-wrap .wb-composer.ol-chat-v2-composer:focus-within {
+  border-color: rgba(255, 255, 255, 0.26);
+  box-shadow: 0 6px 24px -10px rgba(0, 0, 0, 0.5), 0 0 0 3px rgba(255, 255, 255, 0.06);
+}
+
+:root:root .wb-composer-wrap .wb-composer.ol-chat-v2-composer textarea {
+  font-size: 14px;
+  line-height: 21px;
+  min-height: 34px;
+  padding: 4px 4px 6px;
+  color: var(--ol-ink);
+}
+
+:root:root .wb-composer-wrap .ol-chat-v2-composer .wb-composer-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+:root:root .wb-composer-wrap .ol-chat-v2-composer .wb-composer-tools > button:first-child {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+}
+
+:root:root .wb-composer-wrap .ol-chat-v2-composer .wb-execution {
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 450;
+  gap: 6px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+:root:root .wb-composer-wrap .ol-chat-v2-composer .wb-model {
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 450;
+  gap: 6px;
+  max-width: 220px;
+  background: rgba(24, 24, 27, 0.06);
+  color: var(--ol-ink);
+  border: 0;
+  box-shadow: none;
+}
+
+:root:root[data-theme="dark"] .wb-composer-wrap .ol-chat-v2-composer .wb-model {
+  background: rgba(255, 255, 255, 0.06);
+  color: #e4e4e7;
+}
+
+/* 压缩/语气弹层触发器在输入条里收为小图标，不占宽胶囊 */
+:root:root .wb-composer-wrap .ol-chat-v2-composer .wb-composer-tools > .relative > button[aria-label="语气与压缩"] {
+  width: 28px;
+  height: 30px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  opacity: 0.65;
+}
+:root:root .wb-composer-wrap .ol-chat-v2-composer .wb-composer-tools > .relative > button[aria-label="语气与压缩"]:hover {
+  opacity: 1;
+}
+
+:root:root .wb-composer-wrap .ol-chat-v2-composer .wb-composer-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+:root:root .wb-composer-wrap .ol-chat-v2-composer .wb-voice {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+}
+
+:root:root .wb-composer-wrap .ol-chat-v2-composer .wb-send {
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  background: var(--ol-action);
+  color: var(--ol-on-action);
+  border: 0;
+}
+
+:root:root .wb-composer-wrap .ol-chat-v2-composer .wb-send:disabled {
+  background: rgba(24, 24, 27, 0.14);
+  color: rgba(24, 24, 27, 0.42);
+  opacity: 1;
+}
+
+:root:root[data-theme="dark"] .wb-composer-wrap .ol-chat-v2-composer .wb-send:disabled {
+  background: #36363c;
+  color: #7d7d87;
+}
+
+:root:root .wb-composer-wrap .ol-chat-v2-composer .wb-context-ring {
+  width: 24px;
+  height: 24px;
+}
+
+/* 消息正文区留白与原版居中列宽 */
+.ol-chat-v2-stream .wb-chat-session-container {
+  max-width: 780px;
+}
+
+/* 会话标签栏（IDE 右栏顶部）：贴近原版的扁平标签条 */
+:root:root .wb-assistant-header .wb-session-tab {
+  border-radius: 0;
+  border: 0;
+  box-shadow: none;
+}
+
+/* ── 智能体（desktop）双栏外壳：左侧会话栏 286px，右侧对话列 ─────────────── */
+:root[data-ui-mode="desktop"] .wb-stage {
+  background: #111113;
+}
+
+:root[data-ui-mode="desktop"] .layout .panel.assistant {
+  --desk-side-px: 286;
+  background: #111113;
+  border-radius: 0;
+}
+
+:root[data-ui-mode="desktop"] .panel.assistant > .desk-side {
+  background: #0d0d0d;
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+:root[data-ui-mode="desktop"] .panel.assistant > .panel__head--assistant {
+  height: 44px;
+  border-radius: 0;
+  background: #111113;
+  border-bottom: 0;
+  box-shadow: none;
+  padding: 0 12px;
+}
+
+:root[data-ui-mode="desktop"] .panel.assistant > .assistant__body {
+  border-radius: 0;
+  background: #171719;
+  box-shadow: none;
+}
+
+:root[data-ui-mode="desktop"] .panel.assistant > .assistant__body .ol-chat-v2-stream {
+  background: #171719;
+}
+
+/* 亮色下智能体布局 */
+:root[data-theme="light"][data-ui-mode="desktop"] .wb-stage,
+:root[data-theme="light"][data-ui-mode="desktop"] .layout .panel.assistant {
+  background: #ffffff;
+}
+:root[data-theme="light"][data-ui-mode="desktop"] .panel.assistant > .desk-side {
+  background: #f7f7f8;
+  border-right-color: rgba(0, 0, 0, 0.08);
+}
+:root[data-theme="light"][data-ui-mode="desktop"] .panel.assistant > .panel__head--assistant {
+  background: #ffffff;
+}
+:root[data-theme="light"][data-ui-mode="desktop"] .panel.assistant > .assistant__body,
+:root[data-theme="light"][data-ui-mode="desktop"] .panel.assistant > .assistant__body .ol-chat-v2-stream {
+  background: #ffffff;
+}
+
+/* 原版侧栏顶部：无框「+ 新会话」与简洁列表行，底部去 Ultra 化 */
+:root[data-ui-mode="desktop"] .desk-side-head {
+  flex-direction: row !important;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 10px 12px 8px !important;
+  gap: 4px !important;
+}
+:root[data-ui-mode="desktop"] .desk-side-head::after {
+  display: none !important;
+}
+:root[data-ui-mode="desktop"] .desk-side-head .desk-side-btn[data-act="new"] {
+  width: auto !important;
+  flex: 1 1 auto;
+  height: 34px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  border: 0 !important;
+  padding: 0 8px !important;
+  font-size: 14px !important;
+  justify-content: flex-start;
+}
+:root[data-ui-mode="desktop"] .desk-side-head .desk-side-btn[data-act="history"] {
+  width: 100%;
+  height: 36px !important;
+  padding: 0 10px !important;
+  border-radius: 8px !important;
+  font-size: 14px !important;
+  color: var(--ol-ink) !important;
+  margin-top: 2px;
+}
+:root[data-ui-mode="desktop"] .desk-quick__trigger {
+  background: transparent !important;
+  box-shadow: none !important;
+  border: 0 !important;
+  font-weight: 450 !important;
+}
+:root[data-ui-mode="desktop"] .desk-quick__trigger span {
+  font-size: 13px !important;
+}
+
+/* 桌面顶栏与工作区去 14px 浮层圆角，回归原版通栏 */
+:root[data-ui-mode="desktop"] .titlebar.wb-frame[data-mode="desktop"] {
+  background: var(--ol-rail) !important;
+  border-bottom: 1px solid var(--ol-line) !important;
+}
+
+/* ── 审批弹窗：中性原版卡片风格 ────────────────────────────────────────── */
+.ol-approval-v2 {
+  border-radius: 14px !important;
+  background: var(--ol-glass) !important;
+  border: 1px solid var(--ol-line) !important;
+  box-shadow: 0 24px 64px -16px rgba(0, 0, 0, 0.5) !important;
+  padding: 20px !important;
+  font-size: 13px;
+}
+
+.ol-approval-v2 .ol-badge--accent,
+.ol-approval-v2 [data-slot="badge"] {
+  box-shadow: none;
+}
+
+.ol-approval-v2 button {
+  border-radius: 8px !important;
+}
+
+/* IDE 右栏会话标签条：原版 38px 高，激活标签与下方背景一致、底部 2px 浅色指示线 */
+:root:root .wb-assistant-header {
+  height: 40px;
+  background: var(--ol-rail);
+  border-bottom: 1px solid var(--ol-line);
+  padding: 0 6px 0 0;
+  gap: 0;
+}
+:root:root .wb-assistant-header .wb-session-strip {
+  height: 40px;
+  gap: 0;
+}
+:root:root .wb-assistant-header .wb-session-tab {
+  height: 40px;
+  padding: 0 10px;
+  background: transparent;
+  border-right: 1px solid transparent;
+}
+:root:root .wb-assistant-header .wb-session-tab:has([role="tab"][aria-selected="true"]) {
+  background: var(--ol-card);
+  box-shadow: inset 0 -2px 0 var(--ol-ink);
+}
+:root:root .wb-assistant-header .wb-session-tab-trigger {
+  font-size: 13px;
+  font-weight: 450;
+}
+:root:root .wb-assistant-header .wb-session-project {
+  display: none;
+}
+:root:root .wb-assistant-header .wb-session-new {
+  width: 28px;
+  height: 28px;
+  margin-left: 4px;
+  border-radius: 6px;
+  font-size: 18px;
+  font-weight: 400;
+}
+:root:root .wb-assistant-header .wb-session-tools {
+  margin-left: auto;
+  gap: 2px;
+}
+:root:root .wb-assistant-header .wb-session-tools > button {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+}
+
+/* ── IDE 壳层对齐原版顶栏（隐藏重复的模式胶囊，保留 a11y DOM） ───────────── */
+:root:root .wb-frame .wb-mode-switch {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  overflow: hidden !important;
+  clip: rect(0 0 0 0) !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+:root:root .wb-frame .wb-tools {
+  gap: 0 !important;
+}
+:root:root .wb-frame .wb-tools > button:not([data-popup-trigger]):not(.wb-popup button) {
+  width: 38px !important;
+  height: 33px !important;
+  border-radius: 6px !important;
+  background: transparent !important;
+}
+:root:root .wb-frame .wb-tools .wb-run {
+  padding-right: 8px !important;
+  margin-right: 4px !important;
+  gap: 0 !important;
+}
+:root:root .wb-frame .wb-run button {
+  width: 38px !important;
+  height: 33px !important;
+  border-radius: 6px !important;
+}
+
+/* 右栏助手底色对齐原版 #171719（暗色），顶栏与助手栏融为一整体 */
+:root[data-theme="dark"] .wb-assistant:not(.wb-solo) {
+  background: #171719 !important;
+  box-shadow: none !important;
+}
+:root[data-theme="dark"] .wb-assistant:not(.wb-solo) .wb-assistant-header {
+  background: #171719 !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+}
+:root[data-theme="dark"] .wb-assistant:not(.wb-solo) .wb-session-tab:has([role="tab"][aria-selected="true"]) {
+  background: #171719 !important;
+  box-shadow: inset 0 -2px 0 rgba(255, 255, 255, 0.75) !important;
+}
+:root[data-theme="dark"] .wb-assistant:not(.wb-solo) .wb-session-tools {
+  background: transparent !important;
+}
+:root:root .wb-assistant-header .wb-session-tools > button,
+:root:root .wb-assistant-header .wb-session-tools > button.wb-tool-mode {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+/* 左侧空态：图标缩小至原版比例，按钮与文字紧凑对齐 */
+:root:root [data-ol-ide-left-rail] .wb-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 72px;
+  gap: 12px;
+}
+:root:root [data-ol-ide-left-rail] .wb-empty svg {
+  width: 64px;
+  height: 64px;
+}
+:root:root [data-ol-ide-left-rail] .wb-empty p {
+  margin: 0;
+  font-size: 13px;
+}
+:root:root [data-ol-ide-left-rail] .wb-empty .wb-primary {
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 8px;
+}
+
+/* 精细修正：左树栏下边框、右栏工具区底色、吉祥物紧凑贴标题 */
+:root:root .wb-explorer .wb-tree-bar {
+  border-bottom: 0 !important;
+}
+:root:root .wb-assistant .wb-session-tools,
+:root:root .wb-assistant-header > .wb-session-tools {
+  background: transparent !important;
+  box-shadow: none !important;
+  border: 0 !important;
+  height: 40px !important;
+}
+:root:root .ol-greeting-mascot .ol-pixel-mascot {
+  width: 30px !important;
+  height: 27px !important;
+}
+:root[data-ui-mode="desktop"] .ol-greeting-mascot .ol-pixel-mascot {
+  width: 38px !important;
+  height: 33px !important;
+}
+:root:root .ol-chat-v2-greeting {
+  align-items: center !important;
+  gap: 6px !important;
+  margin-bottom: 18px !important;
+}
+
+/* ── 原版「智能体」布局顶栏：无「文件/编辑…」菜单栏，仅 44px 图标工具行 ─── */
+:root:root[data-ui-mode="desktop"] .titlebar.wb-frame[data-mode="desktop"] {
+  display: flex !important;
+  align-items: center !important;
+  height: 44px !important;
+  padding: 0 8px 0 calc(84px / var(--ui-zoom, 1)) !important;
+  background: #0d0d0d !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+  position: relative !important;
+}
+:root[data-theme="light"][data-ui-mode="desktop"] .titlebar.wb-frame[data-mode="desktop"] {
+  background: #f5f5f7 !important;
+}
+/* 参考网页与原版 desktop 顶栏：侧栏开关右侧显示「文件 / 视图 / 工具 / 帮助」，右上角为终端、通知、模式分段 */
+:root:root[data-ui-mode="desktop"] .titlebar.wb-frame[data-mode="desktop"] > nav {
+  position: static !important;
+  display: flex !important;
+  flex-direction: row !important;
+  width: auto !important;
+  height: auto !important;
+  clip: auto !important;
+  opacity: 1 !important;
+  margin-left: 8px !important;
+}
+:root:root[data-ui-mode="desktop"] .titlebar.wb-frame[data-mode="desktop"] > nav button {
+  font-size: 13px !important;
+  height: 28px !important;
+  padding: 0 11px !important;
+  border-radius: 6px !important;
+}
+:root:root[data-ui-mode="desktop"] .titlebar.wb-frame[data-mode="desktop"] .wb-mode-switch {
+  position: absolute !important;
+  left: calc(206px / var(--ui-zoom, 1)) !important;
+  top: 8px !important;
+  width: auto !important;
+  height: 28px !important;
+  clip: auto !important;
+  opacity: 1 !important;
+  pointer-events: auto !important;
+  display: flex !important;
+  flex-direction: row !important;
+  gap: 2px !important;
+  padding: 2px !important;
+  border-radius: 8px !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+:root:root[data-ui-mode="desktop"] .titlebar.wb-frame[data-mode="desktop"] .wb-mode-switch .uim-seg {
+  width: 36px !important;
+  height: 24px !important;
+  border-radius: 6px !important;
+  display: grid !important;
+  place-items: center !important;
+  background: transparent !important;
+}
+:root:root[data-ui-mode="desktop"] .titlebar.wb-frame[data-mode="desktop"] .wb-mode-switch .uim-seg[aria-checked="true"] {
+  background: #1f1f23 !important;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1) !important;
+}
+:root[data-theme="light"][data-ui-mode="desktop"] .titlebar.wb-frame[data-mode="desktop"] .wb-mode-switch .uim-seg[aria-checked="true"] {
+  background: #e4e4e7 !important;
+}
+/* 桌面右侧工具按钮只保留终端、侧栏开关、通知与设置，对齐原版 x>1080 的小图标 */
+:root:root[data-ui-mode="desktop"] .titlebar.wb-frame[data-mode="desktop"] .wb-tools {
+  margin-left: auto !important;
+}
+:root:root[data-ui-mode="desktop"] .titlebar.wb-frame[data-mode="desktop"] .wb-tools .wb-notifications {
+  display: none !important;
+}
+:root:root[data-ui-mode="desktop"] .titlebar.wb-frame[data-mode="desktop"] .wb-tools .wb-settings {
+  display: block !important;
+}
+
+/* ── 原版吉祥物几何：问候语水平居中于输入框上方，吉祥物叠在输入框左上角 ── */
+:root:root .ol-chat-v2-stream {
+  position: relative !important;
+  justify-content: center !important;
+}
+:root:root .ol-chat-v2-stream .ol-chat-v2-opening {
+  position: relative !important;
+  width: min(446px, calc(100% - 24px)) !important;
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: center !important;
+  margin: 0 !important;
+  padding: 0 12px 16px !important;
+}
+:root[data-ui-mode="desktop"] .ol-chat-v2-stream .ol-chat-v2-opening {
+  width: min(770px, calc(100% - 48px)) !important;
+}
+:root:root .ol-chat-v2-greeting {
+  position: static !important;
+  display: block !important;
+  margin: 0 !important;
+  width: 100% !important;
+  text-align: center !important;
+}
+:root:root .ol-greeting-mascot {
+  position: absolute !important;
+  left: 13% !important;
+  bottom: 8px !important;
+  display: block !important;
+  margin: 0 !important;
+  z-index: 2 !important;
+  pointer-events: none !important;
+}
+:root:root .ol-greeting-mascot .ol-pixel-mascot {
+  width: 34px !important;
+  height: 30px !important;
+}
+:root[data-ui-mode="desktop"] .ol-greeting-mascot {
+  left: 12.5% !important;
+  bottom: 6px !important;
+}
+:root[data-ui-mode="desktop"] .ol-greeting-mascot .ol-pixel-mascot {
+  width: 42px !important;
+  height: 36px !important;
+}
+:root:root .ol-chat-v2-stream .ol-chat-v2-opening h1.chat-opening__title {
+  white-space: nowrap !important;
+}
+
+/* 吉祥物固定在输入框左缘内缩处，下沿叠在输入框顶边，不遮挡居中的问候语 */
+:root:root .ol-greeting-mascot {
+  left: 28px !important;
+  bottom: 14px !important;
+}
+:root:root .ol-greeting-mascot .ol-pixel-mascot {
+  width: 34px !important;
+  height: 30px !important;
+}
+:root[data-ui-mode="desktop"] .ol-greeting-mascot {
+  left: 36px !important;
+  bottom: 14px !important;
+}
+:root[data-ui-mode="desktop"] .ol-greeting-mascot .ol-pixel-mascot {
+  width: 44px !important;
+  height: 38px !important;
+}
+
+/* 智能体顶栏：侧栏开关在红绿灯右侧，分段按钮紧随其后 */
+:root:root[data-ui-mode="desktop"] .titlebar.wb-frame[data-mode="desktop"] .wb-rail-toggle {
+  display: grid !important;
+  place-items: center !important;
+  width: 32px !important;
+  height: 32px !important;
+  border-radius: 8px !important;
+  margin-left: -6px !important;
+}
+:root:root[data-ui-mode="desktop"] .titlebar.wb-frame[data-mode="desktop"] .wb-mode-switch {
+  right: 12px !important; left: auto !important; top: 8px !important;
+}
+
+/* 吉祥物精确落在输入框左上角外侧留白：字号收至原版 20px，下沿叠在输入框上沿 */
+:root:root .ol-chat-v2-stream .ol-chat-v2-opening h1.chat-opening__title {
+  font-size: 20px !important;
+}
+:root[data-ui-mode="desktop"] .ol-chat-v2-stream .ol-chat-v2-opening h1.chat-opening__title {
+  font-size: 27px !important;
+}
+:root:root .ol-greeting-mascot {
+  left: 26px !important;
+  bottom: 13px !important;
+}
+:root:root .ol-greeting-mascot .ol-pixel-mascot {
+  width: 34px !important;
+  height: 30px !important;
+}
+:root[data-ui-mode="desktop"] .ol-greeting-mascot {
+  left: 52px !important;
+  bottom: 13px !important;
+}
+:root[data-ui-mode="desktop"] .ol-greeting-mascot .ol-pixel-mascot {
+  width: 44px !important;
+  height: 38px !important;
+}
+
+:root:root[data-ui-mode="desktop"] .titlebar.wb-frame[data-mode="desktop"] .wb-tools {
+  margin-left: auto !important;
+  padding-right: 128px !important;
+}
+:root:root[data-ui-mode="desktop"] .titlebar.wb-frame[data-mode="desktop"] .wb-mode-switch {
+  z-index: 2;
+}
+
+/* 演示预览提示条（非商业说明，可关闭） */
+.ol-demo-banner {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 45;
+  height: 26px;
+  background: #2c2620;
+  color: #f0d7b8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11.5px;
+  gap: 12px;
+  border-bottom: 1px solid rgba(240, 215, 184, 0.2);
+}
+:root[data-theme="light"] .ol-demo-banner {
+  background: #fdf0dc;
+  color: #6b451b;
+  border-bottom-color: #efd6b5;
+}
+.ol-demo-banner button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  padding: 0 4px;
+}
+
+:root:root[data-ui-mode="desktop"] .titlebar.wb-frame[data-mode="desktop"] > nav [data-menu-trigger="edit"] {
+  display: none !important;
+}
+
+/* 原版工具卡：已完成普通工具默认紧凑一行摘要（拒绝/失败仍展开说明），点击展开完整回执 */
+:root:root .ol-chat-v2-stream [data-ol-tool-card]:not([data-ol-tool-card="denied"]):not([data-ol-tool-card="failed"]):not([data-ol-tool-card="running"]):not([data-ol-tool-card="cancelled"]) {
+  padding: 6px 10px !important;
+  border-radius: 9px !important;
+  background: rgba(255, 255, 255, 0.035) !important;
+}
+:root[data-theme="light"] .ol-chat-v2-stream [data-ol-tool-card]:not([data-ol-tool-card="denied"]):not([data-ol-tool-card="failed"]):not([data-ol-tool-card="running"]):not([data-ol-tool-card="cancelled"]) {
+  background: rgba(24, 24, 27, 0.035) !important;
+}
+:root:root .ol-chat-v2-stream [data-ol-tool-card]:not([data-ol-tool-card="denied"]):not([data-ol-tool-card="failed"]):not([data-ol-tool-card="running"]):not([data-ol-tool-card="cancelled"]) > div:first-child {
+  flex-wrap: nowrap !important;
+  gap: 8px !important;
+}
+:root:root .ol-chat-v2-stream [data-ol-tool-card]:not([data-ol-tool-card="denied"]):not([data-ol-tool-card="failed"]):not([data-ol-tool-card="running"]):not([data-ol-tool-card="cancelled"]) > div:first-child .font-mono {
+  font-family: var(--ol-ui) !important;
+  font-size: 12.5px !important;
+  font-weight: 450 !important;
+}
+:root:root .ol-chat-v2-stream [data-ol-tool-card]:not([data-ol-tool-card="denied"]):not([data-ol-tool-card="failed"]):not([data-ol-tool-card="running"]):not([data-ol-tool-card="cancelled"]) > .mt-1\.5.font-mono {
+  display: none !important;
+}
+:root:root .ol-chat-v2-stream [data-ol-tool-card]:not([data-ol-tool-card="denied"]):not([data-ol-tool-card="failed"]):not([data-ol-tool-card="running"]):not([data-ol-tool-card="cancelled"]) > div[class*="bg-[var(--ol-soft)]"] {
+  display: inline-block;
+  margin: 4px 0 0 22px !important;
+  padding: 2px 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  font-size: 12px !important;
+  color: var(--ol-muted) !important;
+}
+
+:root:has(.ol-demo-banner) #root > div {
+  padding-top: 26px !important;
+}
+
+/* 智能体顶栏模式分段与最右侧设置齿轮不重叠 */
+:root:root[data-ui-mode="desktop"] .titlebar.wb-frame[data-mode="desktop"] .wb-mode-switch {
+  left: auto !important;
+  right: 46px !important;
+  top: 7px !important;
+}
+:root:root[data-ui-mode="desktop"] .titlebar.wb-frame[data-mode="desktop"] .wb-tools {
+  padding-right: 0 !important;
+  margin-left: auto !important;
+}
+:root:root[data-ui-mode="desktop"] .titlebar.wb-frame[data-mode="desktop"] .wb-tools > .wb-notifications,
+:root:root[data-ui-mode="desktop"] .titlebar.wb-frame[data-mode="desktop"] .wb-tools > button,
+:root:root[data-ui-mode="desktop"] .titlebar.wb-frame[data-mode="desktop"] .wb-tools > div[data-popup]:not(.wb-settings) {
+  display: none !important;
+}
+
+/* 参考页「任务计划 N/M 完成」折叠步骤卡 */
+.ol-todo-plan {
+  border: 1px solid var(--ol-line);
+  border-radius: 10px;
+  background: var(--ol-card);
+  padding: 8px 12px;
+}
+.ol-todo-plan__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--ol-ink);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.ol-todo-plan__title { font-weight: 600; }
+.ol-todo-plan__count { color: var(--ol-muted); font-size: 11.5px; }
+.ol-todo-plan__chev {
+  margin-left: auto;
+  display: inline-block;
+  transform: rotate(0deg);
+  transition: transform 0.12s ease;
+  color: var(--ol-muted);
+}
+.ol-todo-plan__chev.is-open { transform: rotate(90deg); }
+.ol-todo-plan__list {
+  list-style: none;
+  margin: 6px 0 2px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.ol-todo-plan__item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--ol-text);
+}
+.ol-todo-plan__item.is-done {
+  color: var(--ol-muted);
+  text-decoration: line-through;
+}
+.ol-todo-plan__box {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 2px;
+  border-radius: 4px;
+  border: 1px solid var(--ol-line);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  line-height: 1;
+}
+.ol-todo-plan__box.is-done {
+  border-color: transparent;
+  background: transparent;
+  color: var(--ol-muted);
+}
+
+.ol-demo-exit {
+  border: 1px solid currentColor !important;
+  border-radius: 6px !important;
+  font-size: 11px !important;
+  padding: 1px 7px !important;
+  opacity: 0.85;
+}
+.ol-demo-exit:hover { opacity: 1; }

@@ -1,8 +1,8 @@
 /* 快捷键页：沿用原版 880px 内容列与发丝线列表，所有颜色走语义令牌。 */
 .ol-shortcuts-page {
   width: 100%;
-  max-width: min(880px, 100%);
-  margin-inline: auto;
+  max-width: 761px;
+  margin-inline: 0;
   padding-bottom: 64px;
   container: ol-shortcuts / inline-size;
 }

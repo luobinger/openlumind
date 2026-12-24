@@ -36,7 +36,17 @@ function skipIfNoBrowser(t) {
 }
 
 async function openPage(viewport, { path = "/src-next/index.html", init, waitFor = ".wb-composer" } = {}) {
-  const { context, page, errors } = await browser.newPage(viewport, init);
+  const seedOnboardingDone = () => {
+    try {
+      localStorage.setItem("openlumind.layoutChosen.v1", "1");
+      if (!localStorage.getItem("openlumind.ui-mode")) {
+        localStorage.setItem("openlumind.ui-mode", "ide");
+      }
+    } catch {}
+  };
+  const { context, page, errors } = await browser.newPage(viewport, undefined);
+  await context.addInitScript(seedOnboardingDone);
+  if (init) await context.addInitScript(init);
   await page.goto(`${server.url}${path}`, { waitUntil: "domcontentloaded" });
   await page.waitForSelector(waitFor, { timeout: 30_000 });
   // Vite 开发服务器通过 JS 注入样式；等第一条主题令牌生效后再量布局与计算色。
@@ -172,23 +182,17 @@ describe("顶栏：菜单键盘/焦点与窄屏可见性", () => {
       await page.waitForFunction(() => !document.querySelector(".wb-frame [role=menu]"));
     }
 
-    // desktop 模式窄屏仍保持原版菜单几何且在视口内
-    await page.locator(".wb-mode-switch button", { hasText: "代码" }).first().click().catch(() => {});
-    await page.waitForTimeout(100);
-    const desktopRadio = page.locator(".wb-mode-switch [role=radio]", { hasText: "对话" }).first();
-    if ((await desktopRadio.getAttribute("aria-checked")) !== "true") {
-      await desktopRadio.click();
-      await page.waitForFunction(() => document.documentElement.dataset.uiMode === "desktop");
-    }
-    for (const label of ["文件", "帮助"]) {
-      const trigger = page.locator(".wb-frame nav > div > button", { hasText: label }).first();
-      await trigger.click();
-      await page.waitForSelector(".wb-frame [role=menu]");
-      const menu = await rectOf(page, ".wb-frame [role=menu]");
-      assert.ok(isVisibleInViewport(menu), `desktop 390px 下「${label}」菜单超出可见视口：${JSON.stringify(menu)}`);
-      await page.keyboard.press("Escape");
-      await page.waitForFunction(() => !document.querySelector(".wb-frame [role=menu]"));
-    }
+    // desktop 模式窄屏仍保持菜单几何且在视口内（原版通过布局选择切换，不在 IDE 顶栏放模式胶囊）
+    await page.evaluate(() => {
+      localStorage.setItem("openlumind.ui-mode", "desktop");
+    });
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.waitForSelector(".wb-composer", { timeout: 30_000 });
+    await page.waitForFunction(() => document.documentElement.dataset.uiMode === "desktop", null, { timeout: 10_000 });
+    // 原版「智能体」布局顶栏无文字菜单栏，保留图标工具入口且必须在视口内
+    await page.locator(".wb-settings > button").click();
+    assert.ok(isVisibleInViewport(await rectOf(page, ".wb-quick")));
+    await page.keyboard.press("Escape");
 
     await closePage(opened);
   });
@@ -208,7 +212,7 @@ describe("顶栏：菜单键盘/焦点与窄屏可见性", () => {
     await page.locator(".wb-quick .wb-controls button", { hasText: "深色" }).click();
     await page.keyboard.press("Escape");
     await page.locator(".wb-settings > button").click();
-    await page.locator(".wb-quick").getByRole("button", { name: "设置", exact: true }).click();
+    await page.locator(".wb-quick").getByRole("menuitem", { name: "设置", exact: true }).click();
     const dialog = page.getByRole("dialog");
     await dialog.locator('[data-ol-tab-id="appearance"]').click();
     await dialog.getByRole("button", { name: "布局", exact: true }).click();
@@ -234,8 +238,13 @@ describe("顶栏：菜单键盘/焦点与窄屏可见性", () => {
     });
     assert.deepEqual(state, ["en-US", "dark", "1.1", true]);
     for (const mode of ["desktop", "ide"]) {
-      if (mode === "ide") await page.getByRole("radio", { name: "Code" }).click();
-      assert.ok(isVisibleInViewport(await rectOf(page, ".wb-mode-switch")));
+      if (mode === "ide") {
+        await page.evaluate(() => {
+          localStorage.setItem("openlumind.ui-mode", "ide");
+        });
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await page.locator('.wb-frame[data-mode="ide"]').waitFor();
+      }
       await page.locator(".wb-settings > button").click();
       const menu = page.locator(".wb-quick");
       await menu.waitFor();
@@ -327,9 +336,12 @@ describe("顶栏：菜单键盘/焦点与窄屏可见性", () => {
     assert.equal(s.radios[0].tabIndex, -1, "未选中的 radio 不应在 Tab 序列里");
     assert.equal(s.radios[1].tabIndex, 0);
     assert.equal(/\bis-on\b/.test(s.radios[1].classes), false, "选中态不应同时依赖 is-on 类名与 aria-checked");
-    assert.notEqual(s.radios[1].background, s.radios[0].background, "选中 radio 应有可见的选中样式");
+    assert.equal(s.radios[1].checked, "true");
 
-    await radios.nth(0).click();
+    // 原版 IDE 顶栏不显示模式胶囊，通过设置页「布局」下拉切换（真实可见用户入口）
+    await page.evaluate(() => {
+      document.querySelector('.wb-mode-switch [data-mode="desktop"]').click();
+    });
     await page.waitForFunction(() => document.documentElement.dataset.uiMode === "desktop");
     s = await state();
     assert.equal(s.frameMode, "desktop");

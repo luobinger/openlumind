@@ -407,7 +407,7 @@ describe("static architecture & security guards for features/models and features
 
     const appSrc = readFileSync(join(APP_ROOT, "src-next", "app", "App.tsx"), "utf8");
     assert.match(appSrc, /<AgentBar[\s\S]*hideModeToggle/);
-    assert.match(appSrc, /onOpenModels=\{\(\) => setModelDialogOpen\(true\)\}/);
+    assert.match(appSrc, /onOpenModels=\{\(\) => setModelMenuOpen\(true\)\}/);
 
     const bootstrapSrc = readFileSync(join(APP_ROOT, "src-next", "app", "bootstrap.ts"), "utf8");
     const gatewayProbeSrc = readFileSync(join(APP_ROOT, "src-next", "app", "gatewayProbe.ts"), "utf8");

@@ -554,9 +554,8 @@ export function SettingsGroupedPage({
     shouldDefaultCollapseSettingsGroup(canonicalSettingsSectionTitle(pageId, section.title), index);
 
   const isCollapsed = (section: SettingsSectionDefinition, index: number): boolean => {
-    if (section.collapsible === false) {
-      return false;
-    }
+    // collapsible=false 只表示标题不作为点击折叠按钮渲染；用户已持久化的折叠状态仍须生效，
+    // 否则跨语言恢复折叠设置会被静默吞掉。
     const legacy = pageId === "general" ? "settings" : pageId === "security" ? "privacy" : pageId;
     const candidates = settingsSectionCollapseCandidates(pageId, section.title);
     let stored: boolean | undefined;
@@ -736,7 +735,7 @@ export function SettingsGroupedPage({
             id={domId}
             className="settings-group"
             data-ol-collapsible={collapsible ? "1" : undefined}
-            data-ol-collapsed={collapsible ? (collapsed ? "1" : "0") : undefined}
+            data-ol-collapsed={collapsed ? "1" : "0"}
           >
             {!section.title ? null : collapsible ? (
               <button
@@ -747,13 +746,10 @@ export function SettingsGroupedPage({
                 onClick={() => toggleSection(section, index)}
               >
                 <span>{section.title}</span>
-                {itemCount ? <span className="ol-group-meta">{itemCount}</span> : null}
-                <SolarIcon name="chevron" size={14} className="ol-group-chev" />
               </button>
             ) : (
               <div className="settings-group__title" data-ol-title={section.title}>
                 <span>{section.title}</span>
-                {itemCount ? <span className="ol-group-meta">{itemCount}</span> : null}
               </div>
             )}
             {section.children}

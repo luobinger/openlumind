@@ -240,19 +240,29 @@ fn first_line(text: &str) -> String {
         .collect()
 }
 
-fn keychain_set(name: &str, value: &str) -> Result<(), String> {
-    let (status, _, stderr) = sec(&[
-        "add-generic-password",
-        "-U",
-        "-s",
-        SERVICE,
-        "-a",
-        name,
-        "-w",
-        value,
-    ])?;
-    if !status.success() {
-        return Err(err("SECRET_VAULT_KEYCHAIN", &first_line(&stderr)));
+fn keychain_set_with_data(name: &str, value: &str) -> Result<(), String> {
+    let mut child = std::process::Command::new("security")
+        .args(["add-generic-password", "-U", "-s", SERVICE, "-a", name, "-w"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| err("SECRET_VAULT_KEYCHAIN", &format!("无法执行 security: {e}")))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        use std::io::Write;
+        stdin
+            .write_all(value.as_bytes())
+            .and_then(|_| stdin.flush())
+            .map_err(|e| err("SECRET_VAULT_KEYCHAIN", &format!("写入密钥失败: {e}")))?;
+    }
+    let output = child
+        .wait_with_output()
+        .map_err(|e| err("SECRET_VAULT_KEYCHAIN", &format!("等待 security 失败: {e}")))?;
+    if !output.status.success() {
+        return Err(err(
+            "SECRET_VAULT_KEYCHAIN",
+            &first_line(&String::from_utf8_lossy(&output.stderr)),
+        ));
     }
     Ok(())
 }
@@ -378,7 +388,7 @@ pub fn secret_vault_set(
     if let Err(e) = save_index(&path, &index) {
         return Err(e);
     }
-    if let Err(e) = keychain_set(&name, &value) {
+    if let Err(e) = keychain_set_with_data(&name, &value) {
         let _ = save_index(&path, &previous);
         return Err(e);
     }

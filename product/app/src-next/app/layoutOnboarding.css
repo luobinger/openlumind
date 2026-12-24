@@ -1,0 +1,341 @@
+.ol-lp-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: var(--ol-paper, #111113);
+  color: var(--ol-ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+  user-select: none;
+}
+
+.ol-lp-body {
+  width: min(1000px, calc(100vw - 64px));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 24px 0 32px;
+}
+
+.ol-lp-eyebrow {
+  margin: 0 0 10px;
+  font-size: 13px;
+  color: var(--ol-muted);
+}
+
+.ol-lp-title {
+  margin: 0;
+  font-size: 28px;
+  line-height: 34px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--ol-ink);
+}
+
+.ol-lp-sub {
+  margin: 10px 0 0;
+  font-size: 14px;
+  line-height: 21px;
+  color: var(--ol-muted);
+  max-width: 36em;
+}
+
+.ol-lp-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 28px;
+  width: 100%;
+  margin-top: 34px;
+}
+
+.ol-lp-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  cursor: pointer;
+  text-align: left;
+  outline: none;
+}
+
+.ol-lp-shot {
+  aspect-ratio: 16 / 10;
+  background: #141416;
+  border-radius: 12px;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  transition: box-shadow 0.16s ease, transform 0.2s ease;
+}
+
+.ol-lp-shot--img img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top left;
+}
+
+.ol-lp-card:hover .ol-lp-shot {
+  transform: translateY(-2px);
+}
+
+.ol-lp-card[aria-checked="true"] .ol-lp-shot {
+  box-shadow: 0 0 0 2px var(--ol-ink);
+}
+
+.ol-lp-card[aria-checked="true"]:focus-visible .ol-lp-shot {
+  box-shadow: 0 0 0 2px var(--ol-ink), 0 0 0 6px color-mix(in srgb, var(--ol-ink) 14%, transparent);
+}
+
+.ol-lp-bar {
+  height: 22px;
+  background: #0b0b0c;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+}
+
+.ol-lp-bar i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.ol-lp-ide-body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+.ol-lp-tree {
+  width: 21%;
+  background: #0f0f10;
+  border-right: 1px solid rgba(255, 255, 255, 0.07);
+  padding: 8px;
+}
+
+.ol-lp-tabs {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.ol-lp-tabs span {
+  width: 26px;
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.26);
+}
+
+.ol-lp-tree .ol-lp-row {
+  display: block;
+  height: 6px;
+  margin: 7px 0;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.ol-lp-row.is-strong { background: rgba(255, 255, 255, 0.3); }
+.ol-lp-row.short { width: 70%; }
+
+.ol-lp-code {
+  flex: 1;
+  background: #111113;
+  padding: 0 10px;
+}
+
+.ol-lp-code-tab {
+  width: 90px;
+  height: 14px;
+  margin-left: -10px;
+  background: #1d1d20;
+  border-bottom: 2px solid rgba(255, 255, 255, 0.55);
+}
+
+.ol-lp-lines {
+  padding-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ol-lp-lines span {
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.ol-lp-chat {
+  width: 34%;
+  background: #18181b;
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 10px;
+  position: relative;
+}
+
+.ol-lp-chat-head {
+  width: 50%;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 3px;
+}
+
+.ol-lp-bubble {
+  margin: 16px 0 0 auto;
+  width: 78%;
+  height: 30px;
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 7px;
+}
+
+.ol-lp-chat-prompt {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
+  height: 34px;
+  border-radius: 9px;
+  background: #222226;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.ol-lp-agent-body {
+  flex: 1;
+  display: flex;
+}
+
+.ol-lp-agent-side {
+  width: 26%;
+  background: #0f0f10;
+  border-right: 1px solid rgba(255, 255, 255, 0.07);
+  padding: 10px;
+}
+
+.ol-lp-new {
+  display: block;
+  width: 60%;
+  height: 8px;
+  background: rgba(255, 255, 255, 0.28);
+  border-radius: 4px;
+  margin-bottom: 12px;
+}
+
+.ol-lp-agent-side .ol-lp-row {
+  display: block;
+  height: 6px;
+  margin: 9px 0;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.ol-lp-sec {
+  display: block;
+  width: 40%;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.14);
+  margin: 14px 0 6px;
+}
+
+.ol-lp-agent-main {
+  flex: 1;
+  background: #171719;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 12px;
+}
+
+.ol-lp-hero {
+  width: 44%;
+  height: 12px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.42);
+}
+
+.ol-lp-prompt {
+  width: 84%;
+  height: 42px;
+  border-radius: 11px;
+  background: #222226;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  padding: 8px 10px;
+}
+
+.ol-lp-prompt > span:first-child {
+  width: 40%;
+  height: 5px;
+  background: rgba(255, 255, 255, 0.2);
+  border-radius: 3px;
+}
+
+.ol-lp-prompt .send {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.5);
+}
+
+.ol-lp-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0 2px;
+}
+
+.ol-lp-name {
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--ol-ink);
+}
+
+.ol-lp-radio {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.24);
+  display: grid;
+  place-items: center;
+  color: #141416;
+  background: transparent;
+}
+
+.ol-lp-radio svg { width: 11px; height: 11px; opacity: 0; }
+.ol-lp-card[aria-checked="true"] .ol-lp-radio { background: var(--ol-ink); box-shadow: none; }
+.ol-lp-card[aria-checked="true"] .ol-lp-radio svg { opacity: 1; color: var(--ol-paper); }
+
+.ol-lp-desc {
+  margin: -6px 0 0;
+  padding: 0 2px;
+  font-size: 13px;
+  line-height: 19px;
+  color: var(--ol-muted);
+}
+
+.ol-lp-go {
+  margin-top: 34px;
+  min-width: 168px;
+  height: 40px;
+  padding: 0 28px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--ol-action);
+  color: var(--ol-on-action);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ol-lp-go:hover { opacity: 0.88; }

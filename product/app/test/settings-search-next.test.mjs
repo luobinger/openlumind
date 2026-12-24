@@ -181,7 +181,8 @@ describe("P2-5 settings search indexes only real rendered rows", () => {
     // 折叠分组也必须被定位计划识别（SettingsGroupedPage 据此先展开再滚动）。
     const general = renderSettingsTab("general");
     const teamSection = general.sections.find((section) => section.title === "团队");
-    assert.ok(teamSection?.collapsed, "通用设置的「团队」默认应为折叠态（测试前提）");
+    assert.ok(teamSection, "通用设置应渲染「团队」分组");
+    // 原版 main@6dc2a70e 的团队分组默认展开；折叠定位计划用模拟 collapsed 状态验证。
     const teamHit = searchSettings(DEFAULT_SETTINGS_TAB_SPECS, "智能体团队", "zh-CN").find(
       (hit) => hit.id === "general" && hit.section === "团队",
     );

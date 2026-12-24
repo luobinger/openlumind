@@ -665,21 +665,16 @@
 
 :root:not([data-game="on"]) .editorwrap .welcome h1,
 :root:not([data-game="on"]) .panel.assistant .chat-opening__title {
-  font-family: var(--ol-ui);
-  font-weight: 600;
+  font-family: "Newsreader", "Songti SC", "STSong", Georgia, "Times New Roman", serif;
+  font-weight: 700;
   color: var(--ol-ink);
   text-wrap: balance;
   line-height: 1.35;
+  letter-spacing: -.01em;
 }
 
 :root:not([data-game="on"]) .editorwrap .welcome h1::before {
-  content: '';
-  display: inline-block;
-  width: 1.4em;
-  height: 1.4em;
-  vertical-align: -.33em;
-  margin-right: .36em;
-  background: url('../../shared/icons/openlumind.svg') center / contain no-repeat;
+  content: none;
 }
 
 :root:not([data-game="on"]) .layout :is(.welcome p, .empty p, .desk-pane-empty__body, .desk-empty__text) {

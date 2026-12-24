@@ -314,7 +314,7 @@ function ChatStreamViewInner({
   return (
     <section
       aria-label="流式对话流"
-      className={cn("flex h-full min-h-0 flex-1 flex-col overflow-hidden", className)}
+      className={cn("ol-chat-v2-stream flex h-full min-h-0 flex-1 flex-col overflow-hidden", className)}
     >
       {headerSlot}
       {jumpResult && !jumpResult.id ? (
@@ -445,11 +445,18 @@ function ChatStreamViewInner({
       {isEmpty ? (
         <div
           className={cn(
-            "wb-opening flex items-center justify-center gap-2.5",
+            "wb-opening flex items-center justify-center gap-2.5 ol-chat-v2-opening",
             dailyBrief && dailyBriefItems && dailyBriefItems.length > 0 && "wb-opening--with-brief",
           )}
         >
-          <h1 className="chat-opening__title">{t("chat.opening")}</h1>
+          <div className="ol-chat-v2-greeting">
+            <span className="ol-greeting-mascot" aria-hidden="true">
+              <PixelMascot variant="floating" />
+            </span>
+            <h1 className="chat-opening__title">
+              <span className="ol-greeting-prefix">openlumind，</span>{t("chat.opening")}
+            </h1>
+          </div>
           {dailyBrief && dailyBriefItems && dailyBriefItems.length > 0 ? (
             <aside
               className="wb-daily-brief"

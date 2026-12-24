@@ -12,3 +12,8 @@
 @import "./workbench/ide.css";
 @import "./workbench/appearance.css";
 @import "./workbench/customModels.css";
+@import "../features/settings/mainParitySettings.css";
+@import "../app/layoutOnboarding.css";
+@import "../features/chat/ui/chatParity.css";
+@import "../features/models/modelParity.css";
+@import "../features/sidebar/sidebarParity.css";

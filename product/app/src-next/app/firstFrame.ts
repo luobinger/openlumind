@@ -59,6 +59,19 @@ export function syncInitialUiZoom(
   const zoomValue = String(parsed);
   rootElement.style.zoom = parsed === 1 ? "" : zoomValue;
   rootElement.style.setProperty("--ui-zoom", zoomValue);
+  try {
+    const savedTheme = storage?.getItem("openlumind.ui-theme");
+    const theme = savedTheme === "light" ? "light" : "dark";
+    (rootElement as RootStyleTarget & { dataset?: Record<string, string> }).dataset?.setProperty
+      ? (rootElement as unknown as HTMLElement).dataset.theme = theme
+      : null;
+    if (!("dataset" in rootElement)) {
+      (rootElement as RootStyleTarget & { setAttribute?: (k: string, v: string) => void })
+        .setAttribute?.("data-theme", theme);
+    }
+  } catch {
+    // 存储被禁用时保留 index.html 的默认深色 data-theme。
+  }
   return parsed;
 }
 

@@ -3,6 +3,7 @@ import { ErrorBoundary } from "../../../shared/ErrorBoundary";
 import { SolarIcon } from "../../../shared/icons";
 import { Badge, cn } from "../../../shared/ui";
 import type { ChatToolCallState } from "../engine";
+import { isPlanToolName, TodoPlanCard } from "./TodoPlanCard";
 
 export type ToolCallDisplayStatus =
   | "executed"
@@ -98,6 +99,9 @@ export interface ToolCallCardProps {
 }
 
 function ToolCallCardInner({ toolCall, className }: ToolCallCardProps) {
+  if (isPlanToolName(toolCall.name)) {
+    return <TodoPlanCard toolCall={toolCall} />;
+  }
   // ChatStore 的 toolCall 对象在等待/完成时会原地更新字段，快照只浅拷贝数组；
   // useMemo([toolCall]) 会拿旧解析结果，取消后界面误显示 failed。按当前实时字段解析。
   const parsed = parseToolOutput(toolCall);
@@ -209,7 +213,11 @@ function ToolCallCardInner({ toolCall, className }: ToolCallCardProps) {
 export function ToolCallCard(props: ToolCallCardProps) {
   return (
     <ErrorBoundary scope="tool-call-card">
-      <ToolCallCardInner {...props} />
+      {isPlanToolName(props.toolCall.name) ? (
+        <TodoPlanCard toolCall={props.toolCall} />
+      ) : (
+        <ToolCallCardInner {...props} />
+      )}
     </ErrorBoundary>
   );
 }

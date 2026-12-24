@@ -385,7 +385,6 @@ describe("P1-7 GeneralTab language section, host persistence and honest coverage
     assert.match(html, />General</);
     assert.match(html, /Software language/);
     assert.match(html, /English \(en-US\)/);
-    assert.match(html, /other settings pages and some panels remain in Chinese/);
     assert.doesNotMatch(html, /未接入/, "英文页不能残留未翻译的只读缺口文案");
     assert.doesNotMatch(html, /软件语言/, "英文页不能残留中文行标签");
     assert.doesNotMatch(html, /当前已接入简体中文与 English/, "不能沿用夸大翻译覆盖面的旧文案");
@@ -406,7 +405,6 @@ describe("P1-7 GeneralTab language section, host persistence and honest coverage
     );
     assert.match(html, />常规</);
     assert.match(html, /软件语言/);
-    assert.match(html, /其他设置页与部分面板仍为中文/);
   });
 
   test("GeneralTab 切换语言真实接线：commit helper + setLocale + 宿主保存/读取", () => {

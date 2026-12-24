@@ -357,9 +357,52 @@ export function AppearanceTab({
       }
       sections={[
         {
+          id: "appearance-layout",
+          title: t("appearance.section.layout"),
+          collapsible: false,
+          children: (
+            <>
+              <SettingsRow
+                label={t("appearance.layout.label")}
+                hint={t("appearance.layout.hint")}
+              >
+                <SettingsSelect
+                  ariaLabel={t("appearance.layout.label")}
+                  value={appearancePort?.layout ?? "ide"}
+                  options={layoutOptions}
+                  onChange={(value) =>
+                    appearancePort?.onLayout?.(value === "desktop" ? "desktop" : "ide")
+                  }
+                />
+              </SettingsRow>
+              <SettingsRow
+                label={t("appearance.uiZoom.label")}
+                hint={t("appearance.uiZoom.hint")}
+              >
+                <SettingsSelect
+                  ariaLabel={t("appearance.uiZoom.label")}
+                  value={String(generalState.uiZoom)}
+                  options={ZOOM_OPTIONS.map(([value, label]) => ({ value, label }))}
+                  onChange={updateZoom}
+                />
+              </SettingsRow>
+              <SettingsRow label={t("appearance.followSystem.label")}
+                hint={isSystemMode ? t("appearance.followSystem.hintSystem") : t("appearance.followSystem.hintManual")}>
+                <Switch aria-label={t("appearance.followSystem.label")} checked={isSystemMode}
+                  onCheckedChange={checked => appearancePort?.onSetThemeMode(checked ? "system" : resolvedTheme)} />
+              </SettingsRow>
+              <SettingsGapList items={[
+                { title: t("appearance.openingAnimation.label"), detail: t("appearance.openingAnimation.hint") },
+                { title: t("appearance.replayIntro.label"), detail: t("appearance.replayIntro.hint") },
+                { title: t("appearance.newLook.label"), detail: t("appearance.newLook.hint"), badge: t("appearance.newLook.badge") },
+              ]} />
+            </>
+          ),
+        },
+        {
           id: "appearance-summary",
           title: t("appearance.section.reading"),
-          count: 2,
+          collapsible: false,
           children: (
             <>
               <SettingsRow
@@ -393,53 +436,15 @@ export function AppearanceTab({
                   })}
                 </button>
               </SettingsRow>
-            </>
-          ),
-        },
-        {
-          id: "appearance-layout",
-          title: t("appearance.section.layout"),
-          count: 5,
-          children: (
-            <>
-              <SettingsRow
-                label={t("appearance.layout.label")}
-                hint={t("appearance.layout.hint")}
-              >
-                <SettingsSelect
-                  ariaLabel={t("appearance.layout.label")}
-                  value={appearancePort?.layout ?? "ide"}
-                  options={layoutOptions}
-                  onChange={(value) =>
-                    appearancePort?.onLayout?.(value === "desktop" ? "desktop" : "ide")
-                  }
-                />
+              <SettingsRow label={t("appearance.windowMaterial.label")} hint={t("appearance.windowMaterial.hint")}>
+                <Badge variant={materialActive ? "accent" : "default"}>{materialActive ? t("appearance.windowMaterial.native") : t("appearance.windowMaterial.solid")}</Badge>
               </SettingsRow>
-              <SettingsRow label={t("appearance.newLook.label")} hint={t("appearance.newLook.hint")}>
-                <Badge variant="muted">{t("appearance.newLook.badge")}</Badge>
-              </SettingsRow>
-              <SettingsRow
-                label={t("appearance.uiZoom.label")}
-                hint={t("appearance.uiZoom.hint")}
-              >
-                <SettingsSelect
-                  ariaLabel={t("appearance.uiZoom.label")}
-                  value={String(generalState.uiZoom)}
-                  options={ZOOM_OPTIONS.map(([value, label]) => ({ value, label }))}
-                  onChange={updateZoom}
-                />
-              </SettingsRow>
-              <SettingsGapList items={[
-                { title: t("appearance.openingAnimation.label"), detail: t("appearance.openingAnimation.hint") },
-                { title: t("appearance.replayIntro.label"), detail: t("appearance.replayIntro.hint") },
-              ]} />
             </>
           ),
         },
         {
           title: t("appearance.section.companion"),
-          count: 4,
-          defaultCollapsed: true,
+          collapsible: false,
           children: (
             <SettingsGapList items={[
               { title: t("appearance.companion.show.label"), detail: t("appearance.companion.show.hint") },
@@ -451,7 +456,7 @@ export function AppearanceTab({
         },
         {
           title: t("appearance.section.appIcon"),
-          count: 1,
+          collapsible: false,
           children: (
             <SettingsRow label={t("appearance.appIcon.label")} hint={t("appearance.appIcon.hint")}>
               <span role="img" className="ol-settings-logo" aria-label="OpenLumind" />
@@ -460,26 +465,8 @@ export function AppearanceTab({
         },
         {
           title: t("appearance.section.skin"),
-          count: 1,
-          children: <SettingsGapList items={[{ title: t("appearance.skin.label"), detail: t("appearance.skin.hint") }]} />,
-        },
-        {
-          title: "",
           collapsible: false,
-          children: (
-            <>
-              <SettingsRow
-                label={t("appearance.followSystem.label")}
-                hint={isSystemMode ? t("appearance.followSystem.hintSystem") : t("appearance.followSystem.hintManual")}
-              >
-                <Switch aria-label={t("appearance.followSystem.label")} checked={isSystemMode}
-                  onCheckedChange={checked => appearancePort?.onSetThemeMode(checked ? "system" : resolvedTheme)} />
-              </SettingsRow>
-              <SettingsRow label={t("appearance.windowMaterial.label")} hint={t("appearance.windowMaterial.hint")}>
-                <Badge variant={materialActive ? "accent" : "default"}>{materialActive ? t("appearance.windowMaterial.native") : t("appearance.windowMaterial.solid")}</Badge>
-              </SettingsRow>
-            </>
-          ),
+          children: <SettingsGapList items={[{ title: t("appearance.skin.label"), detail: t("appearance.skin.hint") }]} />,
         },
       ]}
     />

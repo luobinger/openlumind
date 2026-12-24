@@ -144,8 +144,8 @@ export const WORKSPACE_MENUS: readonly WorkspaceMenuDefinition[] = Object.freeze
     id: "edit",
     label: "编辑",
     items: [
-      { id: "edit.undo", label: "撤销", shortcut: "⌘Z", icon: "history", modes: ["ide"] },
-      { id: "edit.redo", label: "重做", shortcut: "⇧⌘Z", icon: "refresh", modes: ["ide"] },
+      { id: "edit.undo", label: "撤销", shortcut: "⌘Z", icon: "history" },
+      { id: "edit.redo", label: "重做", shortcut: "⇧⌘Z", icon: "refresh" },
       {
         id: "edit.find",
         label: "查找…",
@@ -161,7 +161,6 @@ export const WORKSPACE_MENUS: readonly WorkspaceMenuDefinition[] = Object.freeze
         shortcut: "⌘A",
         icon: "files",
         dividerBefore: true,
-        modes: ["ide"],
       },
     ],
   },

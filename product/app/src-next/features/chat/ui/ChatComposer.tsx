@@ -339,12 +339,16 @@ export function ChatComposer({
       onDrop={handleDrop}
       data-ol-dragging={isDragging ? "true" : undefined}
       className={cn(
-        "wb-composer",
+        "wb-composer ol-chat-v2-composer",
         isDragging && "border-dashed border-[var(--accent)] bg-[var(--ol-soft)]/50",
         layout === "floating" ? className : undefined,
       )}
     >
-      {layout === "floating" && <PixelMascot variant="floating" />}
+      {layout === "floating" && (
+        <span className="ol-composer-mascot-slot" aria-hidden="true">
+          <PixelMascot variant="floating" />
+        </span>
+      )}
       <input
         ref={fileInputRef}
         type="file"

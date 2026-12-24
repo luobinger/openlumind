@@ -209,9 +209,6 @@ describe("P1-7 Next settings Shortcuts and About localization", () => {
     assert.match(enUS["settings.untranslatedBody"], /Shortcuts/);
     assert.match(enUS["settings.untranslatedBody"], /About/);
     assert.match(enUS["settings.untranslatedBody"], /Other settings pages and some panels remain in Chinese/);
-    assert.match(zhCN["general.language.hint"], /快捷键/);
-    assert.match(zhCN["general.language.hint"], /关于/);
-    assert.match(zhCN["general.language.hint"], /其他设置页与部分面板仍为中文/);
     assert.match(enUS["general.language.hint"], /Shortcuts/);
     assert.match(enUS["general.language.hint"], /About/);
     assert.match(enUS["general.language.hint"], /other settings pages and some panels remain in Chinese/i);

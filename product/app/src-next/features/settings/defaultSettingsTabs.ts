@@ -30,7 +30,7 @@ export const DEFAULT_SETTINGS_TAB_SPECS: readonly SettingsTabVisualSpec[] =
       id: "general",
       group: "设置",
       title: "常规",
-      description: "语言、地区、对话、团队与恢复默认设置。",
+      description: "语言、地区、对话时间线、智能体团队，以及恢复默认设置。",
       iconName: "gear",
       order: 10,
       keywords: [
@@ -56,7 +56,7 @@ export const DEFAULT_SETTINGS_TAB_SPECS: readonly SettingsTabVisualSpec[] =
       id: "appearance",
       group: "设置",
       title: "外观",
-      description: "浅色 / 深色缩略图、布局、界面缩放与阅读排版。",
+      description: "用缩略图选择软件的浅色或深色外观，点击后会立即应用到整个 IDE。",
       iconName: "appearance",
       order: 11,
       keywords: [
@@ -102,7 +102,7 @@ export const DEFAULT_SETTINGS_TAB_SPECS: readonly SettingsTabVisualSpec[] =
       id: "editor",
       group: "设置",
       title: "编辑器",
-      description: "代码编辑器的字体、显示、自动处理与终端运行态。",
+      description: "代码编辑器的字体、显示和自动处理。",
       iconName: "code",
       order: 12,
       keywords: [
@@ -131,7 +131,7 @@ export const DEFAULT_SETTINGS_TAB_SPECS: readonly SettingsTabVisualSpec[] =
       id: "shortcuts",
       group: "设置",
       title: "快捷键",
-      description: "查看键盘快捷键。",
+      description: "查看并自定义快捷键。点击「修改」后按下新的组合键（按 Esc 取消）。",
       iconName: "command",
       order: 13,
       keywords: [
@@ -149,7 +149,7 @@ export const DEFAULT_SETTINGS_TAB_SPECS: readonly SettingsTabVisualSpec[] =
       id: "agent",
       group: "AI",
       title: "智能体",
-      description: "AI 的说话、审批、跟随、工作流与提醒运行态。",
+      description: "AI 怎么跟你说话、干活前问不问你、让不让你看着、一次派几个智能体。",
       iconName: "bot",
       order: 20,
       keywords: [
@@ -174,7 +174,7 @@ export const DEFAULT_SETTINGS_TAB_SPECS: readonly SettingsTabVisualSpec[] =
       id: "security",
       group: "AI",
       title: "隐私与安全",
-      description: "五项真实安全门禁、工作区边界、系统权限与密钥引用。",
+      description: "哪些内容能发给模型，AI 的命令能连到哪里。",
       iconName: "shield",
       order: 21,
       keywords: [
@@ -204,7 +204,7 @@ export const DEFAULT_SETTINGS_TAB_SPECS: readonly SettingsTabVisualSpec[] =
       id: "computer",
       group: "AI",
       title: "操作电脑",
-      description: "电脑操作权限、输入边界与截图隐私的分类缺口。",
+      description: "AI 操作这台电脑时的边界：能在哪打字、按哪些键、截图里遮住什么。",
       iconName: "monitor",
       order: 22,
       keywords: [
@@ -229,7 +229,7 @@ export const DEFAULT_SETTINGS_TAB_SPECS: readonly SettingsTabVisualSpec[] =
       id: "memory",
       group: "AI",
       title: "个性化",
-      description: "项目记忆、全局规则、回答方式与自适应偏好。",
+      description: "这个项目记得的事、你的要求、回答方式都在这里，每一条记忆都能改、能删。",
       iconName: "personalize",
       order: 23,
       keywords: [
@@ -277,7 +277,7 @@ export const DEFAULT_SETTINGS_TAB_SPECS: readonly SettingsTabVisualSpec[] =
       id: "models",
       group: "AI",
       title: "模型管理",
-      description: "模型注册表、自定义上游、上下文窗口与本机模型发现。",
+      description: "选哪些模型显示在模型菜单里，并添加和管理你自己的自定义模型。",
       iconName: "models",
       order: 25,
       keywords: [
@@ -301,7 +301,7 @@ export const DEFAULT_SETTINGS_TAB_SPECS: readonly SettingsTabVisualSpec[] =
       id: "extensions",
       group: "扩展",
       title: "插件",
-      description: "已安装插件、内置扩展与在线插件市场。",
+      description: "管理你创建和安装的插件：工具、面板、定时任务、技能和命令。",
       iconName: "plugin",
       order: 50,
       keywords: [
@@ -319,7 +319,7 @@ export const DEFAULT_SETTINGS_TAB_SPECS: readonly SettingsTabVisualSpec[] =
       id: "mcp",
       group: "扩展",
       title: "MCP",
-      description: "本地与远程 MCP 服务连接、工具发现、权限与运行日志。",
+      description: "MCP 服务给智能体接上外部工具，比如查数据库、读 GitHub 仓库、开浏览器。",
       iconName: "mcp",
       order: 51,
       keywords: [
@@ -338,7 +338,7 @@ export const DEFAULT_SETTINGS_TAB_SPECS: readonly SettingsTabVisualSpec[] =
       id: "skills",
       group: "扩展",
       title: "技能",
-      description: "扫描、创建、编辑与删除用户和项目 Skills。",
+      description: "技能是写好的做事方法，模型碰到对得上的活会自己去读；设为常驻的每次对话都带着全文。",
       iconName: "skills",
       order: 52,
       keywords: [
@@ -354,7 +354,7 @@ export const DEFAULT_SETTINGS_TAB_SPECS: readonly SettingsTabVisualSpec[] =
       id: "office",
       group: "扩展",
       title: "Office",
-      description: "查看 Office 文档能力和桌面端报告的加载项状态。此页不提供安装或更新。",
+      description: "把 OpenLumind 装进这台电脑上的 Excel、Word、PowerPoint，在打开的文件旁边直接用。",
       iconName: "files",
       order: 53,
       keywords: [
@@ -372,7 +372,7 @@ export const DEFAULT_SETTINGS_TAB_SPECS: readonly SettingsTabVisualSpec[] =
       id: "labs",
       group: "高级",
       title: "实验功能",
-      description: "本页只读。六项实验功能尚未接入，不能单独开关。已生效的功能列在「当前运行态」中。",
+      description: "新加的几种做法，每一项都能单独关掉，关掉就回到原来的做法。",
       iconName: "beaker",
       order: 70,
       keywords: [
@@ -391,7 +391,7 @@ export const DEFAULT_SETTINGS_TAB_SPECS: readonly SettingsTabVisualSpec[] =
       id: "about",
       group: "高级",
       title: "关于",
-      description: "版本、运行轨道、更新检查与架构摘要。",
+      description: "版本、文档与运行信息。",
       iconName: "info",
       order: 71,
       keywords: [
@@ -412,7 +412,7 @@ export const DEFAULT_SETTINGS_TAB_SPECS: readonly SettingsTabVisualSpec[] =
       title: "SSH 远程",
       description: "读取 ~/.ssh/config 主机、管理私钥与钥匙串凭据，探测并打开远程会话。",
       iconName: "remote",
-      order: 72,
+      order: 76,
       keywords: [
         "SSH",
         "远程",
@@ -432,7 +432,7 @@ export const DEFAULT_SETTINGS_TAB_SPECS: readonly SettingsTabVisualSpec[] =
       title: "代理抓包",
       description: "本地 HTTP/HTTPS 抓包代理、mitmproxy 环境探测、CA 证书与实时流量检查。",
       iconName: "route",
-      order: 73,
+      order: 77,
       keywords: [
         "代理",
         "抓包",
@@ -452,7 +452,7 @@ export const DEFAULT_SETTINGS_TAB_SPECS: readonly SettingsTabVisualSpec[] =
       title: "系统诊断",
       description: "macOS 系统权限（TCC）、本地加密钥匙健康、端口占用与日志尾诊断。",
       iconName: "beaker",
-      order: 74,
+      order: 78,
       keywords: [
         "系统诊断",
         "诊断",

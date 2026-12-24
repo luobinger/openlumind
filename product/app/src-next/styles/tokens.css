@@ -1,10 +1,10 @@
 /**
  * OpenLumind 纯源码设计系统核心令牌（V3 语义令牌层）。
  *
- * 主题色契约（15_前端纯源码化重构架构与开发指南.md §3.2）：
- * - 全局主操作色固定为青绿 `--accent: #0ac8a1`
- *   （亮色实底 `--accent-solid: #007460`、暗色实底 `--accent-solid: #0ac8a1`）。
- * - 暖橘 `--accent-2: #d97757` 仅作为辅助提示色，严禁替换主按钮或焦点环。
+ * 主题色契约（1:1 对齐 main@6dc2a70e 实机中性外观，用户 2026-12-24 拍板）：
+ * - 主操作色与焦点环采用原版 v2 皮肤的中性黑白灰，不再使用早期青绿方案。
+ * - 亮色主按钮 `--ol-action: #1c1c1e` / 白字；暗色主按钮 `--ol-action: #f2f2f4` / 黑字。
+ * - 暖橘 `--accent-2: #d97757` 仅作为辅助提示色。
  * - 严禁出现任何旧版信息蓝硬编码。
  * - 标题栏红绿灯占位依赖首帧同步写入的 `--ui-zoom`。
  */
@@ -13,14 +13,14 @@
   /* 原生控件（select 下拉、滚动条、checkbox 等）跟随主题，而不是停在系统浅色。 */
   color-scheme: light;
   /* 品牌强调色 */
-  --brand: #0ac8a1;
-  --accent: #0ac8a1;
-  --accent-solid: #007460;
+  --brand: #27272a;
+  --accent: #27272a;
+  --accent-solid: #18181b;
   --accent-on: #ffffff;
-  --accent-soft: rgba(10, 200, 161, 0.14);
+  --accent-soft: rgba(24, 24, 27, 0.08);
   --accent-2: #d97757;
   --ol-heading: #18181a;
-  --ol-link: #006b58;
+  --ol-link: #27272a;
 
   /* 字体栈 */
   --ol-ui-system: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
@@ -38,29 +38,29 @@
 
   /* V3 语义调色与表面层级（亮色） */
   --ol-copper: #d97757;
-  --ol-jade: var(--brand, #0ac8a1);
+  --ol-jade: #27272a;
   --ol-warm: #b04f2a;
-  --ol-cool: #00745e;
+  --ol-cool: #27272a;
   --ol-warm-bg: #fdf0eb;
-  --ol-cool-bg: #ddf8f0;
+  --ol-cool-bg: #efeff2;
 
-  --ol-ink: #18181a;
-  --ol-text: #303033;
-  --ol-muted: #626266;
+  --ol-ink: #1c1c1e;
+  --ol-text: #2c2c2e;
+  --ol-muted: #6e6e73;
   --ol-title: var(--ol-ink);
   --ol-section: var(--ol-ink);
   --ol-line: rgb(24 24 26 / .12);
 
-  --ol-frame: #d8d7d7;
-  --ol-rail: #e8e7e7;
-  --ol-paper: #faf9f9;
+  --ol-frame: #e9e9ec;
+  --ol-rail: #f5f5f7;
+  --ol-paper: #ffffff;
   --ol-card: #ffffff;
-  --ol-selected: #d9d8d8;
-  --ol-soft: #f0f0f0;
+  --ol-selected: #e5e5ea;
+  --ol-soft: #f2f2f4;
   --ol-cap: #ffffff;
   --ol-glass: rgb(255 255 255 / .94);
 
-  --ol-action: #007460;
+  --ol-action: #1c1c1e;
   --ol-on-action: #ffffff;
   --ol-key: var(--ol-card);
   --ol-primary: var(--ol-action);
@@ -96,6 +96,15 @@
   --ol-thumb: color-mix(in srgb, var(--ol-muted) 48%, transparent);
 
   /* 首帧缩放基准 */
+  --ol-sb-bg: #f7f7f8;
+  --ol-sb-fg: #2c2c2e;
+  --ol-sb-fg-strong: #1c1c1e;
+  --ol-sb-item-fg: #3a3a3e;
+  --ol-sb-item-active-fg: #1c1c1e;
+  --ol-sb-muted: #6e6e73;
+  --ol-sb-primary-bg: #1c1c1e;
+  --ol-sb-primary-fg: #ffffff;
+
   --ui-zoom: 1;
 
   /* React 组件语义别名 */
@@ -116,48 +125,58 @@
 :root[data-theme="dark"],
 :root.dark:not([data-theme="light"]) {
   color-scheme: dark;
-  --accent: #0ac8a1;
-  --accent-solid: #0ac8a1;
-  --accent-on: #082c26;
-  --accent-soft: rgba(10, 200, 161, 0.18);
+  --brand: #e4e4e7;
+  --accent: #f2f2f4;
+  --accent-solid: #f2f2f4;
+  --accent-on: #141416;
+  --accent-soft: rgba(255, 255, 255, 0.14);
   --accent-2: #d97757;
-  --ol-heading: #ededed;
-  --ol-link: #68e3c7;
+  --ol-heading: #f4f4f5;
+  --ol-link: #e4e4e7;
 
   --ol-warm: #ffa88a;
-  --ol-cool: #68e3c7;
+  --ol-cool: #d4d4d8;
+  --ol-jade: #d4d4d8;
   --ol-warm-bg: #412d26;
-  --ol-cool-bg: #143b34;
+  --ol-cool-bg: #27272b;
   --ol-danger: #f87171;
   --ol-danger-bg: rgba(248, 113, 113, 0.16);
   --ol-danger-border: rgba(248, 113, 113, 0.42);
 
-  --ol-ink: #ededed;
-  --ol-text: #d0d0d0;
-  --ol-muted: #a4a4a4;
+  --ol-ink: #f4f4f5;
+  --ol-text: #e4e4e7;
+  --ol-muted: #a1a1aa;
   --ol-title: var(--ol-ink);
   --ol-section: var(--ol-ink);
-  --ol-line: rgb(255 255 255 / .11);
+  --ol-line: rgb(255 255 255 / .09);
 
-  --ol-frame: #252528;
-  --ol-rail: #131315;
-  --ol-paper: #0a0a0c;
-  --ol-card: #1c1c1f;
-  --ol-selected: #2a2a2d;
-  --ol-soft: #222225;
-  --ol-cap: #2e2e2e;
-  --ol-glass: rgb(28 28 28 / .96);
+  --ol-frame: #0d0d0d;
+  --ol-rail: #0d0d0d;
+  --ol-paper: #111113;
+  --ol-card: #171719;
+  --ol-selected: #29292b;
+  --ol-soft: #1f1f22;
+  --ol-cap: #27272b;
+  --ol-glass: rgb(26 26 28 / .97);
 
-  --ol-action: var(--ol-jade);
-  --ol-on-action: #082c26;
+  --ol-action: #f2f2f4;
+  --ol-on-action: #141416;
+  --ol-sb-bg: #0d0d0d;
+  --ol-sb-fg: #d4d4d8;
+  --ol-sb-fg-strong: #e4e4e7;
+  --ol-sb-item-fg: #c4c4cc;
+  --ol-sb-item-active-fg: #f4f4f5;
+  --ol-sb-muted: #a1a1aa;
+  --ol-sb-primary-bg: #f2f2f4;
+  --ol-sb-primary-fg: #141416;
   --ol-rgb: 0 0 0;
   --ol-highlight: inset 0 1px 0 rgb(255 255 255 / .055);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --accent-solid: #0ac8a1;
-    --accent-on: #082c26;
+    --accent-solid: #f2f2f4;
+    --accent-on: #141416;
   }
   /* 首帧 JS 尚未写入 data-theme 时，原生控件也先跟随系统深色。 */
   :root:not([data-theme]) {

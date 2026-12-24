@@ -1,4 +1,5 @@
 import { WorkflowRecovery } from "./WorkflowRecovery";
+import { isDemoWorkspaceEnabled } from "./previewWorkspaceDemo";
 import {
   lazy,
   Suspense,
@@ -11,6 +12,7 @@ import {
 import { AssistantHeader, Commands, QuickSettings } from "./WorkbenchActions";
 import { useAssistantSessionState } from "./assistantSessionState";
 import { readLayout, saveLayout, type LayoutMode } from "./layoutPreference";
+import { ParityShellOverlays } from "./ParityShellOverlays";
 import {
   createAppKernel,
   createAppearanceSettingsPort,
@@ -47,7 +49,6 @@ import type { McpServerPolicy } from "@/features/settings/settingsPrefs";
 import { ipc } from "@/core/ipc";
 import { AgentBar } from "@/features/agentbar";
 import {
-  ApprovalDialog,
   AskUserDialogHost,
   ChatStreamView,
   loadAttachmentsFromPaths,
@@ -97,9 +98,6 @@ const LazyEmbeddedBrowserPanel = lazy(() =>
 );
 const LazyWorkflowPanel = lazy(() =>
   import("@/features/workflow/WorkflowPanel").then((m) => ({ default: m.WorkflowPanel })),
-);
-const LazyModelDialog = lazy(() =>
-  import("@/features/models/ModelDialog").then((m) => ({ default: m.ModelDialog })),
 );
 
 function LazyPanelFallback({ label }: { label: string }) {
@@ -178,6 +176,7 @@ function KernelApp() {
   const [settingsRequest, setSettingsRequest] = useState(0);
   const [settingsTabId, setSettingsTabId] = useState<string>("general");
   const [modelDialogOpen, setModelDialogOpen] = useState(false);
+  const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [materialActive, setMaterialActive] = useState(false);
   const [chatMeta, setChatMeta] = useState(() => kernel.chatOrchestrator.getState());
   const [sessionError, setSessionError] = useState<string | null>(null);
@@ -863,7 +862,7 @@ function KernelApp() {
     onOpenSettings: () => handleOpenSettingsTab(),
     onOpenShortcuts: () => handleOpenSettingsTab("shortcuts"),
     quickSettings,
-    defaultGrouping: activeMode === "desktop" ? ("recent" as const) : ("folder" as const),
+    defaultGrouping: "folder" as const,
   };
   const sidebar = (
     <ErrorBoundary scope="sidebar">
@@ -1023,7 +1022,7 @@ function KernelApp() {
                         <AgentBar
                           model={kernel.agentBarModel}
                           hideModeToggle compact
-                          onOpenModels={() => setModelDialogOpen(true)}
+                          onOpenModels={() => setModelMenuOpen(true)}
                         />
                       }
                       execution={chatMeta.executionMode}
@@ -1162,7 +1161,7 @@ function KernelApp() {
               </ErrorBoundary>
           </div>
         </main>
-        {kernel.isTauriRuntime && workspaceSnapshot.rootPath && <WorkflowRecovery key={workspaceSnapshot.rootPath} root={workspaceSnapshot.rootPath} />}
+        {kernel.isTauriRuntime && !isDemoWorkspaceEnabled(kernel.isTauriRuntime) && workspaceSnapshot.rootPath && <WorkflowRecovery key={workspaceSnapshot.rootPath} root={workspaceSnapshot.rootPath} />}
         {commands && <Commands close={() => setCommands(false)} run={handleAction} />}
 
         <QuickOpenDialog
@@ -1171,26 +1170,15 @@ function KernelApp() {
           onOpenFile={handleOpenFile}
         />
 
-        {modelDialogOpen && (
-          <Suspense fallback={null}>
-            <LazyModelDialog
-              open={modelDialogOpen}
-              onOpenChange={setModelDialogOpen}
-              store={kernel.modelStore}
-              gatewayClient={kernel.gatewayClient}
-              onRefreshModels={kernel.refreshModels}
-            />
-          </Suspense>
-        )}
-
-        <ApprovalDialog
-          request={currentApproval}
-          pendingCount={approvalQueue.length}
-          onResolve={(approved) => {
-            if (currentApproval) {
-              kernel.approvalQueue.resolveApproval(currentApproval.id, approved);
-            }
-          }}
+        <ParityShellOverlays
+          kernel={kernel}
+          onSelectMode={handleSelectMode}
+          modelMenuOpen={modelMenuOpen}
+          onModelMenuOpenChange={setModelMenuOpen}
+          modelDialogOpen={modelDialogOpen}
+          onModelDialogOpenChange={setModelDialogOpen}
+          currentApproval={currentApproval}
+          approvalPendingCount={approvalQueue.length}
         />
         <AskUserDialogHost controller={kernel.askUserQueue} />
       </div>

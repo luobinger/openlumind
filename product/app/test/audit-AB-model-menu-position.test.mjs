@@ -38,7 +38,12 @@ function skipIfNoBrowser(t) {
 }
 
 async function openPage(pathname, viewport, waitSelector) {
-  const { context, page, errors } = await browser.newPage(viewport);
+  const { context, page, errors } = await browser.newPage(viewport, () => {
+  try {
+    localStorage.setItem("openlumind.layoutChosen.v1", "1");
+    if (!localStorage.getItem("openlumind.ui-mode")) localStorage.setItem("openlumind.ui-mode", "ide");
+  } catch {}
+});
   await page.goto(`${server.url}${pathname}`, { waitUntil: "domcontentloaded" });
   await page.waitForSelector(waitSelector, { timeout: 30_000 });
   await page.waitForFunction(

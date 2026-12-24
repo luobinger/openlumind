@@ -1,6 +1,6 @@
 /**
  * 设置页宿主装配型页签的渲染器映射（模型 / 记忆 / SSH / 代理 / 诊断 / REA）。
- * 从 App.tsx 拆出以控制单文件体积；懒加载边界保持不变。
+ * 模型页按原版「模型管理」平铺清单组织，不渲染商业认证、价格模式或账号订阅入口。
  */
 
 import { lazy, Suspense, type ReactNode } from "react";
@@ -10,8 +10,13 @@ import { MemoryRulesView } from "@/features/memory";
 import { ProxyPanel } from "@/features/proxy";
 import { SshPanel } from "@/features/ssh";
 
-const LazyModelsSettingsView = lazy(() =>
-  import("@/features/models/ModelDialog").then((m) => ({ default: m.ModelsSettingsView })),
+const LazyModelManagementSettingsPage = lazy(() =>
+  import("@/features/models/ModelManagementSettingsPage").then(m => ({
+    default: m.ModelManagementSettingsPage,
+  })),
+);
+const LazyModelDialog = lazy(() =>
+  import("@/features/models/ModelDialog").then(m => ({ default: m.ModelDialog })),
 );
 export const LazyReaPanel = lazy(() =>
   import("@/features/rea/ReaPanel").then((m) => ({ default: m.ReaPanel })),
@@ -31,11 +36,20 @@ export function buildCustomSettingsRenderers(
 ): Readonly<Record<string, () => ReactNode>> {
   return {
     models: () => (
-      <Suspense fallback={<SettingsFallback label={t("settings.tab.models.title")} />}>
-        <LazyModelsSettingsView
+      <Suspense fallback={<SettingsFallback label="模型管理" />}>
+        <LazyModelManagementSettingsPage
           store={kernel.modelStore}
           gatewayClient={kernel.gatewayClient}
           onRefreshModels={kernel.refreshModels}
+          renderModelDialog={(open, onOpenChange) => (
+            <LazyModelDialog
+              open={open}
+              onOpenChange={onOpenChange}
+              store={kernel.modelStore}
+              gatewayClient={kernel.gatewayClient}
+              onRefreshModels={kernel.refreshModels}
+            />
+          )}
         />
       </Suspense>
     ),

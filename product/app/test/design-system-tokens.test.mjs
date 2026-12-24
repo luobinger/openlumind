@@ -43,14 +43,14 @@ describe("OpenLumind V3 Design System & Tokens (Phase 1-B)", () => {
     }
   });
 
-  it("tokens.css 严格锚定青绿主操作色与暖橘辅助色明暗契约", () => {
+  it("tokens.css 严格锚定原版中性主操作色与暖橘辅助色明暗契约", () => {
     const tokens = readFileSync(join(STYLES_DIR, "tokens.css"), "utf8");
-    assert.match(tokens, /:root\s*\{[\s\S]*--accent:\s*#0ac8a1;/);
-    assert.match(tokens, /:root\s*\{[\s\S]*--accent-solid:\s*#007460;/);
+    assert.match(tokens, /:root\s*\{[\s\S]*--accent:\s*#27272a;/);
+    assert.match(tokens, /:root\s*\{[\s\S]*--accent-solid:\s*#18181b;/);
     assert.match(tokens, /:root\s*\{[\s\S]*--accent-2:\s*#d97757;/);
     assert.match(
       tokens,
-      /:root\[data-theme="dark"\][\s\S]*--accent-solid:\s*#0ac8a1;/,
+      /:root\[data-theme="dark"\][\s\S]*--accent-solid:\s*#f2f2f4;/,
     );
   });
 

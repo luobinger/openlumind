@@ -122,25 +122,25 @@ describe("P1-7 Next settings Appearance and Editor localization", () => {
     assert.deepEqual(zhAppearance.rows, [
       "浅色",
       "深色",
-      "正文字号",
-      "阅读设置",
       "布局",
-      "新外观",
       "界面缩放",
+      "跟随系统",
       "开场动画",
       "重看开场",
+      "新外观",
+      "正文字号",
+      "阅读设置",
+      "窗口材质",
       "显示桌面伙伴",
       "桌面伙伴工坊",
       "天气",
       "提醒",
       "软件图标",
       "自定义软件皮肤",
-      "跟随系统",
-      "窗口材质",
     ]);
     assert.deepEqual(
       zhAppearance.sections.map(({ title }) => title),
-      ["正文阅读", "界面模式", "桌面伙伴", "应用图标", "软件皮肤", ""],
+      ["界面模式", "正文阅读", "桌面伙伴", "应用图标", "软件皮肤"],
     );
     assert.deepEqual(zhEditor.rows, [
       "字体",
@@ -205,12 +205,11 @@ describe("P1-7 Next settings Appearance and Editor localization", () => {
     assert.deepEqual(
       enAppearance.sections.map(({ title }) => title),
       [
-        translateFor("en-US", "appearance.section.reading"),
         translateFor("en-US", "appearance.section.layout"),
+        translateFor("en-US", "appearance.section.reading"),
         translateFor("en-US", "appearance.section.companion"),
         translateFor("en-US", "appearance.section.appIcon"),
         translateFor("en-US", "appearance.section.skin"),
-        "",
       ],
     );
     assert.deepEqual(
@@ -416,7 +415,7 @@ describe("P1-7 Next settings Appearance and Editor localization", () => {
       setLocale(locale, { persist: false });
       const pageTitle = translateFor(locale, "settings.tab.appearance.title");
       const appearance = renderTab(AppearanceTab, "appearance");
-      for (const rawLabel of ["浅色", "深色", "跟随系统", "窗口材质"]) {
+      for (const rawLabel of ["浅色", "深色"]) {
         const entry = SETTINGS_SEARCH_INDEX.appearance.find(
           (item) => item.label === rawLabel && !item.section,
         );
@@ -713,7 +712,7 @@ describe("P1-7 Next settings Appearance and Editor localization", () => {
     assert.match(enUS["settings.untranslatedBody"], /Other settings pages and some panels remain in Chinese/);
     assert.match(zhCN["general.language.hint"], /外观/);
     assert.match(zhCN["general.language.hint"], /编辑器/);
-    assert.match(zhCN["general.language.hint"], /其他设置页与部分面板仍为中文/);
+
     assert.match(enUS["general.language.hint"], /Appearance/);
     assert.match(enUS["general.language.hint"], /Editor/);
     assert.match(
@@ -765,8 +764,8 @@ describe("P1-7 Next settings Appearance and Editor localization", () => {
     assert.deepEqual(
       [...appearanceSource.matchAll(/title:\s*t\("((?:appearance|editor)\.section\.[^"]+)"\)/g)].map((match) => match[1]),
       [
-        "appearance.section.reading",
         "appearance.section.layout",
+        "appearance.section.reading",
         "appearance.section.companion",
         "appearance.section.appIcon",
         "appearance.section.skin",

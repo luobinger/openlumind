@@ -276,7 +276,7 @@ test("标签栏提供悬停/右键会话动作，App 接线并默认按模式选
   assert.match(app, /onDeleteTab=\{handleDeleteSession\}/);
   assert.match(
     app,
-    /defaultGrouping: activeMode === "desktop" \? \("recent" as const\) : \("folder" as const\)/,
+    /defaultGrouping: "folder" as const/,
   );
 });
 

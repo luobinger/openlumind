@@ -105,11 +105,11 @@ const IDE_CENTER_TABS: ReadonlyArray<{ id: IdeCenterTab; labelKey: string }> = [
   { id: "rea", labelKey: "workbench.tab.rea" },
 ];
 
-const IDE_LEFT_TABS: ReadonlyArray<{ id: IdeLeftTab; labelKey: string }> = [
-  { id: "files", labelKey: "workbench.files" },
-  { id: "search", labelKey: "workbench.search" },
-  { id: "git", labelKey: "workbench.tab.git" },
-  { id: "debug", labelKey: "workbench.debug" },
+const IDE_LEFT_TABS: ReadonlyArray<{ id: IdeLeftTab; labelKey: string; primary: boolean }> = [
+  { id: "files", labelKey: "workbench.files", primary: true },
+  { id: "search", labelKey: "workbench.search", primary: false },
+  { id: "git", labelKey: "workbench.tab.git", primary: true },
+  { id: "debug", labelKey: "workbench.debug", primary: false },
 ];
 
 const IDE_RIGHT_TABS: ReadonlyArray<{ id: IdeRightTab; labelKey: string }> = [
@@ -201,6 +201,15 @@ function Welcome({
             </ul>
           </div>
         )}
+        <button
+          type="button"
+          className="wb-demo-entry"
+          onClick={() => {
+            window.dispatchEvent(new CustomEvent("openlumind:load-demo-workspace"));
+          }}
+        >
+          {t("workbench.welcome.loadDemo")}
+        </button>
         <div className="wb-tips">
           {([
             ["⌘O", t("workbench.welcome.openFolder"), "file.openFolder"],
@@ -332,11 +341,12 @@ export function WorkbenchCanvas(props: WorkbenchCanvasProps) {
     onCenterTabChange?.(next);
   };
   const setRightTab = (next: IdeRightTab) => onRightTabChange?.(next);
+  const visibleLeftTabs = IDE_LEFT_TABS.filter((tab) => tab.primary);
   const navigateLeftTabs = (
     event: ReactKeyboardEvent<HTMLButtonElement>,
     index: number,
   ) => {
-    const count = IDE_LEFT_TABS.length;
+    const count = visibleLeftTabs.length;
     const target = {
       ArrowLeft: (index + count - 1) % count,
       ArrowRight: (index + 1) % count,
@@ -347,7 +357,7 @@ export function WorkbenchCanvas(props: WorkbenchCanvasProps) {
       return;
     }
     event.preventDefault();
-    onLeftTabChange?.(IDE_LEFT_TABS[target]!.id);
+    onLeftTabChange?.(visibleLeftTabs[target]!.id);
     const tabs = event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>(
       '[role="tab"]',
     );
@@ -383,8 +393,9 @@ export function WorkbenchCanvas(props: WorkbenchCanvasProps) {
             className="panel explorer wb-explorer w-[250px]">
             <div className="wb-panel-head">
               <div className="wb-tabs" role="tablist" aria-label={t("workbench.leftTabsAria")}>
-                {IDE_LEFT_TABS.map((tab, index) => {
+                {IDE_LEFT_TABS.map((tab) => {
                   const active = leftTab === tab.id;
+                  const index = visibleLeftTabs.findIndex((item) => item.id === tab.id);
                   return (
                     <button
                       key={tab.id}
@@ -395,7 +406,10 @@ export function WorkbenchCanvas(props: WorkbenchCanvasProps) {
                       aria-controls={`wb-left-panel-${tab.id}`}
                       tabIndex={active ? 0 : -1}
                       data-ol-left-tab={tab.id}
+                      data-ol-primary-tab={tab.primary ? "true" : "false"}
+                      hidden={!tab.primary && !active}
                       title={t(tab.labelKey)}
+                      aria-label={t(tab.labelKey)}
                       onClick={() => onLeftTabChange?.(tab.id)}
                       onKeyDown={(event) => navigateLeftTabs(event, index)}
                     >
@@ -413,9 +427,22 @@ export function WorkbenchCanvas(props: WorkbenchCanvasProps) {
                   );
                 })}
               </div>
-              <button type="button" className="wb-panel-dismiss" aria-label={t("workbench.collapseWorkspacePanel")}
-                onClick={props.onToggleSidebar}><X size={15} /></button>
             </div>
+            {leftTab !== "files" && leftTab !== "git" && (
+              <div className="wb-subtool-bar">
+                <button
+                  type="button"
+                  className="wb-subtool-back"
+                  onClick={() => onLeftTabChange?.("files")}
+                >
+                  <ArrowLeft size={13} />
+                  <span>{t("workbench.files")}</span>
+                </button>
+                <span className="wb-subtool-title">
+                  {leftTab === "search" ? t("workbench.search") : t("workbench.debug")}
+                </span>
+              </div>
+            )}
             <div
               id={`wb-left-panel-${leftTab}`}
               role="tabpanel"
@@ -537,8 +564,8 @@ export function WorkbenchCanvas(props: WorkbenchCanvasProps) {
       ) : null}
       </div>
       {ide && <footer data-ol-statusbar="true" className="statusbar wb-status h-[26px]">
-        <button type="button" onClick={() => onQuickAction?.("view.commands")} title={t("workbench.commandPalette")}><SolarIcon name="command" size={13} />{t("workbench.commandsButton")}</button>
-        <button type="button" ref={problemsButton} data-has-errors={error > 0} aria-expanded={showProblems} aria-label={t("workbench.problems")} onClick={() => setShowProblems(!showProblems)}>
+        <button type="button" onClick={() => onQuickAction?.("view.commands")} title={t("workbench.commandPalette")}><SolarIcon name="command" size={12} />{t("workbench.commandsButton")}</button>
+        <button type="button" ref={problemsButton} data-ol-problems="true" data-has-errors={error > 0} aria-expanded={showProblems} aria-label={t("workbench.problems")} onClick={() => setShowProblems(!showProblems)}>
           <span><WorkbenchIcon name="error" size={13} />{error}</span>
           <span><WorkbenchIcon name="warning" size={13} />{warning}</span>
         </button>
@@ -571,9 +598,9 @@ export function WorkbenchCanvas(props: WorkbenchCanvasProps) {
         {props.editorStatus && !special && !solo && (
           <div className="wb-status-right" data-ol-editor-status="true">
             <span>{`Ln ${props.editorStatus.line}, Col ${props.editorStatus.col}`}</span>
-            <span>{formatStatusLanguage(props.editorStatus.language)}</span>
-            <span>{props.editorStatus.eol}</span>
             <span>UTF-8</span>
+            <span>{props.editorStatus.eol || "LF"}</span>
+            <span>{formatStatusLanguage(props.editorStatus.language)}</span>
           </div>
         )}
       </footer>}

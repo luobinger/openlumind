@@ -11,14 +11,19 @@ test("BH63 设置六页跨语言定位到真实行，改键后切换语言、取
   t.after(() => browser.close());
   const server = await startAppServer(fileURLToPath(new URL("../", import.meta.url)));
   t.after(() => server.close());
-  const { page, context, errors } = await browser.newPage();
+  const { page, context, errors } = await browser.newPage({ width: 1180, height: 760 }, () => {
+  try {
+    localStorage.setItem("openlumind.layoutChosen.v1", "1");
+    if (!localStorage.getItem("openlumind.ui-mode")) localStorage.setItem("openlumind.ui-mode", "ide");
+  } catch {}
+});
   t.after(() => context.close());
   // 冷启动可能仍在预构建 Vite 依赖。导航沿用浏览器预算，不把它算进单次控件交互时间。
   page.setDefaultNavigationTimeout(30000);
   page.setDefaultTimeout(8000);
   await page.goto(`${server.url}/src-next/index.html`, { waitUntil: "domcontentloaded" });
   await page.locator('.wb-frame button[aria-label="设置"]').click();
-  await page.getByRole("menu").getByRole("button", { name: "设置", exact: true }).click();
+  await page.getByRole("menu").getByRole("menuitem", { name: "设置", exact: true }).click();
   const dialog = page.getByRole("dialog");
   const search = dialog.getByRole("searchbox");
   const shortcut = dialog.locator('[data-ol-settings-anchor="shortcuts:action:file.settings"]');

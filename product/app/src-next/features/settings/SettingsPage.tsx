@@ -6,7 +6,6 @@
  */
 
 import {
-  Fragment,
   useCallback,
   useEffect,
   useMemo,
@@ -26,18 +25,15 @@ import { SolarIcon, type SolarIconName } from "../../shared/icons/solarIcons";
 import { useI18n } from "../../shared/i18n";
 import { isImeComposing } from "../../shared/keyboard";
 import { cn } from "../../shared/ui";
-import { SettingsInlineNotice, SettingsSearchTarget } from "./SettingsSections";
+import { SettingsHeader, SettingsInlineNotice, SettingsSearchTarget } from "./SettingsSections";
 import { getSettingsTabVisualSpec } from "./defaultSettingsTabs";
 import {
   filterSettingsTabs,
   resolveActiveSettingsTab,
   searchSettings,
   type SettingsHit,
-  readSettingsNavCollapsedState,
   readSettingsRailCollapsed,
-  resolveNavGroupCollapsed,
   resolveSettingsTabId,
-  setSettingsNavGroupCollapsedState,
   setSettingsRailCollapsed,
 } from "./settingsModel";
 import {
@@ -54,6 +50,28 @@ import type {
   SettingsTabComponentProps,
   UpdaterSettingsPort,
 } from "./types";
+import { localizeSettingsTabDescription } from "./settingsLocale";
+
+const MAIN_RAIL_TAB_IDS: ReadonlySet<string> = new Set([
+  "general", "appearance", "editor", "shortcuts",
+  "agent", "security", "computer", "memory", "routing", "models",
+  "extensions", "mcp", "skills", "office",
+  "labs", "about",
+]);
+
+function resolveSettingsHeaderCopy(
+  tab: { readonly id: string; readonly title: string } | null | undefined,
+  locale: "zh-CN" | "en-US",
+): { readonly title: string; readonly description: string } {
+  if (!tab) return { title: "", description: "" };
+  const fallbackDesc = getSettingsTabVisualSpec(tab.id)?.description ?? "";
+  const localized = localizeSettingsTabDescription(tab as never, locale);
+  return {
+    title: localizeSettingsTabTitle(tab as never, locale) || tab.title,
+    description: localized || fallbackDesc,
+  };
+}
+
 
 export interface SettingsPageProps {
   readonly registry: ContributionRegistry<SettingsTabContribution>;
@@ -142,9 +160,6 @@ export function SettingsPage({
   }, [selected, hits]);
   const [railCollapsed, setRailCollapsed] = useState<boolean>(() =>
     readSettingsRailCollapsed(storage),
-  );
-  const [navCollapsedMap, setNavCollapsedMap] = useState<Record<string, boolean>>(() =>
-    readSettingsNavCollapsedState(storage),
   );
   const [loadedComponents, setLoadedComponents] = useState<LoadedTabMap>({});
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -284,20 +299,20 @@ export function SettingsPage({
     if (!hit.section && !hit.anchor && contentRef.current) contentRef.current.scrollTop = 0;
   };
 
-  const handleToggleNavGroup = (group: string) => {
-    const currentlyCollapsed = navCollapsedMap[group] === true;
-    const nextMap = setSettingsNavGroupCollapsedState(
-      group,
-      !currentlyCollapsed,
-      storage,
-    );
-    setNavCollapsedMap(nextMap);
-  };
-
   const ActiveTabComponent = resolvedActiveTab
     ? loadedComponents[resolvedActiveTab.id]
     : undefined;
   const isSearching = filterResult.isSearching;
+
+  const headerCopy = resolveSettingsHeaderCopy(resolvedActiveTab, locale);
+  const hasCustomPage = Boolean(
+    resolvedActiveTab &&
+    ((customTabRenderers?.[resolvedActiveTab.id] && resolvedActiveTab.id !== "rea-module" && resolvedActiveTab.id !== "rea") ||
+      resolvedActiveTab.id === "models" ||
+      resolvedActiveTab.id === "mcp" ||
+      resolvedActiveTab.id === "skills" ||
+      resolvedActiveTab.id === "extensions"),
+  );
 
   return (
     <section
@@ -306,30 +321,27 @@ export function SettingsPage({
       aria-modal="true"
       aria-label={t("settings.title")}
       className={cn(
-        "feature-panel flex h-full w-full flex-col overflow-hidden bg-[var(--ol-paper)] text-[var(--ol-text)]",
+        "feature-panel ol-settings-v2 fixed z-[70] flex flex-col overflow-hidden text-[var(--ol-text)]",
         className,
       )}
       data-ol-settings-page={resolvedActiveTab?.id ?? "none"}
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget && onClose) onClose();
+      }}
     >
-      <div className="feature-panel__sheet flex h-full w-full flex-col">
-        <header className="feature-panel__head">
-        <div className="feature-panel__title">
-          <SolarIcon name="gear" size={15} />
-          <span>{t("settings.title")}</span>
-        </div>
+      <div className="feature-panel__sheet ol-settings-v2__sheet relative flex w-full flex-col overflow-hidden">
         {onClose ? (
           <button
             type="button"
             onClick={onClose}
             aria-label={t("settings.closeAria")}
-            title={t("settings.closeTitle")}
+            title={`${t("settings.closeTitle")} (Esc)`}
             data-testid="settings-back-btn"
-            className="feature-panel__close"
+            className="feature-panel__close ol-settings-v2__close"
           >
             ×
           </button>
         ) : null}
-        </header>
 
         <div
           className="feature-panel__main grid min-h-0 flex-1"
@@ -339,227 +351,206 @@ export function SettingsPage({
               : undefined
           }
         >
-        <aside
-          aria-label={t("settings.navAria")}
-          data-rail-collapsed={railCollapsed ? "1" : "0"}
-          className="feature-panel__rail flex min-h-0 flex-col border-r border-[var(--ol-line)] bg-[var(--ol-rail)]"
-        >
-          <div className="wb-search-row">
-            {!railCollapsed ? (
-              <div className="feature-search">
-                <SolarIcon
-                  name="search"
-                  size={14}
-                  className="shrink-0 text-[var(--ol-muted)]"
-                />
-                <input
-                  ref={searchInputRef}
-                  type="search"
-                  value={searchQuery}
-                  aria-controls={isSearching ? "settings-hits" : undefined}
-                  aria-activedescendant={selected >= 0 ? "settings-hit-" + selected : undefined}
-                  onChange={(event) => {
-                    setHitIndex(0);
-                    setSearchQuery(event.currentTarget.value);
-                  }}
-                  onKeyDown={(event) => {
-                    if (isImeComposing(event) || !hits.length) return;
-                    if (event.key === "Enter") {
-                      event.preventDefault();
-                      chooseHit(hits[selected]!);
-                    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                      event.preventDefault();
-                      setHitIndex((selected + (event.key === "ArrowDown" ? 1 : -1) + hits.length) % hits.length);
-                    }
-                  }}
-                  placeholder={t("settings.searchPlaceholder")}
-                  aria-label={t("settings.searchAria")}
-                  className="feature-search__input min-w-0 flex-1 bg-transparent"
-                />
-                {searchQuery.trim().length > 0 ? (
-                  <button
-                    type="button"
-                    aria-label={t("settings.clearSearch")}
-                    onClick={() => {
-                      setSearchQuery("");
-                      searchInputRef.current?.focus();
+          <aside
+            aria-label={t("settings.navAria")}
+            data-rail-collapsed={railCollapsed ? "1" : "0"}
+            className="feature-panel__rail flex min-h-0 flex-col border-r border-[var(--ol-line)]"
+          >
+            <div className="wb-search-row ol-settings-v2__search-row">
+              {!railCollapsed ? (
+                <div className="feature-search ol-settings-v2__search">
+                  <SolarIcon name="search" size={14} className="shrink-0 text-[var(--ol-muted)]" />
+                  <input
+                    ref={searchInputRef}
+                    type="search"
+                    value={searchQuery}
+                    aria-controls={isSearching ? "settings-hits" : undefined}
+                    aria-activedescendant={selected >= 0 ? "settings-hit-" + selected : undefined}
+                    onChange={(event) => {
+                      setHitIndex(0);
+                      setSearchQuery(event.currentTarget.value);
                     }}
-                    className="ol-settings-search-clear"
-                  >
-                    ×
-                  </button>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-
-          {isSearching ? (
-            <div id="settings-hits" role="listbox" aria-label={t("settings.searchResultsAria")}
-              className="feature-search__results min-h-0 flex-1 overflow-y-auto">
-              {!hits.length && <div className="feature-search__empty px-3 py-6 text-center text-xs text-[var(--ol-muted)]">{t("settings.noResults")}</div>}
-              {hits.map((hit, index) => (
-                <button type="button" role="option" id={"settings-hit-" + index}
-                  key={[hit.id, hit.section, hit.label, index].join("-")} aria-selected={index === selected}
-                  className={cn("feature-search__hit", index === selected && "is-active")}
-                  onMouseEnter={() => setHitIndex(index)} onClick={() => {
-                    setHitIndex(index);
-                    chooseHit(hit);
-                  }}>
-                  <span className="feature-search__name">{hit.label}</span>
-                  <span className="feature-search__where">{hit.where}</span>
-                </button>
-              ))}
+                    onKeyDown={(event) => {
+                      if (isImeComposing(event) || !hits.length) return;
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        chooseHit(hits[selected]!);
+                      } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                        event.preventDefault();
+                        setHitIndex((selected + (event.key === "ArrowDown" ? 1 : -1) + hits.length) % hits.length);
+                      }
+                    }}
+                    placeholder={t("settings.searchPlaceholder")}
+                    aria-label={t("settings.searchAria")}
+                    className="feature-search__input min-w-0 flex-1 bg-transparent"
+                  />
+                  {searchQuery.trim().length > 0 ? (
+                    <button
+                      type="button"
+                      aria-label={t("settings.clearSearch")}
+                      onClick={() => {
+                        setSearchQuery("");
+                        searchInputRef.current?.focus();
+                      }}
+                      className="ol-settings-search-clear"
+                    >
+                      ×
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
-          ) : (
-          <nav
-            className="feature-panel__tabs min-h-0 flex-1 overflow-y-auto"
-            aria-label={t("settings.pagesAria")}
-          >
-            {filterResult.groups.map(({ group, tabs: groupTabs }) => {
-                const isGroupCollapsed = railCollapsed
-                  ? false
-                  : resolveNavGroupCollapsed({
-                      group,
-                      savedNavState: navCollapsedMap,
-                      isSearching,
-                      autoExpandedGroups: filterResult.autoExpandedGroups,
-                      activeTabGroup: resolvedActiveTab?.group,
-                    });
-                return (
-                  <Fragment key={group}>
-                    {!railCollapsed ? (
-                      <button
-                        type="button"
-                        aria-expanded={!isGroupCollapsed}
-                        data-ol-nav-collapsible="1"
-                        data-ol-nav-collapsed={isGroupCollapsed ? "1" : "0"}
-                        onClick={() => handleToggleNavGroup(group)}
-                        className="feature-tab__group"
-                      >
-                        <span className="truncate">
-                          {localizeSettingsGroupLabel(group, locale)}
-                        </span>
-                        <SolarIcon
-                          name="chevron"
-                          size={12}
-                          className="ol-nav-group__chev shrink-0"
-                        />
-                      </button>
-                    ) : null}
-                    {!isGroupCollapsed
-                      ? groupTabs.map((tab) => {
-                          const isActive = resolvedActiveTab?.id === tab.id;
-                          const displayTitle = localizeSettingsTabTitle(tab, locale);
-                          return (
-                            <button
-                              key={tab.id}
-                              type="button"
-                              aria-current={isActive ? "page" : undefined}
-                              aria-label={displayTitle}
-                              title={displayTitle}
-                              data-ol-tab-id={tab.id}
-                              onClick={() => openTab(tab.id)}
-                              className={cn(
-                                "feature-tab",
-                                isActive && "is-active",
-                                railCollapsed && "is-rail",
-                              )}
-                            >
-                              <SolarIcon
-                                name={resolveTabIcon(tab.id)}
-                                size={16}
-                                className="ic shrink-0"
-                              />
-                              {!railCollapsed ? <span>{displayTitle}</span> : null}
-                            </button>
-                          );
-                        })
-                      : null}
-                  </Fragment>
-                );
-              })}
-          </nav>
-          )}
 
-          <div className="feature-panel__rail-footer">
-            <button
-              type="button"
-              data-testid="settings-rail-toggle"
-              aria-label={
-                railCollapsed
-                  ? t("settings.railExpandAria")
-                  : t("settings.railCollapseAria")
-              }
-              title={
-                railCollapsed
-                  ? t("settings.railExpandTitle")
-                  : t("settings.railCollapseTitle")
-              }
-              onClick={handleToggleRail}
-              className="feature-panel__rail-toggle"
-            >
-              <SolarIcon name="sidebar-left" size={16} />
-              {!railCollapsed ? <span>{t("settings.collapseNav")}</span> : null}
-            </button>
-          </div>
-        </aside>
-
-        <main
-          ref={contentRef}
-          className="feature-panel__body min-h-0 min-w-0 overflow-y-auto"
-          data-page={resolvedActiveTab?.id ?? ""}
-          data-searching={isSearching ? "1" : "0"}
-        >
-          <SettingsSearchTarget.Provider value={target}>
-          <ErrorBoundary
-            scope="settings-content"
-            resetKeys={[resolvedActiveTab?.id ?? "none"]}
-          >
-            {locale === "en-US" &&
-            resolvedActiveTab &&
-            !TRANSLATED_SETTINGS_TABS.has(resolvedActiveTab.id) ? (
-              <div className="mx-auto mb-4 w-full max-w-[880px]">
-                <SettingsInlineNotice title={t("settings.untranslatedTitle")} tone="warning">
-                  {t("settings.untranslatedBody")}
-                </SettingsInlineNotice>
+            {isSearching ? (
+              <div id="settings-hits" role="listbox" aria-label={t("settings.searchResultsAria")}
+                className="feature-search__results min-h-0 flex-1 overflow-y-auto">
+                {!hits.length && <div className="feature-search__empty px-3 py-6 text-center text-xs text-[var(--ol-muted)]">{t("settings.noResults")}</div>}
+                {hits.map((hit, index) => (
+                  <button type="button" role="option" id={"settings-hit-" + index}
+                    key={[hit.id, hit.section, hit.label, index].join("-")} aria-selected={index === selected}
+                    className={cn("feature-search__hit", index === selected && "is-active")}
+                    onMouseEnter={() => setHitIndex(index)} onClick={() => {
+                      setHitIndex(index);
+                      chooseHit(hit);
+                    }}>
+                    <span className="feature-search__name">{hit.label}</span>
+                    <span className="feature-search__where">{hit.where}</span>
+                  </button>
+                ))}
               </div>
-            ) : null}
-            {resolvedActiveTab && customTabRenderers?.[resolvedActiveTab.id] ? (
-              customTabRenderers[resolvedActiveTab.id]!()
-            ) : loadError ? (
-              <div role="alert" className="mx-auto max-w-[640px] rounded-[12px] border border-[var(--ol-danger-border)] bg-[var(--ol-danger-bg)] p-4 text-sm text-[var(--ol-danger)]">
-                {t("settings.loadFailed", { message: loadError })}
-              </div>
-            ) : resolvedActiveTab && ActiveTabComponent ? (
-              <ActiveTabComponent
-                tab={resolvedActiveTab}
-                key={resolvedActiveTab.id}
-                appearancePort={appearancePort && {
-                  ...appearancePort,
-                  entry: !target && initialTabId === "reading" ? "reading"
-                    : !target && initialTabId === "layout" ? "layout"
-                    : target ? undefined : appearancePort.entry,
-                }}
-                generalPort={generalPort}
-                securityPort={securityPort}
-                agentPort={agentPort}
-                updaterPort={updaterPort}
-                mcpSlot={mcpSlot}
-                skillsSlot={skillsSlot}
-                extensionsSlot={extensionsSlot}
-                workspaceRoots={workspaceRoots}
-                storage={storage}
-                appMetadata={appMetadata}
-                onOpenTab={openTab}
-              />
             ) : (
-              <div className="mx-auto max-w-[880px] py-12 text-center text-sm text-[var(--ol-muted)]">
-                {t("settings.loading")}
-              </div>
+              <nav
+                className="feature-panel__tabs ol-settings-v2__nav min-h-0 flex-1 overflow-y-auto"
+                aria-label={t("settings.pagesAria")}
+              >
+                {filterResult.groups.map(({ group, tabs: groupTabs }) => {
+                  const visibleTabs = groupTabs.filter(tab =>
+                    MAIN_RAIL_TAB_IDS.has(tab.id) || tab.id === resolvedActiveTab?.id,
+                  );
+                  if (visibleTabs.length === 0) return null;
+                  return (
+                  <div key={group} className="ol-settings-v2__nav-group">
+                    {!railCollapsed ? (
+                      <div
+                        role="presentation"
+                        aria-hidden="true"
+                        data-ol-nav-group-label={group}
+                        className="feature-tab__group ol-settings-v2__group-label"
+                      >
+                        {localizeSettingsGroupLabel(group, locale)}
+                      </div>
+                    ) : null}
+                    {visibleTabs.map((tab) => {
+                      const isActive = resolvedActiveTab?.id === tab.id;
+                      const displayTitle = localizeSettingsTabTitle(tab, locale);
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          aria-current={isActive ? "page" : undefined}
+                          aria-label={displayTitle}
+                          title={displayTitle}
+                          data-ol-tab-id={tab.id}
+                          onClick={() => openTab(tab.id)}
+                          className={cn(
+                            "feature-tab ol-settings-v2__tab",
+                            isActive && "is-active",
+                            railCollapsed && "is-rail",
+                          )}
+                        >
+                          <SolarIcon name={resolveTabIcon(tab.id)} size={16} className="ic shrink-0" />
+                          {!railCollapsed ? <span className="truncate">{displayTitle}</span> : null}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  );
+                })}
+              </nav>
             )}
-          </ErrorBoundary>
-          </SettingsSearchTarget.Provider>
-        </main>
+
+            <div className="feature-panel__rail-footer ol-settings-v2__rail-footer">
+              <button
+                type="button"
+                data-testid="settings-rail-toggle"
+                aria-label={railCollapsed ? t("settings.railExpandAria") : t("settings.railCollapseAria")}
+                title={railCollapsed ? t("settings.railExpandTitle") : t("settings.railCollapseTitle")}
+                onClick={handleToggleRail}
+                className="feature-panel__rail-toggle"
+              >
+                <SolarIcon name="sidebar-left" size={15} />
+                {!railCollapsed ? <span>{t("settings.collapseNav")}</span> : null}
+              </button>
+            </div>
+          </aside>
+
+          <main
+            ref={contentRef}
+            className="feature-panel__body ol-settings-v2__body min-h-0 min-w-0 overflow-y-auto"
+            data-page={resolvedActiveTab?.id ?? ""}
+            data-searching={isSearching ? "1" : "0"}
+          >
+            <SettingsSearchTarget.Provider value={target}>
+              <ErrorBoundary scope="settings-content" resetKeys={[resolvedActiveTab?.id ?? "none"]}>
+                {locale === "en-US" && resolvedActiveTab && !TRANSLATED_SETTINGS_TABS.has(resolvedActiveTab.id) ? (
+                  <div className="mx-auto mb-4 w-full max-w-[761px]">
+                    <SettingsInlineNotice title={t("settings.untranslatedTitle")} tone="warning">
+                      {t("settings.untranslatedBody")}
+                    </SettingsInlineNotice>
+                  </div>
+                ) : null}
+                {hasCustomPage ? (
+                  <div className="ol-settings-v2-custom-page">
+                    {resolvedActiveTab?.id === "models" ? null : (
+                      <SettingsHeader
+title={headerCopy.title}
+                        description={headerCopy.description}
+                      />
+                    )}
+                    <div className="ol-settings-v2-custom-page__body" data-ol-custom-body={resolvedActiveTab?.id ?? ""}>
+                      {resolvedActiveTab && customTabRenderers?.[resolvedActiveTab.id]
+                        ? customTabRenderers[resolvedActiveTab.id]!()
+                        : resolvedActiveTab?.id === "mcp"
+                          ? mcpSlot
+                          : resolvedActiveTab?.id === "skills"
+                            ? skillsSlot
+                            : extensionsSlot}
+                    </div>
+                  </div>
+                ) : loadError ? (
+                  <div role="alert" className="mx-auto max-w-[640px] rounded-[12px] border border-[var(--ol-danger-border)] bg-[var(--ol-danger-bg)] p-4 text-sm text-[var(--ol-danger)]">
+                    {t("settings.loadFailed", { message: loadError })}
+                  </div>
+                ) : resolvedActiveTab && ActiveTabComponent ? (
+                  <ActiveTabComponent
+                    tab={resolvedActiveTab}
+                    key={resolvedActiveTab.id}
+                    appearancePort={appearancePort && {
+                      ...appearancePort,
+                      entry: !target && initialTabId === "reading" ? "reading"
+                        : !target && initialTabId === "layout" ? "layout"
+                        : target ? undefined : appearancePort.entry,
+                    }}
+                    generalPort={generalPort}
+                    securityPort={securityPort}
+                    agentPort={agentPort}
+                    updaterPort={updaterPort}
+                    mcpSlot={mcpSlot}
+                    skillsSlot={skillsSlot}
+                    extensionsSlot={extensionsSlot}
+                    workspaceRoots={workspaceRoots}
+                    storage={storage}
+                    appMetadata={appMetadata}
+                    onOpenTab={openTab}
+                  />
+                ) : (
+                  <div className="mx-auto max-w-[761px] py-12 text-center text-sm text-[var(--ol-muted)]">
+                    {t("settings.loading")}
+                  </div>
+                )}
+              </ErrorBoundary>
+            </SettingsSearchTarget.Provider>
+          </main>
         </div>
       </div>
     </section>

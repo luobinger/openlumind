@@ -89,6 +89,13 @@ export const zhCN = {
   "general.section.conversation": "对话",
   "general.section.window": "窗口",
   "general.section.team": "团队",
+  "general.main.languageHint": "默认简体中文；选择后会作为界面、AI 回复和数据工具的全局语言偏好。",
+  "general.main.countryHint": "会在个人资料里显示国旗，并作为 AI 与数据工具的区域偏好。",
+  "general.main.timelineLabel": "时间线",
+  "general.main.timelineHint": "在智能体模式的对话右侧显示一条时间线，你每发一句话一格：指针移上去看是哪一句，点一下跳过去。",
+  "general.main.sendTimeHint": "在你发送的每条消息下方显示发送时间；早期消息未记录时间，不显示。",
+  "general.main.autoRecoverLabel": "意外退出后自动接着跑",
+  "general.main.autoRecoverHint": "软件崩溃、被系统结束，或者在 AI 干活时被退出、更新，重新打开后自动接着做没做完的那一轮（24 小时内）。接着跑时又连着被打断两次就停下，等你发话。",
   "general.language.label": "软件语言",
   "general.language.hint":
     "英语覆盖常规、外观、编辑器、智能体、隐私与安全、快捷键、Office、实验功能、关于及工作台核心，其他设置页与部分面板仍为中文。",
@@ -491,7 +498,7 @@ export const zhCN = {
 
   // ---- About settings ----
   "about.title": "关于",
-  "about.description": "版本、检查更新、文档与运行架构。",
+  "about.description": "版本、文档与运行信息。",
   "about.heroAria": "{brand} 版本",
   "about.heroTitle": "版本 v{version} · {track} · AI 原生代码编辑器与本地开发工作台",
   "about.section.version": "版本与更新",
@@ -940,6 +947,7 @@ export const zhCN = {
   "workbench.welcome.empty":
     "一款内置 AI 助手的编辑器。打开文件夹、选择文件，在右侧向 AI 助手提问。",
   "workbench.welcome.newFile": "新建文件",
+  "workbench.welcome.loadDemo": "载入演示项目看看效果",
   "workbench.welcome.openProject": "打开项目",
   "workbench.welcome.openFolder": "打开文件夹…",
   "workbench.welcome.recentProjects": "最近项目",
@@ -1077,6 +1085,7 @@ export const zhCN = {
 
   // ---- Assistant header ----
   "assistant.newSession": "新会话",
+  "assistant.viewMode": "视图模式",
   "assistant.team": "团队",
   "assistant.teamPending": "{team}（待接入）",
   "assistant.closeChat": "关闭 AI 对话",

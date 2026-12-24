@@ -29,7 +29,6 @@ export function LabsTab({ storage }: SettingsTabComponentProps) {
         {
           title: t("labs.section.performance"),
           count: 3,
-          defaultCollapsed: true,
           children: (
             <SettingsGapList
               items={[

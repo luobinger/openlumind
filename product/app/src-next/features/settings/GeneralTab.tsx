@@ -281,7 +281,7 @@ export function GeneralTab({
             <>
               <SettingsRow
                 label={t("general.language.label")}
-                hint={t("general.language.hint")}
+                hint={t("general.main.languageHint")}
               >
                 <SettingsSelect
                   ariaLabel={t("general.language.label")}
@@ -295,7 +295,7 @@ export function GeneralTab({
               </SettingsRow>
               <SettingsRow
                 label={t("general.country.label")}
-                hint={t("general.country.hint")}
+                hint={t("general.main.countryHint")}
               >
                 <SettingsSelect
                   ariaLabel={t("general.country.label")}
@@ -318,17 +318,17 @@ export function GeneralTab({
           count: 3,
           children: (
             <>
-              <SettingsRow label={t("general.timeline.label")} hint={t("general.timeline.hint")}>
+              <SettingsRow label={t("general.main.timelineLabel")} hint={t("general.main.timelineHint")}>
                 <Switch aria-label={t("general.timeline.label")} checked={state.showTimeline}
                   onCheckedChange={showTimeline => updateState({ showTimeline })} />
               </SettingsRow>
-              <SettingsRow label={t("general.sendTime.label")} hint={t("general.sendTime.hint")}>
+              <SettingsRow label={t("general.sendTime.label")} hint={t("general.main.sendTimeHint")}>
                 <Switch aria-label={t("general.sendTime.label")} checked={state.showSendTime}
                   onCheckedChange={showSendTime => updateState({ showSendTime })} />
               </SettingsRow>
               <SettingsRow
-                label={t("general.autoRecover.label")}
-                hint={t("general.autoRecover.hint")}
+                label={t("general.main.autoRecoverLabel")}
+                hint={t("general.main.autoRecoverHint")}
                 detail={t("general.autoRecover.detail")}
               >
                 <Switch

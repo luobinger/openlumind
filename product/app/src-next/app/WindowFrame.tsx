@@ -141,7 +141,7 @@ export function WindowFrame({
     "暂无通知",
     t("window.noNotificationsShort"),
   ]);
-  const showQuickSettings = mode === "ide" || !sidebarOpen;
+  const showQuickSettings = true;
 
   // 菜单打开后把焦点送进菜单；Esc 关闭时再送回触发按钮，避免焦点掉到 body。
   useEffect(() => {
@@ -551,15 +551,59 @@ export function WindowFrame({
       </nav>
       <div className="min-w-0 flex-1 self-stretch" data-tauri-drag-region />
       <div className="wb-tools">
+        <div
+          className="uim-switch wb-mode-switch"
+          role="radiogroup"
+          aria-label={t("window.modeSwitchAria")}
+          onKeyDown={handleModeKeyDown}
+        >
+          <button
+            type="button"
+            role="radio"
+            data-mode="desktop"
+            aria-checked={mode === "desktop"}
+            aria-label={t("window.modeChat")}
+            title={t("window.modeChat")}
+            tabIndex={mode === "desktop" ? 0 : -1}
+            className="uim-seg"
+            onClick={() => {
+              if (mode !== "desktop") {
+                onSelectMode?.("desktop");
+              }
+            }}
+          >
+            <SolarIcon name="chat" size={15} />
+            <span className="uim-seg__label">{t("window.modeChat")}</span>
+          </button>
+          <button
+            type="button"
+            role="radio"
+            data-mode="ide"
+            aria-checked={mode === "ide"}
+            aria-label={t("window.modeCode")}
+            title={t("window.modeCode")}
+            tabIndex={mode === "ide" ? 0 : -1}
+            className="uim-seg"
+            onClick={() => {
+              if (mode !== "ide") {
+                onSelectMode?.("ide");
+              }
+            }}
+          >
+            <SolarIcon name="code" size={15} />
+            <span className="uim-seg__label">{t("window.modeCode")}</span>
+          </button>
+        </div>
         {mode === "ide" && (
           <button
             type="button"
+            className="wb-assistant-toggle"
             title={assistantOpen ? t("window.closeAssistant") : t("window.openAssistant")}
             aria-label={assistantOpen ? t("window.closeAssistant") : t("window.openAssistant")}
             aria-pressed={assistantOpen}
             onClick={() => onMenuAction?.("view.assistant")}
           >
-            <SolarIcon name={assistantOpen ? "sidebar-right-on" : "sidebar-right"} size={20} />
+            <SolarIcon name={assistantOpen ? "sidebar-right-on" : "sidebar-right"} size={17} />
           </button>
         )}
         {mode === "ide" && (
@@ -572,7 +616,7 @@ export function WindowFrame({
               aria-pressed={Boolean(debugOpen)}
               onClick={() => onToggleDebug?.()}
             >
-              <SolarIcon name="bug" size={20} />
+              <SolarIcon name="bug" size={17} />
             </button>
             <button
               type="button"
@@ -587,7 +631,7 @@ export function WindowFrame({
               aria-label={t("window.runActiveFile")}
               onClick={() => onRunActiveFile?.()}
             >
-              <WorkbenchIcon name="play" size={20} />
+              <WorkbenchIcon name="play" size={17} />
             </button>
           </div>
         )}
@@ -607,7 +651,7 @@ export function WindowFrame({
             }
             onClick={() => onToggleDatabase?.()}
           >
-            <SolarIcon name="lu-database" size={20} />
+            <SolarIcon name="lu-database" size={17} />
           </button>
         )}
         {mode === "ide" && (
@@ -618,7 +662,7 @@ export function WindowFrame({
             aria-pressed={terminalOpen}
             onClick={() => onMenuAction?.("view.toggleTerminal")}
           >
-            <SolarIcon name="terminal" size={20} />
+            <SolarIcon name="terminal" size={17} />
           </button>
         )}
         <div data-popup className="relative wb-notifications">
@@ -630,7 +674,7 @@ export function WindowFrame({
             aria-expanded={menu === "notifications"}
             onClick={() => setMenu(menu === "notifications" ? null : "notifications")}
           >
-            <SolarIcon name="bell" size={20} />
+            <SolarIcon name="bell" size={17} />
             {visibleNotifications.length > 0 ? <span className="notif-badge" /> : null}
           </button>
           {menu === "notifications" && (
@@ -683,7 +727,7 @@ export function WindowFrame({
               aria-expanded={menu === "quick"}
               onClick={() => setMenu(menu === "quick" ? null : "quick")}
             >
-              <SolarIcon name="personalize" size={24} />
+              <SolarIcon name="gear" size={18} />
             </button>
             {menu === "quick" && (
               <div
@@ -697,53 +741,34 @@ export function WindowFrame({
                 }}
               >
                 {quickSettings}
+                <div className="wb-quick-links">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenu(null);
+                      onMenuAction?.("view.toggleMode");
+                    }}
+                  >
+                    <SolarIcon name="appearance" size={14} />
+                    <span>{t("settings.tab.appearance.title")}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenu(null);
+                      onMenuAction?.("file.settings");
+                    }}
+                  >
+                    <SolarIcon name="gear" size={14} />
+                    <span>{t("window.settings")}</span>
+                  </button>
+                </div>
               </div>
             )}
           </div>
         )}
-        <div
-          className="uim-switch wb-mode-switch"
-          role="radiogroup"
-          aria-label={t("window.modeSwitchAria")}
-          onKeyDown={handleModeKeyDown}
-        >
-          <button
-            type="button"
-            role="radio"
-            data-mode="desktop"
-            aria-checked={mode === "desktop"}
-            aria-label={t("window.modeChat")}
-            title={t("window.modeChat")}
-            tabIndex={mode === "desktop" ? 0 : -1}
-            className="uim-seg"
-            onClick={() => {
-              if (mode !== "desktop") {
-                onSelectMode?.("desktop");
-              }
-            }}
-          >
-            <SolarIcon name="chat" size={16} />
-            <span className="uim-seg__label">{t("window.modeChat")}</span>
-          </button>
-          <button
-            type="button"
-            role="radio"
-            data-mode="ide"
-            aria-checked={mode === "ide"}
-            aria-label={t("window.modeCode")}
-            title={t("window.modeCode")}
-            tabIndex={mode === "ide" ? 0 : -1}
-            className="uim-seg"
-            onClick={() => {
-              if (mode !== "ide") {
-                onSelectMode?.("ide");
-              }
-            }}
-          >
-            <SolarIcon name="terminal" size={16} />
-            <span className="uim-seg__label">{t("window.modeCode")}</span>
-          </button>
-        </div>
       </div>
     </header>
   );

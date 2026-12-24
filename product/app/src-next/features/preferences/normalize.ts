@@ -109,7 +109,9 @@ export function normalizeThemeState(
       resolvedTheme: systemPrefersDark ? "dark" : "light",
     };
   }
-  const explicit: ResolvedTheme = rawTheme === "dark" ? "dark" : "light";
+  // 原版 main@6dc2a70e 首次启动默认深色外观。只有显式存过 "light" 才回浅色，
+  // 空值视为尚未选择，跟随原版默认深色。
+  const explicit: ResolvedTheme = rawTheme === "light" ? "light" : "dark";
   return {
     themeMode: explicit,
     resolvedTheme: explicit,

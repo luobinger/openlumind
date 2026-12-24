@@ -1,4 +1,7 @@
 /* 品牌基色变量：其余语义色统一走 tokens.css 与 material.css 的 --ol-* 变量。 */
 :root {
-  --brand: #0ac8a1;
+  --brand: #27272a;
+}
+:root[data-theme="dark"] {
+  --brand: #e4e4e7;
 }

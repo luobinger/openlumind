@@ -472,7 +472,7 @@ export function ApprovalDialog({
       }}
     >
       <DialogContent
-        className="max-h-[85vh] w-[min(640px,94vw)] max-w-[640px] overflow-y-auto"
+        className="ol-approval-v2 max-h-[85vh] w-[min(640px,94vw)] max-w-[640px] overflow-y-auto"
         data-testid="approval-dialog"
         onOpenAutoFocus={(event) => {
           if (denyButtonRef.current) {
@@ -519,12 +519,12 @@ export function ApprovalDialog({
         </DialogHeader>
 
         {request ? (
-          <div className="flex flex-col gap-3 py-1 text-xs text-[var(--ol-text)]">
+          <div className="ol-approval-details flex flex-col gap-2.5 py-1 text-xs text-[var(--ol-text)]">
             <ApprovalRequestDetails request={request} />
           </div>
         ) : null}
 
-        <DialogFooter className="gap-2 pt-2">
+        <DialogFooter className="ol-approval-footer gap-2.5 border-t border-[var(--ol-line)] pt-4">
           <Button
             ref={denyButtonRef}
             type="button"

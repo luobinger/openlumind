@@ -1,11 +1,12 @@
 import { ModelTable, SendingPage, paneFor, providerState, type Pane, type Prices } from "./ModelPages";
+import { ModelBrandMark } from "./BrandMark";
+import { ModelQuickMenu, QuickModelMenuBody } from "./ModelQuickMenu";
 import { isLocalUrl } from "../../core/gateway";
 import { ipc, isTauriRuntime } from "../../core/ipc";
 import { useLocale } from "../../shared/i18n";
 import { useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import type { GatewayClient } from "../../core/gateway";
 import { ErrorBoundary } from "../../shared/ErrorBoundary";
-import { SolarIcon } from "../../shared/icons/solarIcons";
 import { useSettingsAnchorReveal, useSettingsSearchTarget } from "../../shared/settingsSearch";
 import {
   Dialog,
@@ -43,13 +44,14 @@ import {
   createModelStore,
   normalizeModelContextWindow,
 } from "./modelStore";
-import { useQuickMenuPosition } from "./modelQuickMenuPosition";
 import {
   STORED_IN_VAULT_PLACEHOLDER,
   type DiscoveredModelEntry,
   type GroupRatioEntry,
   type ModelDefinition,
 } from "./types";
+
+export { ModelQuickMenu };
 
 export interface ModelDialogProps {
   readonly open: boolean;
@@ -604,16 +606,16 @@ function ModelsWorkspaceContent({
   const customCount = snapshot.models.filter(m => !m.managed).length;
   const prefix = settings ? "settings-cm-" : "cm-";
   const routes = [
-    ["api",en ? "API" : "接口","plugin",protocol?.[1]],
-    ["via",en ? "Connection" : "发送方式","route",form.proxy || (en ? "This computer" : "从这台电脑连接")],
-    ["models",en ? "Models" : "模型","models",(en ? "Selected " : "已选 ") + names.length],
-    ["extra",en ? "Price & context" : "价格与上下文","receipt",en ? "Optional" : "选填"],
+    ["api",en ? "API" : "接口",protocol?.[1]],
+    ["via",en ? "Connection" : "发送方式",en ? "From this computer" : "从这台电脑连接"],
+    ["models",en ? "Models" : "模型",(en ? "Selected " : "已选 ") + names.length],
+    ["extra",en ? "Price & context" : "价格与上下文",en ? "Optional" : "选填"],
   ] as const;
   let host = "";
   try {host = new URL(form.baseUrl).host;} catch { /* 地址输入中，校验留给提交 */ }
   const mine = pane === "mine" || pane === "gateway";
   return (
-    <div className="cm-body" ref={pageRootRef}>
+    <div className="cm-body cm-parity" ref={pageRootRef}>
       <header className="cm-head">
         {mine && <button className="cm-back" type="button" aria-label={en ? "Back" : "返回"} onClick={() => setPane("api")}>←</button>}
         {settings ? <h2 className="cm-title">{en ? "Custom models" : "自定义模型"}</h2> :
@@ -629,13 +631,17 @@ function ModelsWorkspaceContent({
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
         </button>}
       </header>
-      <div className="cm-pages" hidden={pane !== "mine"}>
-      <h3 className="cm-form-title" data-ol-settings-anchor={pane === "mine" ? "models:tab:registry" : undefined}>{en ? "Added" : "我的中转"}</h3>
+      <div className="cm-pages cm-mine-view" hidden={pane !== "mine"}>
+      <h3 className="cm-sec__t" data-ol-settings-anchor={pane === "mine" ? "models:tab:registry" : undefined}>{en ? "My providers" : "我的中转"}</h3>
+      <p className="cm-sec__d">{en ? "Custom model groups saved on this device." : "本机已保存的自定义模型分组。可切换当前模型或编辑、删除分组。"}</p>
       <div className="cm-list" role="list" aria-label={en ? "Added models" : "我的中转的自定义模型"}>
-        {snapshot.models.filter(m => settings || !m.managed).map(model => (
+        {snapshot.models.filter(m => !m.managed).map(model => (
           <div key={model.id} className="cm-row" role="listitem">
             <div className="cm-row__main">
-              <div className="cm-row__name">{model.group || (model.managed ? model.provider : en ? "Custom" : "自定义模型")} · {model.displayName}</div>
+              <div className="cm-row__name" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <ModelBrandMark name={model.displayName} protocol={model.protocol} size={16}/>
+                <span>{model.group || model.provider || "自定义模型"} · {model.displayName}</span>
+              </div>
               <div className="cm-row__meta">
                 {protocols.find(([id]) => id === model.protocol)?.[1] ?? model.protocol}　{model.upstreamBase || model.baseUrl}　{model.hasSecret ? (en ? "Key ••••" : "密钥 ••••") : (en ? "No key" : "无密钥")}
               </div>
@@ -652,17 +658,25 @@ function ModelsWorkspaceContent({
           </div>
         ))}
       </div>
-      {!snapshot.models.length && <p className="cm-field__hint">{en ? "No models yet" : "暂无已注册模型"}</p>}
+      {!snapshot.models.filter(m => !m.managed).length && <p className="cm-field__hint">{en ? "No custom models yet" : "还没有自定义模型，点击下方「新增自定义模型」添加。"}</p>}
 
         <div className="cm-mtools">
           <button type="button" data-ol-settings-anchor="models:refresh" disabled={busy || snapshot.loading} onClick={() => void handleRefreshList()}>{en ? "Refresh" : "刷新列表"}</button>
           <button type="button" data-ol-settings-anchor="models:new" disabled={busy} onClick={() => resetForm()}>{en ? "Add custom model" : "新增自定义模型"}</button>
         </div>
       </div>
-      <div className="cm-pages" hidden={pane !== "gateway"}>
+      <div className="cm-pages cm-gateway-view" hidden={pane !== "gateway"}>
         <h4 className="cm-sec__t">{en ? "Gateway" : "网关配置"}</h4>
-        <p className="cm-sec__d">{gatewayClient?.baseUrl} · {snapshot.gatewayStatus}</p>
-        <button type="button" disabled={busy || snapshot.loading} onClick={() => void handleRefreshList()}>{en ? "Sync models" : "同步模型"}</button>
+        <p className="cm-sec__d">{en ? "Local gateway endpoint and model registry synchronization." : "本地模型网关地址与模型注册表同步。自定义模型保存在本机凭据库中。"}</p>
+        <div className="cm-box">
+          <div className="cm-field">
+            <span className="cm-field__label">{en ? "Local gateway" : "本地网关地址"}</span>
+            <div className="cm-row__meta" >{gatewayClient?.baseUrl || (en ? "Not connected" : "未连接")} · {snapshot.gatewayStatus || "unknown"}</div>
+          </div>
+          <div>
+            <button type="button" disabled={busy || snapshot.loading} onClick={() => void handleRefreshList()}>{en ? "Sync models" : "同步模型列表"}</button>
+          </div>
+        </div>
       </div>
       <form className="cm-form" hidden={mine}
         onInvalid={event => {
@@ -671,28 +685,40 @@ function ModelsWorkspaceContent({
         }} onSubmit={handleSave} autoComplete="off" spellCheck={false} autoCorrect="off" autoCapitalize="off">
         <aside className="cm-side">
           <div className="cm-id">
-            <SolarIcon name="models" size={32}/>
-            <div><h3 className="cm-form-title" data-ol-settings-anchor="models:tab:editor">{form.group || (en ? "Add custom model" : "新增自定义模型")}</h3>
-              <span>{host}</span></div>
+            <span className="cm-id__av" aria-hidden="true">
+              <ModelBrandMark name={host || form.group || protocol?.[0] || ""} protocol={form.protocol} size={22}/>
+            </span>
+            <div className="cm-id__t"><h3 className="cm-form-title" data-ol-settings-anchor="models:tab:editor">{form.group || (en ? "Add custom model" : "新增自定义模型")}</h3>
+              <span className="cm-id__host">{host}</span></div>
           </div>
-          {!form.editingId && <span className="cm-id__badge">{en ? "Not added yet" : "还没添加"}</span>}
+          <span className="cm-id__badge">{form.editingId ? (en ? "Added" : "已添加") : (en ? "Not added yet" : "还没添加")}</span>
           <nav className="cm-nav" aria-label={en ? "Custom model pages" : "自定义模型的四页"}>
-            {routes.map(([id,label,icon,description]) => <button key={id} type="button" data-pane={id}
+            {routes.map(([id,label,description], index) => <button key={id} type="button" data-pane={id}
               className={"cm-nav__i" + (pane === id ? " is-on" : "")} aria-current={pane === id ? "page" : undefined}
               onClick={() => setPane(id)}>
-              <SolarIcon name={icon} size={16}/><span className="cm-nav__name">{label}</span>
-              <span className="cm-nav__d">{description}</span>
+              {index === 0 ? (
+                <svg className="cm-nav__icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg>
+              ) : index === 1 ? (
+                <svg className="cm-nav__icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/></svg>
+              ) : index === 2 ? (
+                <svg className="cm-nav__icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/></svg>
+              ) : (
+                <svg className="cm-nav__icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M18.09 10.37A6 6 0 1 1 10.34 18"/><path d="M7 6h1v4"/><path d="m16.71 13.88.7.71-2.82 2.82"/></svg>
+              )}
+              <span className="cm-nav__t"><span className="cm-nav__name">{label}</span>
+                <span className="cm-nav__d">{description}</span></span>
             </button>)}
           </nav>
         </aside>
         <div className="cm-pages" ref={pages}>
           <fieldset disabled={busy}>
-          <section data-pane="api" hidden={pane !== "api"}>
-            <h4 className="cm-sec__t">{en ? "API" : "接口"}</h4>
-            <p className="cm-sec__d">{en ? "The group name appears in the model menu." : "这家的地址和密钥。分组名称就是模型菜单里这一组的名字。"}</p>
+          <section className="cm-sec" data-pane="api" hidden={pane !== "api"}>
+            <h4 className="cm-sec__t" id="cmSecApi">{en ? "API" : "接口"}</h4>
+            <p className="cm-sec__d">{en ? "Endpoint and key for this provider. The group name appears in the model menu." : "这家的地址和密钥。分组名称就是模型菜单里这一组的名字。"}</p>
             <div className="cm-local" data-ol-settings-anchor="models:tab:discover">
-              <button type="button" data-ol-settings-anchor="models:discover:local" onClick={() => void handleDiscoverLocal()}>{en ? "Discover local models" : "发现本机模型"}</button>
+              <button type="button" className="cm-local-scan" disabled={discovering} data-ol-settings-anchor="models:discover:local" onClick={() => void handleDiscoverLocal()}>{discovering ? (en ? "Scanning…" : "扫描中…") : (en ? "Discover local models" : "发现本机模型")}</button>
               {localList.map(item => <button key={item.id} type="button"
+                className="cm-local-item" title={item.baseUrl}
                 onClick={() => { resetForm(applyDiscoveredModelToForm(EMPTY_MODEL_FORM, item)); setPane("models"); }}>{item.displayName} · {item.baseUrl}</button>)}
             </div>
             <div className="cm-box">
@@ -704,16 +730,21 @@ function ModelsWorkspaceContent({
           <div className="cm-field">
             <span id={prefix+"proto"}>{en ? "API protocol" : "接口协议"}</span>
             <div className="cm-choices" role="radiogroup" aria-labelledby={prefix+"proto"} aria-label={en ? "API protocol" : "接口协议"} data-ol-settings-anchor="models:field:protocol">
-              {protocols.map(([id, label]) => <label key={id}>
+              {protocols.map(([id, label]) => <label key={id} className="cm-choice">
                 <input type="radio" name={prefix+"protocol"} value={id} checked={form.protocol === id} onChange={() => patch({protocol: id})}/>
                 <span className="cm-choice__card">
-                  <SolarIcon name={id === "openai" ? "plugin" : id === "anthropic" ? "brain" : "code"} size={18}/>
-                  <span>{label}</span>
+                  <span className="cm-choice__mk">
+                    <ModelBrandMark name={id === "openai" ? "openai" : id === "anthropic" ? "anthropic" : "xai"} protocol={id} size={20}/>
+                  </span>
+                  <span className="cm-choice__t">{label}</span>
                   <span className="cm-choice__d">{id === "openai" ? (en ? "Most providers" : "多数中转站用这个") : id === "anthropic" ? (en ? "Claude API" : "Claude 官方接口") : (en ? "Responses API" : "Responses 接口")}</span>
+                  <span className="cm-choice__ck" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+                  </span>
                 </span>
               </label>)}
             </div>
-            {gaps.length > 0 && <details key={form.protocol}>
+            {gaps.length > 0 && <details key={form.protocol} className="cm-gapsbox">
               <summary>{en ? "Protocol limitations" : "这个协议有 " + gaps.length + " 处限制"}</summary>
               <ul>{gaps.map(gap => <li key={gap}>{gap}</li>)}</ul>
             </details>}
@@ -723,6 +754,16 @@ function ModelsWorkspaceContent({
             <input id={prefix+"base"} className="cm-in-base" aria-label={en ? "Base URL" : "对接地址"} data-ol-settings-anchor="models:field:baseUrl"
               inputMode="url" maxLength={300} placeholder={protocol?.[2]} value={form.baseUrl} aria-invalid={!!errors.base}
               onChange={e => patch({baseUrl: e.target.value})}/>
+            <div className="cm-presets" aria-label={en ? "Local presets" : "本机预设"}>
+              {[
+                ["Ollama", "http://127.0.0.1:11434/v1", "ollama"],
+                ["LM Studio", "http://127.0.0.1:1234/v1", "lmstudio"],
+                ["vLLM", "http://127.0.0.1:8000/v1", "vllm"],
+                ["llama.cpp", "http://127.0.0.1:8080/v1", "llamacpp"],
+              ].map(([label, url, key]) => (
+                <button key={key} type="button" onClick={() => patch({ baseUrl: url })}>{label}</button>
+              ))}
+            </div>
             {errors.base && <p role="alert">{errors.base}</p>}
           </div>
           <div className="cm-field">
@@ -763,37 +804,43 @@ function ModelsWorkspaceContent({
             <SendingPage en={en} provider={provider} change={value => {setProvider(value);setProviderChanged(true);}}
               proxy={form.proxy} setProxy={proxy => patch({proxy})} groupRatios={groupRatios}/>
           </section>
-          <section data-pane="models" hidden={pane !== "models"}>
+          <section className="cm-sec" data-pane="models" hidden={pane !== "models"}>
             <ModelTable key={revision} en={en} value={form.displayName} update={displayName => patch({displayName})}
               items={discoveredList} fetchModels={handleDiscoverRemote} fetching={discovering}
-              test={handleTestConnectivity} testing={testing} results={results} prices={prices}/>
+              test={handleTestConnectivity} testing={testing} results={results} prices={prices} protocol={form.protocol}/>
             {errors.name && <p role="alert">{errors.name}</p>}
           </section>
-          <section data-pane="extra" hidden={pane !== "extra"}>
+          <section className="cm-sec" data-pane="extra" hidden={pane !== "extra"}>
             <h4 className="cm-sec__t">{en ? "Price & context" : "价格与上下文"}</h4>
-            <p className="cm-sec__d">{en ? "Optional settings for selected models." : "选填。当前本地网关未提供 /api/byo/price-table 实时价目表，可在此手动覆盖单模型价格、上下文窗口和整家倍率。"}</p>
+            <p className="cm-sec__d">{en ? "Optional price and context overrides for selected models." : "选填。当前本地网关未提供 /api/byo/price-table 实时价目表，可在此手动覆盖单模型价格、上下文窗口和整家倍率。"}</p>
             {!names.length && <p>{en ? "Select models first" : "先在「模型」那一页勾上要用的，这里会按模型列出价格和上下文窗口。"}</p>}
             {names.map(name => {
               const draft = prices[name] ?? {input:"",output:"",context:""};
               return <details key={name} className="cm-box">
                 <summary>{name} · {draft.context || form.reportedContext}</summary>
-                {([["input","输入/M","Input/M"],["output","输出/M","Output/M"],["context","上下文","Context"]] as const).map(([key,zh,english]) =>
-                  <label key={key}>{en ? english : zh}
-                    <input type="number" min={key==="context"?1024:0} max={key==="context"?20000000:10000} step={key==="context"?1:"any"}
-                      value={draft[key]} onChange={e => setPrices({...prices,[name]:{...draft,[key]:e.target.value}})}/>
-                  </label>)}
+                <div className="cm-price-grid" style={{ marginTop: 12 }}>
+                  {([["input","输入/M","Input/M"],["output","输出/M","Output/M"],["context","上下文","Context"]] as const).map(([key,zh,english]) =>
+                    <label key={key} className="cm-price-field">{en ? english : zh}
+                      <input type="number" min={key==="context"?1024:0} max={key==="context"?20000000:10000} step={key==="context"?1:"any"}
+                        value={draft[key]} onChange={e => setPrices({...prices,[name]:{...draft,[key]:e.target.value}})}/>
+                    </label>)}
+                </div>
               </details>;
             })}
             <div className="cm-box">
-              <label>{en ? "Multiplier" : "整家倍率"}<input type="number" min=".01" max="100" step="any" placeholder={en ? "Auto" : "自动"}
-                value={provider.ratio} onChange={e => {setProvider({...provider,ratio:e.target.value});setProviderChanged(true);}}/></label>
+              <div className="cm-field">
+                <label htmlFor="cmExtraRatio">{en ? "Group multiplier" : "整家倍率"}</label>
+                <input id="cmExtraRatio" type="number" min=".01" max="100" step="any" placeholder={en ? "Auto" : "自动"}
+                  value={provider.ratio} onChange={e => {setProvider({...provider,ratio:e.target.value});setProviderChanged(true);}}/>
+              </div>
               {([["id","模型 ID","Model ID","id"],["upstreamModel","上游模型 ID","Upstream model ID","upstreamModel"],
                  ["reportedContext","上下文窗口","Context window","context"]] as const).map(([key,zh,english,anchor]) =>
-                <label key={key}>{en ? english : zh}
-                  <input data-ol-settings-anchor={"models:field:"+anchor} disabled={key === "id" && !!form.editingId}
+                <div className="cm-field" key={key}>
+                  <label htmlFor={`cmExtra-${key}`}>{en ? english : zh}</label>
+                  <input id={`cmExtra-${key}`} aria-label={en ? english : zh} data-ol-settings-anchor={"models:field:"+anchor} disabled={key === "id" && !!form.editingId}
                     {...(key === "reportedContext" ? {type:"number", min:1024, max:20000000} : {type:"text"})}
                     value={form[key]} onChange={e => patch({[key]: e.target.value})}/>
-                </label>)}
+                </div>)}
             </div>
           </section>
           </fieldset>
@@ -814,7 +861,7 @@ function ModelsWorkspaceContent({
           </div>
         )}
         <div className="cm-actions">
-          <div className="cm-sum">{form.group || (en ? "Custom models" : "自定义模型")} · {names.length} {en ? "models" : "个模型"} · {en ? "This computer" : "从这台电脑连接"}</div>
+          <div className="cm-sum">{en ? "Custom models" : "自定义模型"} · {names.length} {en ? "models" : "个模型"} · {en ? "From this computer" : "从这台电脑连接"}</div>
           {form.editingId && groupModels.length > 0 && !confirmDeleteGroup && (
             <button className="cm-delgroup" type="button" disabled={busy} onClick={() => setConfirmDeleteGroup(true)}>
               {en ? "Delete group" : "删除这一组"}
@@ -854,113 +901,16 @@ function QuickModelMenu({
   onClose: () => void;
   trigger: HTMLButtonElement | null;
 }) {
-  const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
-  const [selecting, setSelecting] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
-  const menuContentRef = useRef<HTMLDivElement>(null);
-
-  // 挂在 DialogContent 内部的子组件上：Radix Portal 的子节点在第二次 commit 才挂载，
-  // 父组件的 layout effect 首次运行时菜单 ref 还是 null；这里挂载时菜单节点已就位，
-  // 可在首帧绘制前完成定位，并在卸载/切完整设置时清理内联样式与监听。
-  useQuickMenuPosition(menuContentRef, trigger, true);
-
-  const handleSelectModel = async (modelId: string) => {
-    if (selecting) return;
-    if (modelId === snapshot.activeModelId) return onClose();
-    setSelecting(true);
-    setFailure(null);
-    try {
-      const selected = gatewayClient
-        ? await selectActiveModelInGateway({ client: gatewayClient, store, modelId })
-        : store.selectModel(modelId);
-      if (selected) onClose();
-    } catch (err) {
-      setFailure(err instanceof Error ? err.message : String(err));
-    } finally {
-      setSelecting(false);
-    }
-  };
-
-  const handleRefreshList = async () => {
-    setFailure(null);
-    try {
-      if (onRefreshModels) await onRefreshModels();
-      else if (gatewayClient) {
-        const result = await syncModelsFromGateway({ client: gatewayClient, store });
-        if (!result.ok) setFailure(result.error);
-      }
-    } catch (err) {
-      setFailure(err instanceof Error ? err.message : String(err));
-    }
-  };
-
-  const en = useLocale() === "en-US";
-  const groups = new Map<string, ModelDefinition[]>();
-  for (const model of snapshot.models) {
-    const group = model.managed ? "" : model.group || (en ? "Custom" : "自定义模型");
-    if (!groups.has(group)) groups.set(group, []);
-    groups.get(group)!.push(model);
-  }
-  const error = failure ?? snapshot.error;
   return (
-    <div
-      ref={menuContentRef}
-      className="wb-model-options"
-      onKeyDown={(event) => {
-        const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button:enabled:not(.cm-group-edit)"));
-        if (!buttons.length) return;
-        const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
-        const last = buttons.length - 1;
-        let index: number;
-        switch (event.key) {
-          case "Home": index = 0; break;
-          case "End": index = last; break;
-          case "ArrowDown": index = current >= last ? 0 : current + 1; break;
-          case "ArrowUp": index = current <= 0 ? last : current - 1; break;
-          default: return;
-        }
-        event.preventDefault();
-        buttons[index]?.focus();
-      }}
-    >
-      {(error || !snapshot.models.length || snapshot.loading) && (
-        <div role="status" className="wb-model-note">
-          {snapshot.loading ? "正在读取模型…" : error || "暂无已注册模型"}
-          {(onRefreshModels || gatewayClient) && !snapshot.loading && (
-            <> · <button type="button" onClick={() => void handleRefreshList()}>{error ? "重试" : "刷新列表"}</button></>
-          )}
-        </div>
-      )}
-      {snapshot.models.length > 0 && (
-        <div role="listbox" aria-label="可用模型" aria-busy={selecting}>
-          {[...groups].map(([group, models]) => <div key={group} role="group" aria-label={group || undefined}>
-            {group && <div className="cm-group"><span className="truncate">{group}</span>
-              <button type="button" className="cm-group-edit" disabled={selecting} onClick={onManage}
-                aria-label={en ? "Manage custom models" : "自定义模型"}><SolarIcon name="gear" size={14}/></button>
-            </div>}
-            {models.map((model) => (
-            <button
-              key={model.id}
-              type="button"
-              role="option"
-              title={formatContextBadge(model.reportedContext ?? model.context)}
-              aria-selected={model.id === snapshot.activeModelId}
-              disabled={selecting || snapshot.loading}
-              onClick={() => void handleSelectModel(model.id)}
-            >
-              <span className="truncate">{model.displayName || model.id}</span>
-              <span aria-hidden="true">{model.id === snapshot.activeModelId ? "✓" : ""}</span>
-            </button>
-            ))}
-          </div>)}
-        </div>
-      )}
-      <hr />
-      <button type="button" onClick={onManage} disabled={selecting}>
-        <SolarIcon name="gear" size={16} />
-        {en ? "Custom models" : "自定义模型"}
-      </button>
-    </div>
+    <QuickModelMenuBody
+      store={store}
+      gatewayClient={gatewayClient}
+      onRefreshModels={onRefreshModels}
+      onOpenCustomModels={onManage}
+      onClose={onClose}
+      trigger={trigger}
+      usePortalPosition
+    />
   );
 }
 
@@ -994,7 +944,7 @@ function OpenModelDialog({
         ref={menuRef}
         centered={!quick}
         aria-modal={quick ? undefined : true}
-        className={quick ? "wb-model-menu overflow-y-auto overscroll-contain" : "cm-card is-form"}
+        className={quick ? "wb-model-menu cm-quick-menu overflow-y-auto overscroll-contain" : "cm-card is-form cm-parity"}
         onOpenAutoFocus={(event) => {
           const selected = menuRef.current?.querySelector<HTMLElement>('[role="option"][aria-selected="true"]:enabled');
           if (selected) {

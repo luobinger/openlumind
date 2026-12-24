@@ -48,42 +48,8 @@ export function resolveSettingsTabId(rawId: string | null | undefined): string {
   return SETTINGS_TAB_ALIASES[normalized] ?? normalized;
 }
 
-export const DEFAULT_COLLAPSED_GROUP_TITLES = new Set<string>([
-  "团队",
-  "Team",
-  "桌面伙伴",
-  "Desktop companion",
-  "应用图标",
-  "App Icon",
-  "软件皮肤",
-  "App Skin",
-  "自动处理",
-  "Automation",
-  "终端",
-  "Terminal",
-  "工作流",
-  "Workflow",
-  "Workflows",
-  "留下来的工作树",
-  "Worktrees",
-  "Remaining Worktrees",
-  "工作与数据",
-  "Work & Data",
-  "密钥库",
-  "Key Vault",
-  "Secrets",
-  "AI 的网络",
-  "AI Network",
-  "我的设备",
-  "My Devices",
-  "运行日志",
-  "Diagnostics",
-  "Runtime Logs",
-  "截图",
-  "Screenshots",
-  "性能",
-  "Performance",
-]);
+// 保留导出供持久化兼容测试引用；运行时默认不自动折叠（由 settingsModel 统一判定）。
+export const DEFAULT_COLLAPSED_GROUP_TITLES = new Set<string>(["性能", "Performance", "密钥库", "Key Vault"]);
 
 export interface SettingsTabDescriptor {
   readonly id: string;
@@ -123,9 +89,17 @@ function normalizeBooleanMap(raw: unknown): Record<string, boolean> {
 function groupTabsByGroup<T extends SettingsTabDescriptor>(
   tabs: readonly T[],
 ): readonly SettingsNavGroup<T>[] {
+  const groupOrder = new Map<string, number>([
+    ["设置", 0],
+    ["AI", 1],
+    ["扩展", 2],
+    ["高级", 3],
+  ]);
   const buckets = new Map<string, T[]>();
   for (const tab of tabs) {
-    const groupName = tab.group || "其他";
+    // 复刻 main 左侧四分组。遗留未归入四组的扩展项统一收进「高级」，避免出现「其他」。
+    const rawGroup = tab.group || "高级";
+    const groupName = groupOrder.has(rawGroup) ? rawGroup : "高级";
     let list = buckets.get(groupName);
     if (!list) {
       list = [];
@@ -137,6 +111,7 @@ function groupTabsByGroup<T extends SettingsTabDescriptor>(
   for (const [group, items] of buckets.entries()) {
     result.push({ group, tabs: items });
   }
+  result.sort((a, b) => (groupOrder.get(a.group) ?? 3) - (groupOrder.get(b.group) ?? 3));
   return result;
 }
 
@@ -223,15 +198,11 @@ export function makeSettingsGroupKey(pageId: string, groupTitle: string): string
 
 export function shouldDefaultCollapseSettingsGroup(
   titleText: string,
-  indexOnPage: number,
+  _indexOnPage: number,
 ): boolean {
-  if (!titleText) {
-    return false;
-  }
-  if (DEFAULT_COLLAPSED_GROUP_TITLES.has(titleText)) {
-    return true;
-  }
-  return indexOnPage >= 3;
+  // main 1:1 复刻：常规/团队等分组默认平铺展开；实验页底部的「性能」保持折叠，
+  // 保留设置搜索自动展开折叠组的完整路径。
+  return DEFAULT_COLLAPSED_GROUP_TITLES.has(titleText);
 }
 
 export function readSettingsGroupsState(
@@ -338,9 +309,9 @@ export const SETTINGS_SEARCH_INDEX: Readonly<
     { label: "国家/地区", section: "语言", labelKey: "general.country.label", sectionKey: "general.section.language", hintKey: "search.general.country.hint", hint: "供 AI 与数据工具使用的区域偏好。国家 地区 区域 country region geo" },
     { label: "后台系统通知", section: "窗口", hidden: true, labelKey: "general.notifications.label", sectionKey: "general.section.window", hintKey: "search.general.notifications.hint", hint: "桌面窗口失焦时，回复耗时超过 10 秒或出现待审批操作会发送真实系统通知。通知 notification" },
     { label: "关闭窗口时隐藏到后台", section: "窗口", hidden: true, labelKey: "general.closeToBackground.label", sectionKey: "general.section.window", hintKey: "search.general.closeToBackground.hint", hint: "桌面生命周期固定保留后台会话，再由宿主隐藏主窗口；关闭窗口 隐藏到后台 后台驻留 窗口关闭" },
-    { label: "显示对话时间线", section: "对话", labelKey: "general.timeline.label", sectionKey: "general.section.conversation", hintKey: "search.general.timeline.hint", hint: "在智能体模式的对话右侧显示时间线。悬停预览消息，点击跳转。时间线 timeline" },
+    { label: "时间线", section: "对话", labelKey: "general.main.timelineLabel", sectionKey: "general.section.conversation", hintKey: "search.general.timeline.hint", hint: "在智能体模式的对话右侧显示时间线。悬停预览消息，点击跳转。时间线 timeline" },
     { label: "显示发送时间", section: "对话", labelKey: "general.sendTime.label", sectionKey: "general.section.conversation", hintKey: "search.general.sendTime.hint", hint: "在你发送的每条消息下方显示发送时间；早期消息未记录时间，不显示。发送时间" },
-    { label: "自动恢复未完成任务", section: "对话", labelKey: "general.autoRecover.label", sectionKey: "general.section.conversation", hintKey: "search.general.autoRecover.hint", hint: "退出或更新后重新打开，检查并恢复中断的回复草稿，只恢复文本、不自动重新执行工具或命令。连续两次恢复中断后暂停，等你发送消息再继续。自动恢复 恢复草稿 恢复任务" },
+    { label: "意外退出后自动接着跑", section: "对话", labelKey: "general.main.autoRecoverLabel", sectionKey: "general.section.conversation", hintKey: "search.general.autoRecover.hint", hint: "退出或更新后重新打开，检查并恢复中断的回复草稿，只恢复文本、不自动重新执行工具或命令。连续两次恢复中断后暂停，等你发送消息再继续。自动恢复 恢复草稿 恢复任务" },
     { label: "智能体团队", section: "团队", labelKey: "general.team.label", sectionKey: "general.section.team", hintKey: "search.general.team.hint", hint: "开启后，OpenLumind 可将任务拆分为多个子智能体并行处理，多模型并行。团队 多智能体 子智能体 team" },
     { label: "导入本机偏好", hidden: true, labelKey: "general.import.label", hintKey: "general.import.hint", hint: "选择本地存储或快捷键的 JSON 副本（最多 512 KiB）。仅补充语言、外观、布局、分组、排序和快捷键，不改已有值或对话。" },
     { label: "恢复默认", labelKey: "general.reset.label", hintKey: "search.general.reset.hint", hint: "外观和编辑器的选项回到初始值，AI 模型相关的开关不受影响。恢复默认设置 恢复默认 重置 语言 缩放 通知 主题 阅读 编辑器 外观" },
@@ -348,21 +319,21 @@ export const SETTINGS_SEARCH_INDEX: Readonly<
   appearance: [
     { label: "浅色", labelKey: "appearance.theme.light", hintKey: "search.appearance.light.hint", hint: "浅色 主题 外观 theme light" },
     { label: "深色", labelKey: "appearance.theme.dark", hintKey: "search.appearance.dark.hint", hint: "深色 主题 外观 theme dark" },
-    { label: "正文字号", section: "正文阅读", labelKey: "appearance.bodyFontSize.label", sectionKey: "appearance.section.reading", hintKey: "search.appearance.bodyFontSize.hint", hint: "聊天正文和 AI 回复的字号（14–20 px）。对话字号 聊天字号 正文字体大小 正文大小 阅读 字号" },
-    { label: "阅读设置", section: "正文阅读", labelKey: "appearance.readingSettings.label", sectionKey: "appearance.section.reading", hintKey: "search.appearance.readingSettings.hint", hint: "正文字体、阅读密度、宽度、行距、段间距、配色和代码主题。正文阅读 正文字体 阅读密度 阅读宽度 行距 段间距 正文配色 代码主题 字体 配色 阅读" },
     { label: "布局", section: "界面模式", labelKey: "appearance.layout.label", sectionKey: "appearance.section.layout", hintKey: "search.appearance.layout.hint", hint: "编辑器为三栏并排；智能体以对话为中心，文件与终端按需打开。界面模式 布局 IDE Agent 编辑器 智能体" },
-    { label: "新外观", section: "界面模式", labelKey: "appearance.newLook.label", sectionKey: "appearance.section.layout", hintKey: "search.appearance.newLook.hint", hint: "当前版本使用新版工作台，暂不支持切换旧版。新外观 旧版 外观 界面模式" },
     { label: "界面缩放", section: "界面模式", labelKey: "appearance.uiZoom.label", sectionKey: "appearance.section.layout", hintKey: "search.appearance.uiZoom.hint", hint: "整体放大或缩小所有界面内容，随选择立即生效。缩放 zoom 界面缩放 放大 缩小 界面" },
+    { label: "跟随系统", section: "界面模式", labelKey: "appearance.followSystem.label", sectionKey: "appearance.section.layout", hintKey: "search.appearance.followSystem.hint", hint: "当前使用手动选择的外观。跟随系统 系统浅色 深色 外观" },
     { label: "开场动画", section: "界面模式", labelKey: "appearance.openingAnimation.label", sectionKey: "appearance.section.layout", hintKey: "search.appearance.openingAnimation.hint", hint: "暂不支持首次启动时播放动画。开场动画 开场 首次启动 动画" },
     { label: "重看开场", section: "界面模式", labelKey: "appearance.replayIntro.label", sectionKey: "appearance.section.layout", hintKey: "search.appearance.replayIntro.hint", hint: "暂不支持重播布局引导和开场动画。重看开场 重播 布局引导 播放 开场" },
+    { label: "新外观", section: "界面模式", labelKey: "appearance.newLook.label", sectionKey: "appearance.section.layout", hintKey: "search.appearance.newLook.hint", hint: "当前版本使用新版工作台，暂不支持切换旧版。新外观 旧版 外观 界面模式" },
+    { label: "正文字号", section: "正文阅读", labelKey: "appearance.bodyFontSize.label", sectionKey: "appearance.section.reading", hintKey: "search.appearance.bodyFontSize.hint", hint: "聊天正文和 AI 回复的字号（14–20 px）。对话字号 聊天字号 正文字体大小 正文大小 阅读 字号" },
+    { label: "阅读设置", section: "正文阅读", labelKey: "appearance.readingSettings.label", sectionKey: "appearance.section.reading", hintKey: "search.appearance.readingSettings.hint", hint: "正文字体、阅读密度、宽度、行距、段间距、配色和代码主题。正文阅读 正文字体 阅读密度 阅读宽度 行距 段间距 正文配色 代码主题 字体 配色 阅读" },
+    { label: "窗口材质", section: "正文阅读", labelKey: "appearance.windowMaterial.label", sectionKey: "appearance.section.reading", hintKey: "search.appearance.windowMaterial.hint", hint: "由当前平台和透明度设置决定。实底模式 原生透明材质 材质 窗口" },
     { label: "显示桌面伙伴", section: "桌面伙伴", labelKey: "appearance.companion.show.label", sectionKey: "appearance.section.companion", hintKey: "search.appearance.showCompanion.hint", hint: "当前版本没有桌面宠物。桌面伙伴 吉祥物 桌面宠物 显示桌面伙伴" },
     { label: "桌面伙伴工坊", section: "桌面伙伴", labelKey: "appearance.companion.workshop.label", sectionKey: "appearance.section.companion", hintKey: "search.appearance.companionWorkshop.hint", hint: "暂不支持切换角色和独立桌面显示。桌面伙伴工坊 桌面伙伴 像素 工坊 角色" },
     { label: "天气", section: "桌面伙伴", labelKey: "appearance.companion.weather.label", sectionKey: "appearance.section.companion", hintKey: "search.appearance.weather.hint", hint: "暂不支持天气联动。天气 桌面伙伴 换装 温度 提醒" },
     { label: "提醒", section: "桌面伙伴", labelKey: "appearance.companion.reminders.label", sectionKey: "appearance.section.companion", hintKey: "search.appearance.reminders.hint", hint: "暂不支持自定义提醒动作。提醒 桌面伙伴 带伞 保暖 熬夜" },
     { label: "软件图标", section: "应用图标", labelKey: "appearance.appIcon.label", sectionKey: "appearance.section.appIcon", hintKey: "search.appearance.appIcon.hint", hint: "当前使用 OpenLumind 图标，暂不支持自定义。软件图标 应用图标 上传图标 logo 浏览器标签图标 图标" },
     { label: "自定义软件皮肤", section: "软件皮肤", labelKey: "appearance.skin.label", sectionKey: "appearance.section.skin", hintKey: "search.appearance.skin.hint", hint: "暂不支持自定义背景图和透明度。软件皮肤 皮肤 背景图 透明度 自定义软件皮肤" },
-    { label: "跟随系统", labelKey: "appearance.followSystem.label", hintKey: "search.appearance.followSystem.hint", hint: "当前使用手动选择的外观。跟随系统 系统浅色 深色 外观" },
-    { label: "窗口材质", labelKey: "appearance.windowMaterial.label", hintKey: "search.appearance.windowMaterial.hint", hint: "由当前平台和透明度设置决定。实底模式 原生透明材质 材质 窗口" },
   ],
   editor: [
     { label: "字体", section: "字体", labelKey: "editor.font.label", sectionKey: "editor.section.font", hintKey: "search.editor.font.hint", hint: "选择代码编辑器使用的等宽字体。默认 SF Mono 字体" },

@@ -317,3 +317,492 @@
 .wb-git-diff-title { display:flex; align-items:center; justify-content:space-between; gap:6px; min-width:0; font-size:11px; color:var(--ol-muted); font-family:var(--ol-mono); }
 .wb-git-diff-title > span:first-child { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .wb-git-diff-actions { display:flex; flex-wrap:wrap; align-items:center; gap:3px; }
+
+/* ── main@6dc2a70e 原版 1:1 IDE 壳层对齐 ─────────────────────────────── */
+
+:root:not([data-theme="light"]):not([data-theme="dark"]) {
+  --wb-main-surface: var(--ol-paper);
+}
+
+/* 顶栏：44px 高，深色 #0d0d0d，菜单 x=80 起，工具按钮 38x33、圆角 8px。 */
+.titlebar.wb-frame {
+  height: 44px;
+  min-height: 44px;
+  padding: 0 10px 0 0;
+  background: var(--ol-well);
+  border-bottom: 1px solid var(--ol-line);
+  box-shadow: none;
+  color: var(--ol-text);
+}
+
+.titlebar.wb-frame nav {
+  gap: 0;
+}
+
+.titlebar.wb-frame nav div > button[aria-haspopup] {
+  height: 27px;
+  min-width: 44px;
+  padding: 0 11px;
+  margin-right: 1px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--ol-text);
+  border-radius: 6px;
+  background: transparent;
+}
+
+.titlebar.wb-frame nav div > button[aria-haspopup]:hover {
+  background: var(--ol-hover);
+  color: var(--ol-ink);
+}
+
+.titlebar.wb-frame .wb-tools {
+  gap: 2px;
+  margin-left: 4px;
+}
+
+.titlebar.wb-frame .wb-tools button:not(.uim-seg):not(.wb-popup *) {
+  width: 38px;
+  height: 33px;
+  border-radius: 8px;
+  color: var(--ol-muted);
+}
+
+.titlebar.wb-frame .wb-tools button:not(.uim-seg):not(.wb-popup *):hover,
+.titlebar.wb-frame .wb-tools button[aria-pressed="true"] {
+  background: var(--ol-hover);
+  color: var(--ol-ink);
+}
+
+.titlebar.wb-frame .wb-assistant-toggle {
+  margin-left: 2px;
+  margin-right: 4px;
+}
+
+.titlebar.wb-frame .wb-run {
+  gap: 2px;
+  padding-right: 9px;
+  margin-right: 6px;
+}
+
+.titlebar.wb-frame .wb-run::after {
+  right: 0;
+  height: 20px;
+  background: var(--ol-line);
+}
+
+.titlebar.wb-frame .wb-settings > button svg {
+  color: var(--ol-text);
+}
+
+.titlebar.wb-frame .wb-quick {
+  width: 236px;
+  padding: 6px;
+  border-radius: 12px;
+}
+
+.titlebar.wb-frame .wb-quick .wb-quick-links {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 4px;
+}
+
+.titlebar.wb-frame .wb-popup.wb-quick .wb-quick-links button {
+  width: 100%;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 9px;
+  padding: 0 10px;
+  border-radius: 7px;
+  font-size: 13px;
+  color: var(--ol-text);
+}
+
+.titlebar.wb-frame .wb-popup.wb-quick .wb-quick-links button span {
+  font-size: 13px;
+  color: inherit;
+}
+
+/* 左栏：宽 249px，文件 / Git 两个下划线 Tab。 */
+.wb-explorer {
+  width: 249px;
+  background: var(--ol-well);
+  border-right: 1px solid var(--ol-line);
+  box-shadow: none;
+}
+
+.wb-panel-head {
+  height: 40px;
+  padding: 7px 14px 0;
+  border-bottom: 1px solid var(--ol-line);
+  background: var(--ol-well);
+}
+
+.wb-panel-head .wb-tabs {
+  height: 33px;
+  padding: 0;
+  gap: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  border-bottom: 0;
+  overflow: visible;
+  display: flex;
+  align-items: flex-end;
+}
+
+.wb-panel-head .wb-tabs button {
+  flex: 1 1 0;
+  height: 27px;
+  padding: 0 10px;
+  line-height: 27px;
+  border-radius: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ol-muted);
+  background: transparent;
+  box-shadow: none;
+  gap: 6px;
+  white-space: nowrap;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+
+.wb-panel-head .wb-tabs button[aria-selected="true"] {
+  color: var(--ol-ink);
+  background: transparent;
+  box-shadow: none;
+  font-weight: 600;
+  border-bottom-color: var(--ol-ink);
+}
+
+.wb-panel-head .wb-tabs button[hidden] {
+  display: none !important;
+}
+
+.wb-subtool-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--ol-line);
+  font-size: 12px;
+  color: var(--ol-text);
+  flex: none;
+}
+
+.wb-subtool-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 5px;
+  color: var(--ol-muted);
+  font-size: 12px;
+}
+
+.wb-subtool-back:hover {
+  background: var(--ol-hover);
+  color: var(--ol-ink);
+}
+
+.wb-subtool-title {
+  color: var(--ol-ink);
+  font-weight: 500;
+}
+
+.wb-tree-bar {
+  height: 34px;
+  padding: 0 8px 0 14px;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--ol-muted);
+  border-bottom: 1px solid color-mix(in srgb, var(--ol-line) 65%, transparent);
+}
+
+.wb-tree-bar button {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 6px;
+}
+
+.wb-tree-root {
+  background: color-mix(in srgb, var(--ol-ink) 8%, transparent);
+  height: 25px !important;
+  border-radius: 0;
+  font-size: 13px;
+  font-weight: 600 !important;
+}
+
+.wb-tree [data-ol-tree-path],
+.wb-tree > ul > li > div {
+  font-size: 13px;
+}
+
+.wb-tree ul > li > div {
+  min-height: 22px;
+  font-size: 13px;
+}
+
+.wb-tree button.flex.h-6 {
+  height: 23px;
+  font-size: 13px;
+}
+
+.wb-tree-folder {
+  color: hsl(214 68% 62%);
+}
+
+/* 中央编辑与欢迎页。 */
+.wb-center,
+.layout .editorwrap.wb-center {
+  background: var(--ol-sheet);
+  box-shadow: none;
+}
+
+.wb-welcome,
+:root:not([data-game="on"]) .editorwrap .welcome {
+  background: var(--ol-sheet);
+}
+
+.wb-welcome-scroll {
+  padding: 32px 28px;
+  gap: 0;
+  justify-content: safe center;
+}
+
+.wb-welcome h1 {
+  font-family: "Newsreader", "Songti SC", "STSong", Georgia, "Times New Roman", serif;
+  font-size: 32px;
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: -.01em;
+  color: var(--ol-ink);
+  margin: 0 0 22px;
+}
+
+.wb-welcome p {
+  max-width: 268px;
+  font: 400 13.5px/1.72 var(--ol-ui);
+  color: var(--ol-muted);
+  margin: 0 auto 34px;
+}
+
+.wb-welcome-actions {
+  gap: 10px;
+  margin-top: 0;
+}
+
+.wb-welcome-actions button {
+  height: 41px;
+  min-width: 112px;
+  padding: 0 15px;
+  border-radius: 10px;
+  font: 500 14px/1 var(--ol-ui);
+  gap: 7px;
+}
+
+.wb-welcome-actions .wb-secondary {
+  background: color-mix(in srgb, var(--ol-card) 80%, var(--ol-soft));
+  border: 1px solid var(--ol-line);
+  color: var(--ol-ink);
+}
+
+.wb-welcome-actions .wb-secondary:hover {
+  background: var(--ol-hover);
+}
+
+.wb-recent {
+  width: min(380px, 100%);
+  margin-top: 24px;
+}
+
+.wb-recent h3 {
+  font-size: 12px;
+  font-weight: 500;
+  padding: 0 10px;
+  margin: 0 0 5px;
+  color: var(--ol-muted);
+}
+
+.wb-recent button {
+  padding: 6px 10px;
+  height: 27px;
+}
+
+.wb-recent-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.wb-recent-path {
+  font-family: var(--ol-ui);
+  font-size: 12px;
+  direction: ltr;
+}
+
+.wb-tips {
+  gap: 10px 14px;
+  margin-top: 24px;
+}
+
+.wb-tips button {
+  gap: 4px;
+  font-size: 12px;
+}
+
+.wb-tips kbd {
+  font-size: 11px;
+  min-width: 18px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--ol-text) 8%, transparent);
+  box-shadow: none;
+  color: var(--ol-muted);
+}
+
+.wb-tips span {
+  margin-left: 3px;
+}
+
+/* 右侧助手栏：底色略浅于编辑区，无阴影叠层。 */
+.wb-assistant:not(.wb-solo) {
+  background: var(--ol-rail);
+  border-left: 1px solid var(--ol-line);
+  box-shadow: none;
+}
+
+/* 底部状态栏 26px。 */
+.wb-status {
+  height: 26px !important;
+  padding: 0 8px;
+  gap: 2px;
+  background: var(--ol-well);
+  border-top: 1px solid var(--ol-line);
+  box-shadow: none;
+  font-size: 11px;
+}
+
+.wb-status button {
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 5px;
+  gap: 5px;
+  font-size: 11px;
+}
+
+.wb-status button[data-ol-problems="true"] {
+  gap: 10px;
+}
+
+.wb-status button[data-ol-problems="true"] > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.wb-status-right {
+  font-size: 11px;
+  gap: 0;
+}
+
+.wb-status-right span {
+  font-size: 11px;
+  padding: 0 8px;
+}
+
+/* 编辑器标签条：原版 38px 高、细边框分隔、底部 2px 选中下划线。 */
+.wb-editor-strip {
+  height: 38px;
+  background: var(--ol-well);
+  box-shadow: inset 0 -1px 0 var(--ol-line);
+}
+
+.wb-editor-tab {
+  font-size: 13px;
+  padding-right: 7px;
+  gap: 4px;
+  background: var(--ol-well);
+  border-right: 1px solid var(--ol-line);
+}
+
+.wb-editor-tab[data-active="true"] {
+  background: var(--ol-sheet);
+  color: var(--ol-ink);
+  font-weight: 500;
+  box-shadow: inset 0 -2px 0 var(--ol-ink);
+}
+
+.wb-editor-tab [role="tab"] {
+  padding-left: 11px;
+  gap: 7px;
+}
+
+.wb-tab-icon--ts { color: hsl(207 78% 58%); }
+.wb-tab-icon--js { color: hsl(47 88% 56%); }
+.wb-tab-icon--json { color: hsl(42 78% 52%); }
+.wb-tab-icon--text { color: hsl(211 58% 62%); }
+.wb-tab-icon--code { color: hsl(202 60% 56%); }
+
+.wb-breadcrumbs {
+  background: var(--ol-sheet) !important;
+  font-size: 11px !important;
+  padding: 3px 12px !important;
+}
+
+/* 文件树空态与工具行微调（原版 y≈80~106 的 26x26 小图标，下方留白）。 */
+.wb-tree-bar {
+  min-height: 34px;
+}
+
+.wb-tree-bar button {
+  opacity: 0.82;
+}
+
+.wb-tree-bar button:enabled:hover {
+  opacity: 1;
+}
+
+.wb-empty .wb-primary {
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.wb-tree .wb-fi {
+  width: 15px;
+  height: 15px;
+}
+
+.wb-tree > ul > li {
+  font-size: 13px;
+}
+
+.wb-explorer ul li > div > button.flex.h-6 {
+  padding-left: 2px;
+  gap: 4px;
+}
+
+.wb-demo-entry {
+  margin-top: 18px;
+  padding: 3px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ol-muted);
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.wb-demo-entry:hover { color: var(--ol-ink); background: var(--ol-hover); }
+.wb-demo-entry + .wb-tips { margin-top: 14px; }

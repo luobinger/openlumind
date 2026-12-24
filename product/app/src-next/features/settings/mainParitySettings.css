@@ -1,0 +1,798 @@
+/* 1:1 复刻 main@6dc2a70e 实机设置弹窗（1180×760 逻辑尺寸测量值）。
+ * 实测基准（/private/tmp/ol-main-ref/ax/s01-general.ax 与 shots/s01-general.png）：
+ * - 弹窗外框：x=35, y=44（顶栏 44px 下方）, w=1110, h=672，圆角 16px；
+ * - 左栏：w=200px，顶部搜索框 176×32，分组标题为静态小字（不带折叠箭头），
+ *   按钮 x=43..227（内缩 8px），w=184，h=30，圆角 8px，激活背景 #29292b；
+ * - 内容区：距左栏右缘 75px（窗口 x=310），宽 761px，右上角独立 × 按钮；
+ * - 分组标题 h3 16px 白字，行高 14px 标签 + 12.5px 灰说明，行间 1px 极淡分割线，不套卡片盒；
+ * - 开关打开时为白色轨道 + 深色滑块，下拉框 221×33px、圆角 8px、细边框。 */
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 {
+  inset: 0;
+  position: fixed;
+  z-index: 70;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  padding: 44px 35px 44px;
+  background: rgb(0 0 0 / 0.48);
+  overflow: hidden;
+  animation: none;
+  font: 400 14px/1.5 var(--ol-ui, -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif);
+}
+
+:root[data-theme="light"] section.feature-panel.ol-settings-v2 {
+  background: rgb(20 20 22 / 0.28);
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .feature-panel__sheet {
+  position: relative;
+  width: min(1110px, 100%);
+  height: 100%;
+  max-height: 672px;
+  border-radius: 16px;
+  background: #111112;
+  color: #f4f4f5;
+  border: 1px solid rgb(255 255 255 / 0.09);
+  box-shadow: 0 28px 80px -16px rgb(0 0 0 / 0.65), 0 0 0 0.5px rgb(0 0 0 / 0.4);
+  overflow: hidden;
+  animation: none;
+}
+
+:root[data-theme="light"] section.feature-panel.ol-settings-v2 .feature-panel__sheet {
+  background: #f7f7f8;
+  color: #18181b;
+  border-color: rgb(0 0 0 / 0.1);
+  box-shadow: 0 28px 80px -16px rgb(0 0 0 / 0.3);
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .ol-settings-v2__close {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  z-index: 5;
+  width: 31px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #a1a1aa;
+  font: 400 20px/1 var(--ol-ui);
+  cursor: pointer;
+  padding: 0;
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .ol-settings-v2__close:hover {
+  background: rgb(255 255 255 / 0.08);
+  color: #f4f4f5;
+}
+
+:root[data-theme="light"] section.feature-panel.ol-settings-v2 .ol-settings-v2__close {
+  color: #52525b;
+}
+:root[data-theme="light"] section.feature-panel.ol-settings-v2 .ol-settings-v2__close:hover {
+  background: rgb(0 0 0 / 0.06);
+  color: #18181b;
+}
+
+/* 左侧栏 */
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .feature-panel__main {
+  height: 100%;
+  grid-template-columns: 200px minmax(0, 1fr);
+  animation: none;
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .feature-panel__main[style*="58px"] {
+  grid-template-columns: 58px minmax(0, 1fr) !important;
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .feature-panel__rail {
+  background: #111112;
+  border-right: 1px solid rgb(255 255 255 / 0.08);
+  padding: 0;
+  animation: none;
+}
+
+:root[data-theme="light"] section.feature-panel.ol-settings-v2 .feature-panel__rail {
+  background: #f4f4f5;
+  border-right-color: rgb(0 0 0 / 0.08);
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .ol-settings-v2__search-row {
+  padding: 12px 11px 6px;
+  margin: 0;
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .ol-settings-v2__search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  margin: 0;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid rgb(255 255 255 / 0.13);
+  background: #171718;
+  box-shadow: none;
+  color: #a1a1aa;
+}
+
+:root[data-theme="light"] section.feature-panel.ol-settings-v2 .ol-settings-v2__search {
+  background: #ffffff;
+  border-color: rgb(0 0 0 / 0.14);
+  color: #52525b;
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .ol-settings-v2__search .feature-search__input {
+  font: 400 13px/1.4 var(--ol-ui);
+  color: inherit;
+}
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .ol-settings-v2__search input {
+  color: #f4f4f5;
+}
+:root[data-theme="light"] section.feature-panel.ol-settings-v2 .ol-settings-v2__search input {
+  color: #18181b;
+}
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .ol-settings-v2__search input::placeholder {
+  color: #8e8e96;
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .ol-settings-v2__nav {
+  padding: 0 8px 20px;
+  margin: 0;
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .ol-settings-v2__nav-group + .ol-settings-v2__nav-group {
+  margin-top: 14px;
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .feature-tab__group.ol-settings-v2__group-label {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  margin: 0 0 5px;
+  padding: 4px 10px 3px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  pointer-events: none;
+  font: 400 12px/16px var(--ol-ui);
+  letter-spacing: 0;
+  color: #a1a1aa;
+  cursor: default;
+}
+
+:root[data-theme="light"] section.feature-panel.ol-settings-v2 .feature-tab__group.ol-settings-v2__group-label {
+  color: #71717a;
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 button.feature-tab.ol-settings-v2__tab {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  width: 100%;
+  height: 30px;
+  min-height: 30px;
+  margin: 1px 0;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  color: #dedee3;
+  font: 400 13.5px/1 var(--ol-ui);
+  text-align: left;
+  cursor: pointer;
+}
+
+:root[data-theme="light"] section.feature-panel.ol-settings-v2 button.feature-tab.ol-settings-v2__tab {
+  color: #27272a;
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 button.feature-tab.ol-settings-v2__tab .ic {
+  width: 16px;
+  height: 16px;
+  color: #b4b4bc;
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 button.feature-tab.ol-settings-v2__tab:hover {
+  background: rgb(255 255 255 / 0.055);
+  color: #ffffff;
+}
+
+:root[data-theme="light"] section.feature-panel.ol-settings-v2 button.feature-tab.ol-settings-v2__tab:hover {
+  background: rgb(0 0 0 / 0.05);
+  color: #18181b;
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 button.feature-tab.ol-settings-v2__tab.is-active,
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 button.feature-tab.ol-settings-v2__tab.is-active[aria-current="page"] {
+  background: #29292b;
+  color: #f4f4f5;
+  font-weight: 500;
+}
+
+:root[data-theme="light"] section.feature-panel.ol-settings-v2 button.feature-tab.ol-settings-v2__tab.is-active {
+  background: #e4e4e7;
+  color: #18181b;
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 button.feature-tab.ol-settings-v2__tab.is-active .ic {
+  color: #f4f4f5;
+}
+:root[data-theme="light"] section.feature-panel.ol-settings-v2 button.feature-tab.ol-settings-v2__tab.is-active .ic {
+  color: #18181b;
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .ol-settings-v2__rail-footer {
+  border-top: 1px solid rgb(255 255 255 / 0.06);
+  padding: 6px 8px;
+  background: transparent;
+}
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .feature-panel__rail-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #8e8e96;
+  font: 400 12px/1 var(--ol-ui);
+}
+
+/* 右侧内容区：原版 x=310（200 + 75），宽 761px */
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .feature-panel__body {
+  padding: 26px 75px 56px;
+  background: transparent;
+  color: #f4f4f5;
+  container: none;
+  animation: none;
+}
+
+:root[data-theme="light"] section.feature-panel.ol-settings-v2 .feature-panel__body {
+  color: #18181b;
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .feature-panel__body > *,
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .ol-settings-v2-custom-page {
+  width: 100%;
+  max-width: 761px;
+  margin-inline: 0;
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .tool-head {
+  margin: 0 0 22px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .tool-head h2 {
+  margin: 0;
+  font: 600 25px/1.25 var(--ol-ui);
+  letter-spacing: -0.01em;
+  color: #f4f4f5;
+}
+
+:root[data-theme="light"] section.feature-panel.ol-settings-v2 .tool-head h2 {
+  color: #18181b;
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .tool-head p {
+  margin: 8px 0 0;
+  max-width: 620px;
+  font: 400 13.5px/1.55 var(--ol-ui);
+  color: #a1a1aa;
+}
+
+:root[data-theme="light"] section.feature-panel.ol-settings-v2 .tool-head p {
+  color: #52525b;
+}
+
+/* 分组：原版平铺 h3 + 行列表，不套卡片 */
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .settings-group {
+  margin: 0 0 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .settings-group__title,
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 button.settings-group__title {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  min-height: 26px;
+  margin: 0 0 6px;
+  padding: 6px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: #f4f4f5;
+  font: 600 16px/1.3 var(--ol-ui);
+  text-align: left;
+}
+
+:root[data-theme="light"] section.feature-panel.ol-settings-v2 .settings-group__title {
+  color: #18181b;
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .settings-group__title:hover {
+  background: transparent;
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .settings-group > :not(.settings-group__title) {
+  display: block;
+}
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .settings-group[data-ol-collapsed="1"] > :not(.settings-group__title) {
+  display: none !important;
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px 24px;
+  min-height: 65px;
+  margin: 0;
+  padding: 11px 0 12px;
+  border: 0;
+  border-bottom: 1px solid rgb(255 255 255 / 0.08);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+:root[data-theme="light"] section.feature-panel.ol-settings-v2 .settings-row {
+  border-bottom-color: rgb(0 0 0 / 0.08);
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .settings-group > :last-child.settings-row {
+  border-bottom-color: rgb(255 255 255 / 0.08);
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .settings-row__meta {
+  flex: 1 1 340px;
+  min-width: 0;
+  padding-right: 12px;
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .settings-row__label {
+  display: block;
+  color: #f4f4f5;
+  font: 500 14px/1.45 var(--ol-ui);
+  letter-spacing: 0;
+}
+
+:root[data-theme="light"] section.feature-panel.ol-settings-v2 .settings-row__label {
+  color: #18181b;
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .settings-row__hint,
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .settings-row__detail {
+  display: inline;
+  margin: 4px 0 0;
+  font: 400 12.5px/1.5 var(--ol-ui);
+  color: #9d9da5;
+}
+
+:root[data-theme="light"] section.feature-panel.ol-settings-v2 .settings-row__hint {
+  color: #52525b;
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .settings-row__more {
+  margin-left: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #d4d4d8;
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .settings-row__control {
+  flex: 0 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  max-width: 100%;
+  margin-left: auto;
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .settings-row__control > .ol-settings-select {
+  width: 221px;
+  max-width: 100%;
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .ol-settings-select__trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 221px;
+  max-width: 100%;
+  height: 33px;
+  padding: 0 11px;
+  border: 1px solid rgb(255 255 255 / 0.14);
+  border-radius: 8px;
+  background: #161617;
+  color: #f4f4f5;
+  font: 400 13.5px/1 var(--ol-ui);
+  box-shadow: none;
+}
+
+:root[data-theme="light"] section.feature-panel.ol-settings-v2 .ol-settings-select__trigger {
+  background: #ffffff;
+  border-color: rgb(0 0 0 / 0.16);
+  color: #18181b;
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .ol-settings-select__menu {
+  border-radius: 10px;
+  border-color: rgb(255 255 255 / 0.14);
+  background: #1b1b1e;
+  box-shadow: 0 16px 40px rgb(0 0 0 / 0.45);
+  z-index: 90;
+}
+
+/* 开关：原版白色轨道 + 深色滑块 */
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 button[role="switch"] {
+  width: 35px !important;
+  height: 21px !important;
+  min-width: 35px !important;
+  padding: 2px !important;
+  border: 0 !important;
+  border-radius: 999px !important;
+  background: rgb(255 255 255 / 0.2) !important;
+  box-shadow: none !important;
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 button[role="switch"][data-state="checked"] {
+  background: #ffffff !important;
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 button[role="switch"] > span[data-state] {
+  width: 17px !important;
+  height: 17px !important;
+  background: #ffffff !important;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.35) !important;
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 button[role="switch"][data-state="checked"] > span[data-state] {
+  background: #18181b !important;
+  transform: translateX(14px) !important;
+}
+
+:root[data-theme="light"] section.feature-panel.ol-settings-v2 button[role="switch"][data-state="checked"] {
+  background: #18181b !important;
+}
+:root[data-theme="light"] section.feature-panel.ol-settings-v2 button[role="switch"][data-state="checked"] > span[data-state] {
+  background: #ffffff !important;
+}
+
+/* 次级按钮 */
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .settings-row .btn,
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .tool-head .btn,
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .settings-row button:not([role="switch"]):not(.ol-settings-select__trigger):not(.settings-row__more):not(.ol-settings-link) {
+  min-height: 31px;
+  padding: 0 13px;
+  border-radius: 8px;
+  border: 1px solid rgb(255 255 255 / 0.12);
+  background: #262628;
+  color: #f4f4f5;
+  font: 500 13px/1 var(--ol-ui);
+  box-shadow: none;
+}
+
+:root[data-theme="light"] section.feature-panel.ol-settings-v2 .settings-row button:not([role="switch"]):not(.ol-settings-select__trigger):not(.settings-row__more):not(.ol-settings-link) {
+  background: #ececee;
+  color: #18181b;
+  border-color: rgb(0 0 0 / 0.1);
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 input[type="text"]:not(.feature-search__input),
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 input[type="number"],
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 input[type="password"],
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 textarea,
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 select:not(.ol-settings-select__trigger) {
+  border: 1px solid rgb(255 255 255 / 0.14);
+  border-radius: 8px;
+  background: #161617;
+  color: #f4f4f5;
+  min-height: 33px;
+}
+
+:root[data-theme="light"] section.feature-panel.ol-settings-v2 :is(input[type="text"]:not(.feature-search__input), input[type="number"], input[type="password"], textarea, select) {
+  background: #ffffff;
+  border-color: rgb(0 0 0 / 0.15);
+  color: #18181b;
+}
+
+/* 浅色/深色缩略图：原版 x=310 w=374 h=171 + 下方居中文字 */
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .appearance-theme-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 13px;
+  margin: 0 0 26px;
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .appearance-theme-card {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  text-align: center;
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .appearance-theme-card__preview {
+  height: 156px;
+  border-radius: 12px;
+  border: 2px solid transparent;
+  overflow: hidden;
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .appearance-theme-card[aria-pressed="true"] .appearance-theme-card__preview {
+  border-color: #f4f4f5;
+}
+:root[data-theme="light"] section.feature-panel.ol-settings-v2 .appearance-theme-card[aria-pressed="true"] .appearance-theme-card__preview {
+  border-color: #18181b;
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .appearance-theme-card__meta {
+  margin-top: 10px;
+  text-align: center;
+}
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .appearance-theme-card__meta b {
+  color: #f4f4f5;
+  font: 500 14px/1.3 var(--ol-ui);
+}
+:root[data-theme="light"] section.feature-panel.ol-settings-v2 .appearance-theme-card__meta b {
+  color: #18181b;
+}
+
+/* 隐藏自创胶囊跳转工具条与未翻译横幅之外的视觉噪音，保留 DOM 兼容定位 */
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .ol-settings-toolbar {
+  display: none;
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .settings-gap-list__intro {
+  color: #a1a1aa;
+  font-size: 12.5px;
+  margin: 4px 0 8px;
+}
+
+/* 内嵌页（模型、MCP、技能、插件、个性化）统一去掉重复大标题卡片堆叠 */
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .ol-settings-v2-custom-page__body > * {
+  max-width: none !important;
+  margin-top: 0 !important;
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .ol-settings-v2-custom-page__body > div > div:first-child:has(h2) {
+  display: none !important;
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .ol-settings-v2-custom-page__body h2.text-\[22px\] {
+  display: none !important;
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .cm-settings .cm-card,
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .ol-settings-v2-custom-page__body .ol-settings-hosted-page {
+  box-shadow: none !important;
+}
+
+@media (max-width: 900px) {
+  :root:not([data-game="on"]) section.feature-panel.ol-settings-v2 {
+    padding: 36px 18px 24px;
+  }
+  :root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .feature-panel__main {
+    grid-template-columns: 176px minmax(0, 1fr);
+  }
+  :root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .feature-panel__body {
+    padding: 24px 26px 40px;
+  }
+}
+
+/* 内嵌页首行 h2 及相邻 p 已由外层 SettingsHeader 输出，避免双标题；工具栏按钮保留并上移。 */
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 [data-ol-custom-body="memory"] > section > div:first-child,
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 [data-ol-custom-body="memory"] > div > div:first-child,
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 [data-ol-custom-body="mcp"] h2.text-\[22px\],
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 [data-ol-custom-body="skills"] h2.text-\[22px\],
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 [data-ol-custom-body="extensions"] h2.text-\[22px\] {
+  /* 保留行容器以显示右侧工具栏按钮，只隐藏重复的大字标题 */
+  display: flex !important;
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 :is([data-ol-custom-body="memory"], [data-ol-custom-body="mcp"], [data-ol-custom-body="skills"], [data-ol-custom-body="extensions"]) h2.text-\[22px\] {
+  font-size: 0 !important;
+  height: 0 !important;
+  line-height: 0 !important;
+  margin: 0 !important;
+}
+
+:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .ol-settings-v2__rail-footer {
+  display: none;
+}
+
+/* ── 收敛旧 settings.css 嵌套选择器的残余卡片盒与伪元素（高特异性覆盖） ─── */
+:root:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .feature-panel__body > .settings-group:has(> :not([hidden])),
+:root:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .feature-panel__body > .settings-group[data-ol-collapsed="1"] {
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  padding: 0 !important;
+  margin: 0 0 26px !important;
+  box-shadow: none !important;
+}
+
+:root:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .feature-panel__body > .settings-group[data-ol-collapsible="1"] > .settings-group__title {
+  width: 100% !important;
+  margin: 0 0 8px !important;
+  padding: 10px 0 4px !important;
+  border-bottom: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: #f4f4f5 !important;
+  font: 600 16px/1.4 var(--ol-ui) !important;
+}
+
+:root:root[data-theme="light"]:not([data-game="on"]) section.feature-panel.ol-settings-v2 .feature-panel__body > .settings-group[data-ol-collapsible="1"] > .settings-group__title {
+  color: #18181b !important;
+}
+
+:root:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 button.feature-tab.ol-settings-v2__tab::before,
+:root:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 button.feature-tab.ol-settings-v2__tab.is-active::before {
+  display: none !important;
+  content: none !important;
+}
+
+:root:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .feature-panel__rail-footer {
+  display: none !important;
+}
+
+:root:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .feature-panel__sheet {
+  position: absolute !important;
+  top: 44px !important;
+  left: 35px !important;
+  right: 35px !important;
+  width: auto !important;
+  height: calc(100% - 88px) !important;
+  max-height: 672px !important;
+  transform: none !important;
+}
+
+:root:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 {
+  padding: 0 !important;
+  display: block !important;
+}
+
+/* 设置行说明文字显示在标签下一行（原版是上下两行，不是同一行 inline） */
+:root:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .settings-row__hint {
+  display: block !important;
+  margin-top: 4px !important;
+}
+
+/* 侧栏紧凑行距与分组间距，确保 16 个主项在 672px 卡片高度内完整可见 */
+:root:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .ol-settings-v2__nav-group + .ol-settings-v2__nav-group {
+  margin-top: 12px !important;
+}
+:root:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 button.feature-tab.ol-settings-v2__tab {
+  margin: 2px 0 !important;
+  height: 30px !important;
+}
+:root:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .feature-tab__group.ol-settings-v2__group-label {
+  margin-bottom: 4px !important;
+  padding: 2px 10px !important;
+}
+
+@media (max-width: 640px) {
+  :root:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .feature-panel__sheet {
+    top: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    max-height: none !important;
+    border-radius: 0 !important;
+    border: 0 !important;
+  }
+  :root:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .feature-panel__body {
+    padding: 24px 20px 48px !important;
+  }
+}
+
+@media (max-width: 640px) {
+  :root:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .tool-head {
+    padding-top: 36px !important;
+  }
+  :root:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .tool-head > div {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+  }
+  :root:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .tool-head p {
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+}
+
+@media (max-width: 640px) {
+  :root:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .feature-panel__main {
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-template-rows: auto minmax(0, 1fr) !important;
+  }
+  :root:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .feature-panel__rail {
+    border-right: 0 !important;
+    border-bottom: 1px solid rgb(255 255 255 / 0.08) !important;
+    overflow: hidden !important;
+    max-height: 98px !important;
+  }
+  :root:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .ol-settings-v2__search-row {
+    display: flex !important;
+  }
+  :root:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .ol-settings-v2__nav {
+    display: flex !important;
+    flex-direction: row !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    padding: 8px !important;
+    gap: 4px !important;
+  }
+  :root:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .ol-settings-v2__nav-group {
+    display: contents !important;
+  }
+  :root:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .ol-settings-v2__group-label {
+    display: none !important;
+  }
+  :root:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 button.feature-tab.ol-settings-v2__tab {
+    width: auto !important;
+    flex: 0 0 auto !important;
+    margin: 0 !important;
+  }
+  :root:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 button.feature-tab.ol-settings-v2__tab span {
+    display: inline !important;
+  }
+  :root:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 .ol-settings-select__trigger {
+    width: min(221px, 100%) !important;
+  }
+}
+
+/* 开关滑块位移修正：只使用 CSS transform，清除 Tailwind v4 的独立 translate 属性，避免双倍位移 */
+:root:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 button[role="switch"] > span[data-state] {
+  translate: 0 0 !important;
+  transform: translateX(0px) !important;
+  background: #ffffff !important;
+}
+:root:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 button[role="switch"][data-state="checked"] {
+  background: #ffffff !important;
+}
+:root:root:not([data-game="on"]) section.feature-panel.ol-settings-v2 button[role="switch"][data-state="checked"] > span[data-state] {
+  background: #18181b !important;
+  transform: translateX(14px) !important;
+}
+:root[data-theme="light"] section.feature-panel.ol-settings-v2 button[role="switch"] {
+  background: rgb(24 24 27 / 0.22) !important;
+}
+:root[data-theme="light"] section.feature-panel.ol-settings-v2 button[role="switch"] > span[data-state] {
+  background: #ffffff !important;
+}
+:root[data-theme="light"] section.feature-panel.ol-settings-v2 button[role="switch"][data-state="checked"] {
+  background: #18181b !important;
+}
+:root[data-theme="light"] section.feature-panel.ol-settings-v2 button[role="switch"][data-state="checked"] > span[data-state] {
+  background: #ffffff !important;
+}

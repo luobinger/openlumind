@@ -224,6 +224,7 @@ export interface CreateModelStoreOptions {
   readonly storage?: StorageLike | null;
   readonly storageKey?: string;
   readonly vaultPort?: ModelVaultPort;
+  readonly useGatewayCredentialVault?: boolean;
   readonly initialModels?: readonly ModelDefinition[];
   readonly initialActiveModelId?: string | null;
   readonly eventBus?: TypedEventBus<ModelStoreEventMap>;
@@ -236,6 +237,7 @@ export class ModelStore implements Disposable {
   private readonly storage: StorageLike | null;
   private readonly storageKey: string;
   private readonly vaultPort: ModelVaultPort;
+  private readonly useGatewayCredentialVault: boolean;
   readonly events: TypedEventBus<ModelStoreEventMap>;
 
   private state: ModelStoreState;
@@ -248,6 +250,7 @@ export class ModelStore implements Disposable {
         : options.storage;
     this.storageKey = options.storageKey || MODEL_REGISTRY_STORAGE_KEY;
     this.vaultPort = options.vaultPort ?? createMemoryModelVaultPort();
+    this.useGatewayCredentialVault = options.useGatewayCredentialVault ?? false;
     this.events = options.eventBus ?? this.disposables.add(new TypedEventBus<ModelStoreEventMap>(options.eventBusOptions));
 
     const hydrated = this.loadFromStorage();
@@ -479,7 +482,17 @@ export class ModelStore implements Disposable {
     try {
       let hasSecret = existing?.hasSecret ?? false;
 
-      if (input.clearSecret) {
+      if (this.useGatewayCredentialVault) {
+        if (input.clearSecret || hasNewPlaintextSecret) {
+          hasSecret = hasNewPlaintextSecret && !input.clearSecret;
+        } else if (existing?.hasSecret) {
+          hasSecret = true;
+        } else if ((input as { hasSecret?: boolean }).hasSecret) {
+          hasSecret = true;
+        } else {
+          hasSecret = false;
+        }
+      } else if (input.clearSecret) {
         await this.vaultPort.deleteSecret(credentialRef);
         hasSecret = false;
       } else if (hasNewPlaintextSecret) {
@@ -552,7 +565,7 @@ export class ModelStore implements Disposable {
 
     this.setState({ saving: true, error: null });
     try {
-      if (existing.credentialRef && existing.hasSecret) {
+      if (!this.useGatewayCredentialVault && existing.credentialRef && existing.hasSecret) {
         await this.vaultPort.deleteSecret(existing.credentialRef);
       }
       const nextModels = this.state.models.filter((m) => m.id !== modelId);

@@ -178,7 +178,7 @@ test("ModelDialog：外部 store 撤销后卸载，不得释放宿主实例或�
       assert.equal(probe.ownedCount, 0, "外部实例存在时组件不应自建 ModelStore");
 
       await page.evaluate(() => window.__harness.setExternal("none"));
-      await waitForText(page, "暂无已注册模型");
+      await waitForText(page, "还没有自定义模型");
       await waitForNoText(page, "宿主模型A");
       probe = await modelProbeState(page);
       assert.equal(probe.hostDisposed, false, "撤销外部 store 不得释放宿主实例");
@@ -237,7 +237,7 @@ test("ModelDialog：无外部 → 外部 → 无外部时释放旧自建实例�
       ).catch(() => {
         throw new Error("无外部 store 时组件应创建初始自建实例");
       });
-      await waitForText(page, "暂无已注册模型");
+      await waitForText(page, "还没有自定义模型");
       let probe = await modelProbeState(page);
       assert.equal(probe.ownedCount, 1);
       assert.equal(probe.ownedDisposed, 0);
@@ -282,7 +282,7 @@ test("ModelDialog：无外部 → 外部 → 无外部时释放旧自建实例�
         const current = (await bodyText(page)).replace(/\s+/g, " ").slice(0, 400);
         throw new Error(`撤销外部 store 后应新建自建实例而非复用已 dispose 对象；当前页面：${current}`);
       });
-      await waitForText(page, "暂无已注册模型");
+      await waitForText(page, "还没有自定义模型");
       await waitForNoText(page, "宿主模型C");
       probe = await modelProbeState(page);
       assert.equal(probe.ownedCount, 2);
@@ -338,7 +338,7 @@ test("ModelDialog：StrictMode 外部 store 挂载/切换/卸载都不释放宿�
       await waitForText(page, "宿主模型C");
 
       await page.evaluate(() => window.__harness.setExternal("none"));
-      await waitForText(page, "暂无已注册模型");
+      await waitForText(page, "还没有自定义模型");
       await waitForNoText(page, "宿主模型C");
       probe = await modelProbeState(page);
       assert.equal(probe.hostDisposed, false, "StrictMode 下撤销外部 store 不得释放宿主实例");

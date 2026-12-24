@@ -134,6 +134,16 @@ export function EditorTabBar({
             : tab.language === "markdown" || tab.language === "plaintext"
               ? FileText
               : FileCode2;
+        const iconTone =
+          tab.language === "json"
+            ? "json"
+            : tab.language === "typescript"
+              ? "ts"
+              : tab.language === "javascript"
+                ? "js"
+                : tab.language === "markdown" || tab.language === "plaintext"
+                  ? "text"
+                  : "code";
         return (
           <div
             key={tab.id}
@@ -162,7 +172,7 @@ export function EditorTabBar({
               onKeyDown={(event) => navigateTabs(event, index)}
               onClick={() => onActivateTab(tab.id)}
             >
-              <Icon aria-hidden size={15} />
+              <Icon aria-hidden size={14} className={`wb-tab-icon wb-tab-icon--${iconTone}`} />
               <span className="truncate">{tab.title}</span>
             </button>
             <button

@@ -32,7 +32,7 @@
 }
 
 :root:not([data-game="on"]) :is(.titlebar, .panel, .settings-dropdown) :is(button, a, [role="tab"]):focus-visible {
-  outline: 2px solid var(--ol-cool);
+  outline: 2px solid var(--ol-ink);
   outline-offset: 2px;
 }
 

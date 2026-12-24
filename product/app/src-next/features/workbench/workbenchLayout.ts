@@ -28,7 +28,7 @@ export interface WorkbenchLayoutPreferences {
 }
 
 export const DEFAULT_WORKBENCH_LAYOUT: WorkbenchLayoutPreferences = Object.freeze({
-  leftWidth: 250,
+  leftWidth: 249,
   chatWidth: 440,
   bottomHeight: 224,
   terminalWidth: null,

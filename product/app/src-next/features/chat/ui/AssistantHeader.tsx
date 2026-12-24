@@ -638,35 +638,24 @@ export function AssistantHeader({
       <div className="wb-session-tools">
         <button
           type="button"
-          title={onOpenTeam ? teamLabel : t("assistant.teamPending", { team: teamLabel })}
-          aria-label={teamLabel}
-          disabled={!onOpenTeam}
-          onClick={() => onOpenTeam?.()}
-          className="wb-team-btn"
-        >
-          <Users className="h-3.5 w-3.5 shrink-0" />
-          <span>{teamLabel}</span>
-        </button>
-        <button
-          type="button"
           className="ol-reading-button"
           title={t("assistant.readingSettings")}
           aria-label={t("assistant.readingSettings")}
           aria-haspopup="dialog"
           aria-controls="ol-reading"
           onClick={(event) => {
-              // WebKit 鼠标点按按钮不会自动聚焦；先记下返回点，弹层关闭后 Esc 才能回到 Aa。
-              event.currentTarget.focus({ preventScroll: true });
-              openReading();
-            }}
+            event.currentTarget.focus({ preventScroll: true });
+            openReading();
+          }}
         >
           Aa
         </button>
         <button
           type="button"
-          title={t("assistant.security")}
-          aria-label={t("assistant.security")}
-          onClick={() => (onOpenMonitor ? onOpenMonitor() : open?.("security"))}
+          className="wb-tool-mode"
+          title={t("assistant.teamPending", { team: teamLabel })}
+          aria-label={t("assistant.viewMode")}
+          onClick={() => open?.("appearance")}
         >
           <WorkbenchIcon name="monitor" size={15} />
         </button>
@@ -683,6 +672,16 @@ export function AssistantHeader({
           }}
         >
           <SolarIcon name="history" size={17} />
+        </button>
+        <button
+          type="button"
+          className="wb-team-btn sr-only"
+          aria-hidden="true"
+          tabIndex={-1}
+          disabled
+        >
+          <Users className="h-3.5 w-3.5 shrink-0" />
+          <span>{teamLabel}</span>
         </button>
         <button
           ref={capabilitiesButtonRef}

@@ -1,3 +1,5 @@
+import { createMemoryWorkspaceIpc, createMemoryEditorFilePort, getRequestedDemoProject, isDemoWorkspaceEnabled } from "./previewWorkspaceDemo";
+import { demoStorage } from "./demoStorage";
 /**
  * OpenLumind 微内核装配引导层（app/bootstrap.ts）。
  * 负责实例化并托管注册表、事件总线、V3 偏好引擎、窗口材质同步、真实领域 Store 与生命周期钩子，
@@ -329,12 +331,16 @@ export function createAppKernel(): AppKernel {
 
   const modelStore = createModelStore({
     vaultPort: isTauriRuntime ? createIpcModelVaultPort(ipc) : undefined,
+    useGatewayCredentialVault: isTauriRuntime,
   });
   store.add(modelStore);
 
   let editorStoreRef: EditorStore | null = null;
   const workspaceStore = createWorkspaceStore({
-    ipc: isTauriRuntime ? createDefaultWorkspaceIpcPort() : undefined,
+    ipc: isDemoWorkspaceEnabled(isTauriRuntime)
+      ? createMemoryWorkspaceIpc(getRequestedDemoProject())
+      : isTauriRuntime ? createDefaultWorkspaceIpcPort() : undefined,
+    storage: isDemoWorkspaceEnabled(isTauriRuntime) ? demoStorage : undefined,
     onPathRenamed: (from, to) => {
       editorStoreRef?.syncPathRenamed(from, to);
     },
@@ -956,7 +962,11 @@ export function createAppKernel(): AppKernel {
     }),
   );
 
-  const editorStore = createEditorStore({ filePort: createDesktopEditorFilePort() });
+  const editorStore = createEditorStore({
+    filePort: isDemoWorkspaceEnabled(isTauriRuntime)
+      ? createMemoryEditorFilePort(getRequestedDemoProject())
+      : createDesktopEditorFilePort(),
+  });
   editorStoreRef = editorStore;
   store.add(editorStore);
 
@@ -1055,7 +1065,7 @@ export function createAppKernel(): AppKernel {
 
   if (isTauriRuntime) {
     void refreshModels().catch(() => {});
-    store.add(bindSessionResume(chatOrchestrator, sessionsStore, workspaceStore));
+    store.add(bindSessionResume(chatOrchestrator, sessionsStore, workspaceStore, isDemoWorkspaceEnabled(isTauriRuntime) ? demoStorage : undefined));
     void chatOrchestrator.checkPendingDrafts().catch(() => {});
   }
 

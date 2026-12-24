@@ -468,7 +468,7 @@ describe("UI-4A: dual-state welcome page, file tree visuals, and status bar", ()
     const html = renderToStaticMarkup(createElement(FileTreePanel, { store }));
     store.dispose();
 
-    assert.ok(html.includes("WORKPLACE"));
+    assert.ok(html.includes("workplace"));
     assert.ok(html.includes('data-ol-tree-root="/Users/demo/workplace"'));
     assert.ok(html.includes('data-ol-tree-ignored="true"'));
     assert.ok(html.includes("opacity-55"));
@@ -484,7 +484,7 @@ describe("UI-4A: dual-state welcome page, file tree visuals, and status bar", ()
       "utf8",
     );
     assert.equal(/#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\b/.test(ftSrc), false);
-    assert.ok(ftSrc.includes("state.rootName.toUpperCase()"));
+    assert.ok(ftSrc.includes("state.rootName") && !ftSrc.includes("state.rootName.toUpperCase()"));
     assert.ok(ftSrc.includes("data-ol-tree-root={state.rootPath}"));
     assert.ok(ftSrc.includes('data-ol-tree-ignored={node.ignored ? "true" : undefined}'));
     assert.ok(ftSrc.includes('node.ignored && "opacity-55"'));

@@ -693,6 +693,7 @@ function SidebarContent({
 
   return (
     <aside
+      ref={groupMenuRef}
       aria-label={isHistory ? t("sidebar.historyAria") : t("sidebar.sidebarAria")}
       data-ol-sidebar="true"
       data-sidebar-variant={variant}
@@ -706,6 +707,7 @@ function SidebarContent({
       ) : null}
 
       <div className="desk-side-head">
+        <div className="ol-side-topbar">
         <button
           type="button"
           className="desk-side-btn"
@@ -724,12 +726,47 @@ function SidebarContent({
           <span>{t("sidebar.newSession")}</span>
         </button>
         {!isHistory ? (
+          <div className="ol-side-topbar-tools">
+            <button
+              type="button"
+              className="ol-side-icon-btn"
+              title={t("sidebar.searchAria")}
+              aria-label={t("sidebar.searchAria")}
+              onClick={() => {
+                setGroupMenuOpen(false);
+                setHistoryOpen(true);
+              }}
+            >
+              <SolarIcon name="search" size={16} className="ic" />
+            </button>
+            <button
+              type="button"
+              className="ol-side-icon-btn"
+              title={t("sidebar.groupSortTitle")}
+              aria-label={t("sidebar.groupSortTitle")}
+              aria-haspopup="menu"
+              aria-expanded={groupMenuOpen}
+              onClick={() => {
+                const next = !groupMenuOpen;
+                pendingGroupFocus.current = next;
+                setGroupMenuOpen(next);
+              }}
+            >
+              <SolarIcon name="list-filter" size={16} className="ic" />
+            </button>
+          </div>
+        ) : null}
+        </div>
+        {!isHistory ? (
           <button
             type="button"
             ref={historyButtonRef}
             className="desk-side-btn"
             data-act="history"
-            onClick={() => setHistoryOpen(true)}
+            onClick={() => {
+              setGroupMenuOpen(false);
+              setHistoryOpen(true);
+            }}
           >
             <SolarIcon name="history" size={16} className="ic" />
             <span>{t("sidebar.allSessions")}</span>
@@ -737,40 +774,42 @@ function SidebarContent({
         ) : null}
       </div>
 
-      <div className="desk-sec-wrap" ref={groupMenuRef}>
+      <div className="desk-sec-wrap">
         <div className="desk-sec">
-          <span className="desk-sec__label">{sectionLabel}</span>
-          <button
-            type="button"
-            ref={groupButtonRef}
-            className="desk-sec__btn"
-            title={t("sidebar.groupSortTitle")}
-            aria-label={t("sidebar.groupSortTitle")}
-            aria-haspopup="menu"
-            aria-expanded={groupMenuOpen}
-            aria-controls="sidebar-group-menu"
-            onClick={() => {
-              const next = !groupMenuOpen;
-              pendingGroupFocus.current = next;
-              setGroupMenuOpen(next);
-            }}
-          >
-            <SolarIcon name="list-filter" size={15} className="ic" />
-          </button>
-          {grouping === "folder" && onOpenFolder ? (
+          <span className="desk-sec__label" data-grouping-label={sectionLabel}>{t("sidebar.section.folders")}</span>
+          <div className="ol-side-sec-tools">
             <button
               type="button"
+              ref={groupButtonRef}
               className="desk-sec__btn"
-              title={t("sidebar.addFolder")}
-              aria-label={t("sidebar.addFolder")}
+              title={t("sidebar.groupSortTitle")}
+              aria-label={t("sidebar.groupSortTitle")}
+              aria-haspopup="menu"
+              aria-expanded={groupMenuOpen}
+              aria-controls="sidebar-group-menu"
               onClick={() => {
-                setGroupMenuOpen(false);
-                onOpenFolder();
+                const next = !groupMenuOpen;
+                pendingGroupFocus.current = next;
+                setGroupMenuOpen(next);
               }}
             >
-              <SolarIcon name="new-folder" size={15} className="ic" />
+              <SolarIcon name="list-filter" size={15} className="ic" />
             </button>
-          ) : null}
+            {onOpenFolder ? (
+              <button
+                type="button"
+                className="desk-sec__btn"
+                title={t("sidebar.addFolder")}
+                aria-label={t("sidebar.addFolder")}
+                onClick={() => {
+                  setGroupMenuOpen(false);
+                  onOpenFolder();
+                }}
+              >
+                <SolarIcon name="new-folder" size={15} className="ic" />
+              </button>
+            ) : null}
+          </div>
         </div>
         {groupMenuOpen ? (
           <div
@@ -848,7 +887,6 @@ function SidebarContent({
             >
               <SolarIcon name="personalize" size={22} className="shrink-0" />
               <span className="desk-quick__label">{t("window.quickSettings")}</span>
-              <SolarIcon name="caret" size={14} className="desk-quick__caret" />
             </button>
             <button
               type="button"
