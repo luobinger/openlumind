@@ -22,13 +22,42 @@
   "data_backup_dir": "~/openlumind-backups/pre-cutover-20261219-075448",
   "rollback_backup": "~/Applications/OpenLumind.app.bak-20261219-080104",
   "latest_session_log": "design/status/session_log_2026-12-21_独立化收口_隔离包构建与扫描门禁全链对齐.md",
-  "latest_session_title": "2026-12-24 提交 5b50fbbd（A3/A4）并完成签名隔离候选 parity-20261224-a3a4-5b50fbbd 构建、独立性扫描与隔离冒烟",
+  "latest_session_title": "2026-12-24 5b50fbbd 实机通过 A3 MCP 无损往返，检出并修复 ADR-003 短密钥误报/幽灵重复模型/MCP 重复长错（658815bf），已重编并启动 parity-20261224-a3a4-658815bf",
   "source_branch": "feat/frontend-pure-source",
   "active_worktree_branch": "feat/frontend-pure-source",
   "active_worktree_base_commit": "bb9be30c",
   "source_base_commit": "802732af",
-  "latest_code_commit": "5b50fbbd",
-  "status_closeout_commit": "feat/frontend-pure-source 代码提交为 5b50fbbd（含 A1/A2/P0 修复、第一轮非商业 1:1 UI 复刻、以及 A3 MCP 无损编辑与 A4 Replay 附件/工具完整性）；对应签名隔离候选 parity-20261224-a3a4-5b50fbbd 已构建归档并通过扫描与冒烟。",
+  "latest_code_commit": "658815bf",
+  "status_closeout_commit": "feat/frontend-pure-source 代码提交为 658815bf（在 5b50fbbd A3/A4 之上修复实机捕获的 ADR-003 短密钥误报、缓存失败幽灵模型及 MCP 重复长错误横幅）；对应签名隔离候选 parity-20261224-a3a4-658815bf 已构建归档、扫描 0 blocking 并已隔离启动供实机复验。",
+  "isolated_bundle_a3a4_658815bf": {
+    "built_from_commit": "658815bf",
+    "built_from_clean_worktree": true,
+    "path": "product/app/target-next/parity-20261224-a3a4-658815bf/OpenLumind Next.app",
+    "bundle_id": "ai.openlumind.next",
+    "version": "1.2.0",
+    "signing": "Authority=Lumind Local Signing (codesign --verify --deep --strict PASS)",
+    "binaries": {
+      "lumind_ide": "cb1c14a8da45f91d2c0a9457f6d3220529fcf8996110b6e82d3e4a0c309e7d21",
+      "automation_server": "54c927032e210bbdd9634e0eaf3443ae254ac5898a5ab96078475a9324c78cbc",
+      "openlumind_brain": "a7253e1731f48aeaf669d5ae3c0313e7824bfeadc3f4e6313d7b7b2475a5a1ed",
+      "openlumind_browser_host": "88c9e5d3f85f160b0a6cf32d31d8b4512ca15ce72cd6c4115f430924299f156a"
+    },
+    "phase_bundle_scan": "PASS (0 blocking, 87 non-blocking, 6 exempted, 0 broken symlinks)",
+    "brotli_fix_markers": "xoxb-=1, max-h-28=11, activeModelId=24",
+    "fixes_included": [
+      "modelStore.ts: structural forbidden-key check + allow short placeholder keys in public metadata fields without false-positive ADR-003; validate & write cache before setState so failed saves leave zero ghost models or duplicate entries (and roll back newly written vault secrets)",
+      "McpSettingsView.tsx: suppress duplicate top error banner when it matches a card's entry.lastError; constrain card error box to max-h-28 scrollable monospace preserving full error text"
+    ],
+    "prior_5b50fbbd_device_findings": {
+      "a3_mcp_lossless_disk_roundtrip": "PASS (mcp.json 0600 & .bak preserved; $schema, meta, servers key, alpha timeout/__openlumind/extra, bridged npx mcp-remote + vendorMeta, malformedKeep all intact; disabled [zeta,alpha] -> [zeta])",
+      "adr_003_short_key_false_positive": "FOUND_AND_FIXED_IN_658815bf",
+      "mcp_duplicate_error_banner": "FOUND_AND_FIXED_IN_658815bf",
+      "native_panel_plist_note": "~/Library/Preferences/ai.openlumind.next.plist created by macOS NSNavPanel (no business data; backed up to parity-20261224-a3a4-5b50fbbd/evidence/real-home-native-panel-pref.plist)"
+    },
+    "active_isolated_root": "/private/tmp/openlumind-next-658815bf-e2e-FymeyI",
+    "active_pid": 29366,
+    "human_signoff": false
+  },
   "a3_a4_integrity_2026_12_24": {
     "status": "committed_rebuilt_smoke_verified",
     "base_head": "402794849da3c77cca144059ba4d0780ab6bac1a",
@@ -245,8 +274,8 @@
     "note": "本对象只记录工作树事实；实现代码未提交，不得据此宣布 A1/A2 或 R07–R08 完成。"
   },
   "head_policy": "当前开发主线为 feat/frontend-pure-source（代码提交 5b50fbbd，未推送远端）；dev/origin/dev 维持 b46392ec，main/origin/main 维持冻结 6dc2a70e；正式验收标记 product/scripts/next_acceptance.txt 维持 pending（rc=6）。",
-  "source_delivery": "feat/frontend-pure-source 已提交至 5b50fbbd（含 A1/A2/P0、非商业 1:1 UI 复刻、A3 MCP 无损编辑与 A4 Replay 附件/工具完整性）。已从干净 worktree 重编签名隔离候选 parity-20261224-a3a4-5b50fbbd（验签、source/bundle 独立性扫描 0 blocking、Brotli 资产 3/3 命中、隔离冷启动冒烟均通过）。正式门禁 pending，未重装正式版。",
-  "source_vs_installed": "代码提交 5b50fbbd 对应签名隔离候选 parity-20261224-a3a4-5b50fbbd（lumind-ide 6ae9b845…，已含 A3/A4 修复）；历史隔离包 ui1to1-v4（55635a00…）、p0b2-188709eb、e9c255c1、ffa4e6e8、73c4aaa6 保留。正式包记录 83258131 在本机常用路径未检出；正式门禁 pending。",
+  "source_delivery": "feat/frontend-pure-source 已提交至 658815bf（含 A1/A2/P0、非商业 1:1 UI 复刻、A3/A4 及 5b50fbbd 实机捕获的 ADR-003 短密钥误报/幽灵模型/MCP 重复长错修复）。5b50fbbd 已实机通过 A3 MCP 无损磁盘往返；新签名隔离候选 parity-20261224-a3a4-658815bf 已通过验签与 0 blocking 扫描并隔离启动。正式门禁 pending，未重装正式版。",
+  "source_vs_installed": "代码提交 658815bf 对应签名隔离候选 parity-20261224-a3a4-658815bf（lumind-ide cb1c14a8…）；历史隔离包 5b50fbbd（6ae9b845…）、ui1to1-v4（55635a00…）、p0b2-188709eb、e9c255c1、ffa4e6e8、73c4aaa6 保留。正式包记录 83258131 在本机常用路径未检出；正式门禁 pending。",
   "branch_freeze": {
     "since": "2026-12-15",
     "scope": [

@@ -1,4 +1,13 @@
-## 最新交接补充（2026-12-24，5b50fbbd 提交 + 新签名隔离候选 parity-20261224-a3a4-5b50fbbd）
+## 最新交接补充（2026-12-24，5b50fbbd 实机 A3 通过 + 658815bf 修复并重编启动）
+
+- **5b50fbbd 实机结论**：
+  - **A3 MCP 配置无损编辑实机真往返 ✅ PASS**：磁盘 `mcp.json`（0600）与 `.bak` 完整保留 `$schema`、`meta`（含嵌套数组）、`servers` 键名（未被改成 `mcpServers`）、`alpha` 的 `timeout`/`__openlumind`/`extra`、`bridged` 的原始 `stdio npx -y -- mcp-remote ...` + `vendorMeta`、`malformedKeep`，`disabled` 精准从 `["zeta","alpha"]` 变为 `["zeta"]`（证据归档于 `parity-20261224-a3a4-5b50fbbd/evidence/mcp-{before,after}-ui-toggle.json`）。
+  - **检出并已在 `658815bf` 修复两处真实缺陷**：(1) `modelStore.ts` 用裸 `json.includes(rawSecret)` 导致短/同名本地占位密钥（如 `magpie`/`v1`）误报 `ADR-003 violation`，且先 `setState` 后持久化报错未回滚内存导致重试生成 `-2` 重复幽灵模型（改为结构禁键 + 非公开字段/高置信度密钥值检查，且先校验持久化再提交内存状态、失败回滚新建凭据）；(2) `McpSettingsView.tsx` 重复在顶部横幅和卡片内铺开同一段长堆栈（顶部去重，卡片内限高 `max-h-28` 可滚等宽保留原文）。
+- **新签名隔离候选**：`product/app/target-next/parity-20261224-a3a4-658815bf/OpenLumind Next.app`（`lumind-ide` `cb1c14a8…`、`automation-server` `54c92703…`、`openlumind-brain` `a7253e17…`、`openlumind-browser-host` `88c9e5d3…`，`Authority=Lumind Local Signing`、`phase=bundle` **0 blocking / 87 non-blocking / 6 exempted**，Brotli 资产命中 `xoxb-=1` / `max-h-28=11` / `activeModelId=24`）。
+- **当前已启动隔离窗口**：PID `29366`，隔离目录 `/private/tmp/openlumind-next-658815bf-e2e-FymeyI`（已预置干净 A3 `mcp.json` 与 `sum-desktop`/`sum-ide` 项目，托管网关 `18787` 就绪）。原生文件面板此前在真实 HOME 生成了仅含面板尺寸/路径的 `~/Library/Preferences/ai.openlumind.next.plist`（无业务数据，已备份）。
+- **待验收**：在 `658815bf` 窗口复验自定义模型 `magpie` 添加/切换（确认无误报、无重复项）及 MCP 错误展示，并继续真实模型双布局/Workflow/`test_flow`/P0-6 签收。`product/scripts/next_acceptance.txt` 仍为 `pending`，未重装正式包。
+
+## 前一轮交接补充（2026-12-24，5b50fbbd 提交 + 新签名隔离候选 parity-20261224-a3a4-5b50fbbd）
 
 - **代码提交**：已将 A3/A4 修复、回归测试与状态同步提交至本地 `feat/frontend-pure-source` 为 `5b50fbbd`（`fix(next): lossless MCP config patching (A3) and replay attachment/tool integrity (A4)`，未推送远端）。
 - **新签名隔离候选（干净 worktree 全链重编）**：`product/app/target-next/parity-20261224-a3a4-5b50fbbd/OpenLumind Next.app`（`79M`、`ai.openlumind.next`、`1.2.0`、`Authority=Lumind Local Signing`、`codesign --verify --deep --strict` 通过；临时 worktree 已清理）。
