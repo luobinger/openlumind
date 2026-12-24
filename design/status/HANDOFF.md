@@ -1,4 +1,15 @@
-## 最新交接补充（2026-12-24，版本同步 + A3 MCP 无损编辑 & A4 Replay 附件修复）
+## 最新交接补充（2026-12-24，5b50fbbd 提交 + 新签名隔离候选 parity-20261224-a3a4-5b50fbbd）
+
+- **代码提交**：已将 A3/A4 修复、回归测试与状态同步提交至本地 `feat/frontend-pure-source` 为 `5b50fbbd`（`fix(next): lossless MCP config patching (A3) and replay attachment/tool integrity (A4)`，未推送远端）。
+- **新签名隔离候选（干净 worktree 全链重编）**：`product/app/target-next/parity-20261224-a3a4-5b50fbbd/OpenLumind Next.app`（`79M`、`ai.openlumind.next`、`1.2.0`、`Authority=Lumind Local Signing`、`codesign --verify --deep --strict` 通过；临时 worktree 已清理）。
+  - 四 `arm64` 二进制 SHA-256：`lumind-ide` `6ae9b845…`、`automation-server` `9fc66b3a…`、`openlumind-brain` `ddb8ec5f…`、`openlumind-browser-host` `307dcbc2…`。
+  - 资源核验：`track=next`、`resource_version=465f2e8f…`、`files=1458`、`tools=92`、`skills=116`、`chunks=510`；`browser-host --check-extension` 通过。
+  - 独立性扫描：`phase=source` **PASS（0 blocking）**；`phase=bundle` **PASS（0 blocking、87 non-blocking、6 exempted、0 broken symlinks）**（规则 `44b661ec…` 未改，受信运行时清单 `4f0e8e86…`）。
+  - Brotli 嵌入资产复核（333 个 JS）：`MCP_CONFIG_UNSUPPORTED_STRUCTURE`、`顶层不是 JSON 对象`、`disabled 字段不是数组` **3/3** 命中 `f542294499a3230b3a8572d1047183b7e020edff18375b840e4d490789284091.js`。
+  - 隔离冷启动冒烟：**PASS**（独立 `HOME`，`poll=3 (~1.5s)` `/health` `ok` / `managed=true` / `tools=92` / `knowledge_chunks=510`，未授权 `/api/models`、`/v1/models`、`/api/knowledge/search` 均 `HTTP 401`，`SIGTERM` `poll=2 (~1.0s)` 退出释放 `18787`，真实 `HOME` 无变化）。
+- **待同包实机复验与真人签收**：使用 `parity-20261224-a3a4-5b50fbbd` 完成真实模型双布局全流程、MCP/Replay 实机 UI 往返、Workflow/`test_flow`（含 >5MB 基准回归）、以及真人 UI / P0-6 审批签收。`product/scripts/next_acceptance.txt` 仍为 `pending`，未重装正式包。
+
+## 前一轮交接补充（2026-12-24，版本同步 + A3 MCP 无损编辑 & A4 Replay 附件修复）
 
 - **状态同步（01）**：`feat/frontend-pure-source` 当前 HEAD 为 `40279484`（领先本地 `origin/feat/frontend-pure-source` 21 笔，未推送），已包含 `c6d1f01f`、`eeedf57c`、`bcc151ab`、`43e4c999` 与 `40279484`（非商业 1:1 UI 复刻、演示工作区与网关凭据库）。对应隔离验证包 `product/app/target-next/parity-20261224-ui1to1-v4/OpenLumind Next.app`（`lumind-ide` `55635a00…`、`automation-server` `99567210…`、`openlumind-brain` `8552336a…`、`openlumind-browser-host` `6cf5640b…`，`codesign --verify --deep --strict` 通过，`evidence/SHA256SUMS.txt` 18/18 OK，不含本轮工作树 A3/A4 修复）。
 - **A3 MCP 配置无损编辑（工作树未提交）**：

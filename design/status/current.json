@@ -22,16 +22,17 @@
   "data_backup_dir": "~/openlumind-backups/pre-cutover-20261219-075448",
   "rollback_backup": "~/Applications/OpenLumind.app.bak-20261219-080104",
   "latest_session_log": "design/status/session_log_2026-12-21_独立化收口_隔离包构建与扫描门禁全链对齐.md",
-  "latest_session_title": "2026-12-24 同步 40279484 / ui1to1-v4 隔离包真相，完成 A3 MCP 配置无损编辑与 A4 Replay 附件/工具归属修复",
+  "latest_session_title": "2026-12-24 提交 5b50fbbd（A3/A4）并完成签名隔离候选 parity-20261224-a3a4-5b50fbbd 构建、独立性扫描与隔离冒烟",
   "source_branch": "feat/frontend-pure-source",
   "active_worktree_branch": "feat/frontend-pure-source",
   "active_worktree_base_commit": "bb9be30c",
   "source_base_commit": "802732af",
-  "latest_code_commit": "402794849da3c77cca144059ba4d0780ab6bac1a",
-  "status_closeout_commit": "feat/frontend-pure-source HEAD 为 40279484（领先本地 origin/feat/frontend-pure-source 21 笔，含 A1/A2/P0 修复与第一轮非商业 1:1 UI 复刻）。本轮工作树新增 A3/A4 未提交修复与测试。",
+  "latest_code_commit": "5b50fbbd",
+  "status_closeout_commit": "feat/frontend-pure-source 代码提交为 5b50fbbd（含 A1/A2/P0 修复、第一轮非商业 1:1 UI 复刻、以及 A3 MCP 无损编辑与 A4 Replay 附件/工具完整性）；对应签名隔离候选 parity-20261224-a3a4-5b50fbbd 已构建归档并通过扫描与冒烟。",
   "a3_a4_integrity_2026_12_24": {
-    "status": "source_and_tests_verified_uncommitted_not_rebuilt",
+    "status": "committed_rebuilt_smoke_verified",
     "base_head": "402794849da3c77cca144059ba4d0780ab6bac1a",
+    "commit": "5b50fbbd",
     "a3_mcp_lossless": {
       "files": [
         "product/app/src-tauri/src/mcp.rs",
@@ -64,9 +65,44 @@
       "tool_contract": "92 = 25 complete / 25 partial / 42 missing",
       "git_diff_check": "PASS"
     },
-    "bundle_rebuilt": false,
+    "bundle_rebuilt": true,
+    "isolated_bundle": "product/app/target-next/parity-20261224-a3a4-5b50fbbd/OpenLumind Next.app",
     "desktop_accepted": false,
     "release_gate": "pending"
+  },
+  "isolated_bundle_a3a4_5b50fbbd": {
+    "built_from_commit": "5b50fbbd",
+    "built_from_clean_worktree": true,
+    "path": "product/app/target-next/parity-20261224-a3a4-5b50fbbd/OpenLumind Next.app",
+    "bundle_id": "ai.openlumind.next",
+    "version": "1.2.0",
+    "size": "79M",
+    "signing": "Authority=Lumind Local Signing (codesign --verify --deep --strict PASS)",
+    "binaries": {
+      "lumind_ide": "6ae9b84501933b80ff7366fb8b74f8a3e0bc61fc22ff95c1dba18b8eb19241a2",
+      "automation_server": "9fc66b3a8f7fce8611a1324731c731d0af53faaa3a8f8e2acc2d6f3d8c0918b8",
+      "openlumind_brain": "ddb8ec5f49c417320afbe595746f54c96ad20980884f65741a53aa4da8578ce0",
+      "openlumind_browser_host": "307dcbc236f29f26b323303953de8d00c29d4af64dd7884122a5b04553cc5dad"
+    },
+    "resources": {
+      "track": "next",
+      "files": 1458,
+      "tools": 92,
+      "skills": 116,
+      "chunks": 510,
+      "resource_version": "465f2e8f80ca5a4e1e2884f544981531f63b7a4ade3c992946a10f8d9adfd787"
+    },
+    "phase_source_scan": "PASS (0 blocking)",
+    "phase_bundle_scan": "PASS (0 blocking, 87 non-blocking, 6 exempted, 0 broken symlinks; rules sha256=44b661ec1894...; trusted runtime manifest sha256=4f0e8e86...)",
+    "brotli_a3_markers": "3/3 hits in f542294499a3230b3a8572d1047183b7e020edff18375b840e4d490789284091.js (checked 333 assets)",
+    "smoke": "PASS (isolated HOME, poll 3 ~1.5s /health ok managed=true tools=92 chunks=510, unauth /api/models + /v1/models + /api/knowledge/search HTTP 401, SIGTERM poll 2 ~1.0s rc=-15, port_18787_released=true, real HOME unchanged)",
+    "pending_acceptance": [
+      "真实模型双布局全流程复验",
+      "MCP 配置无损与 Replay 多回复附件实机 UI 复验",
+      "Workflow / test_flow（含 >5MB 基准回归）同包复验",
+      "真人 UI 与 P0-6 审批签收"
+    ],
+    "human_signoff": false
   },
   "isolated_bundle_ui1to1_v4": {
     "path": "product/app/target-next/parity-20261224-ui1to1-v4/OpenLumind Next.app",
@@ -208,9 +244,9 @@
     "release_gate": "pending",
     "note": "本对象只记录工作树事实；实现代码未提交，不得据此宣布 A1/A2 或 R07–R08 完成。"
   },
-  "head_policy": "当前开发主线为 feat/frontend-pure-source（HEAD=40279484，领先本地 origin/feat/frontend-pure-source 21 笔，未推送）；dev/origin/dev 维持 b46392ec，main/origin/main 维持冻结 6dc2a70e；正式验收标记 product/scripts/next_acceptance.txt 维持 pending（rc=6）。",
-  "source_delivery": "feat/frontend-pure-source 已提交至 40279484（含 A1/A2/P0 修复、c6d1f01f/eeedf57c/bcc151ab、ADR-010 与第一轮非商业 1:1 UI 复刻），对应隔离验证包 parity-20261224-ui1to1-v4（验签通过、18/18 截图校验通过）。本轮工作树新增 A3 MCP 配置无损编辑与 A4 Replay 附件/工具归属修复（未提交、未重编隔离包）。正式门禁 pending，未重装正式版。",
-  "source_vs_installed": "HEAD 40279484 对应隔离包 parity-20261224-ui1to1-v4（lumind-ide 55635a00…，不含本轮工作树 A3/A4 修复）；历史隔离包 73c4aaa6、ffa4e6e8、e9c255c1、p0b2-188709eb 保留。正式包记录 83258131 在本机常用路径未检出；正式门禁 pending。",
+  "head_policy": "当前开发主线为 feat/frontend-pure-source（代码提交 5b50fbbd，未推送远端）；dev/origin/dev 维持 b46392ec，main/origin/main 维持冻结 6dc2a70e；正式验收标记 product/scripts/next_acceptance.txt 维持 pending（rc=6）。",
+  "source_delivery": "feat/frontend-pure-source 已提交至 5b50fbbd（含 A1/A2/P0、非商业 1:1 UI 复刻、A3 MCP 无损编辑与 A4 Replay 附件/工具完整性）。已从干净 worktree 重编签名隔离候选 parity-20261224-a3a4-5b50fbbd（验签、source/bundle 独立性扫描 0 blocking、Brotli 资产 3/3 命中、隔离冷启动冒烟均通过）。正式门禁 pending，未重装正式版。",
+  "source_vs_installed": "代码提交 5b50fbbd 对应签名隔离候选 parity-20261224-a3a4-5b50fbbd（lumind-ide 6ae9b845…，已含 A3/A4 修复）；历史隔离包 ui1to1-v4（55635a00…）、p0b2-188709eb、e9c255c1、ffa4e6e8、73c4aaa6 保留。正式包记录 83258131 在本机常用路径未检出；正式门禁 pending。",
   "branch_freeze": {
     "since": "2026-12-15",
     "scope": [
