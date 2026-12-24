@@ -55,7 +55,26 @@
       "native_panel_plist_note": "~/Library/Preferences/ai.openlumind.next.plist created by macOS NSNavPanel (no business data; backed up to parity-20261224-a3a4-5b50fbbd/evidence/real-home-native-panel-pref.plist)"
     },
     "active_isolated_root": "/private/tmp/openlumind-next-658815bf-e2e-FymeyI",
-    "active_pid": 29366,
+    "active_pid": null,
+    "full_verification": {
+      "verified_at": "2026-12-24",
+      "npm_test": "5617 total: 5616 passed / 0 failed / 1 skipped (170 suites, 61.5s, serial)",
+      "src_tauri_rust": "1107 passed / 0 failed / 27 ignored (19.8s)",
+      "automation_framework_rust": "95 passed / 0 failed / 13 ignored (8.8s)",
+      "run_offline": "105 files / 1074 Python + 19 Node = 1093/1093 ALL GREEN",
+      "keyed_short_key_magpie_device": "PASS (typed key=magpie matching group=magpie, saved clean, zero ADR-003 false positive, quick menu unique 1.0M)",
+      "a3_mcp_lossless_and_ui_dedup_device": "PASS (mcp.json lossless across enable & cold restart; MODULE_NOT_FOUND count=1 in AX)",
+      "desktop_real_model": "PASS (Ask 5/-1 & Plan readonly files_equal=true; Agent deny x2 circuit-break files_equal=true; Agent approve x3 -> independent node --test 3 pass / 0 fail, test & sentinel unchanged)",
+      "ide_real_model": "PASS (Ask 5/-1 & Plan readonly files_equal=true; Agent deny x1 files_equal=true; Agent approve x2 -> independent node --test 3 pass / 0 fail, test & sentinel unchanged)",
+      "cold_restart": "PASS (different_sections=[webkit_storage] only; projects/sessions/transcripts/state/custom_models/files_equal all equal; post-restart Ask 5 files_equal=true; mcp.json lossless; clean stop released 18787)",
+      "evidence_dir": "product/app/target-next/parity-20261224-a3a4-658815bf/evidence",
+      "evidence_entries": 17,
+      "minor_observations": [
+        "close-settings button AXHelp duplicates '(Esc) (Esc)'",
+        "switching workspace from sum-desktop to sum-ide kept the previous sum-desktop session visible in the IDE assistant pane until opening a new session",
+        "Desktop Agent home mascot-to-greeting horizontal spacing slightly wide"
+      ]
+    },
     "human_signoff": false
   },
   "a3_a4_integrity_2026_12_24": {

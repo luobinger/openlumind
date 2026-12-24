@@ -4,8 +4,14 @@
   - **A3 MCP 配置无损编辑实机真往返 ✅ PASS**：磁盘 `mcp.json`（0600）与 `.bak` 完整保留 `$schema`、`meta`（含嵌套数组）、`servers` 键名（未被改成 `mcpServers`）、`alpha` 的 `timeout`/`__openlumind`/`extra`、`bridged` 的原始 `stdio npx -y -- mcp-remote ...` + `vendorMeta`、`malformedKeep`，`disabled` 精准从 `["zeta","alpha"]` 变为 `["zeta"]`（证据归档于 `parity-20261224-a3a4-5b50fbbd/evidence/mcp-{before,after}-ui-toggle.json`）。
   - **检出并已在 `658815bf` 修复两处真实缺陷**：(1) `modelStore.ts` 用裸 `json.includes(rawSecret)` 导致短/同名本地占位密钥（如 `magpie`/`v1`）误报 `ADR-003 violation`，且先 `setState` 后持久化报错未回滚内存导致重试生成 `-2` 重复幽灵模型（改为结构禁键 + 非公开字段/高置信度密钥值检查，且先校验持久化再提交内存状态、失败回滚新建凭据）；(2) `McpSettingsView.tsx` 重复在顶部横幅和卡片内铺开同一段长堆栈（顶部去重，卡片内限高 `max-h-28` 可滚等宽保留原文）。
 - **新签名隔离候选**：`product/app/target-next/parity-20261224-a3a4-658815bf/OpenLumind Next.app`（`lumind-ide` `cb1c14a8…`、`automation-server` `54c92703…`、`openlumind-brain` `a7253e17…`、`openlumind-browser-host` `88c9e5d3…`，`Authority=Lumind Local Signing`、`phase=bundle` **0 blocking / 87 non-blocking / 6 exempted**，Brotli 资产命中 `xoxb-=1` / `max-h-28=11` / `activeModelId=24`）。
-- **当前已启动隔离窗口**：PID `29366`，隔离目录 `/private/tmp/openlumind-next-658815bf-e2e-FymeyI`（已预置干净 A3 `mcp.json` 与 `sum-desktop`/`sum-ide` 项目，托管网关 `18787` 就绪）。原生文件面板此前在真实 HOME 生成了仅含面板尺寸/路径的 `~/Library/Preferences/ai.openlumind.next.plist`（无业务数据，已备份）。
-- **待验收**：在 `658815bf` 窗口复验自定义模型 `magpie` 添加/切换（确认无误报、无重复项）及 MCP 错误展示，并继续真实模型双布局/Workflow/`test_flow`/P0-6 签收。`product/scripts/next_acceptance.txt` 仍为 `pending`，未重装正式包。
+- **当前已启动隔离窗口**：已验收完毕并干净停机释放 `18787`（`pid_alive=false`、`occupied_ports=[]`、`real_home_unchanged=true`）。
+- **`658815bf` 全面实测结果（全部归档于 `parity-20261224-a3a4-658815bf/evidence/`，17 项 `SHA256SUMS.txt`）**：
+  - **全量工程回归（串行）**：`npm test` **5616 通过 / 0 失败 / 1 跳过**（170 suites，61.5s）；`src-tauri` **1107 通过 / 0 失败 / 27 忽略**；`automation-framework` **95 通过 / 0 失败 / 13 忽略**；`run_offline.sh` **1093/1093 ALL GREEN**。
+  - **实机回归**：短密钥 `magpie` 真实键盘输入保存无 `ADR-003` 误报、模型菜单唯一 `1.0M` 无重复；A3 `mcp.json`（0600）启用及冷重启后无损、`MODULE_NOT_FOUND` 在 AX 中仅出现 1 次。
+  - **真实模型双布局全流程**：Desktop（`sum-desktop`）Ask/Plan 只读 `files_equal=true`、Agent 拒批 2 次熔断零写入、批准 3 次独立 `node --test` **3/0**；IDE（`sum-ide`）Ask/Plan 只读 `files_equal=true`、Agent 拒批 1 次零写入、批准 2 次独立 `node --test` **3/0**（两边测试文件与哨兵文件均未改动）。
+  - **冷重启核验**：`restart-compare.json` 仅 `webkit_storage` 不同（业务 `sessions`/`transcripts`/`state`/`files_equal` 全一致），重启后 Ask `5` 且 `files_equal=true`，`mcp.json` 仍无损。
+  - **非阻断微小观察**：关闭设置按钮 `AXHelp` 重复 `(Esc) (Esc)`；从 `sum-desktop` 切到 `sum-ide` 后右侧助手栏保留前项目会话直到新建会话；智能体首页像素小人与问候语间距略宽。
+- **待验收**：真人 UI 体验与 P0-6 审批弹窗最终签收、A4 Replay 附件实机 UI 复验、Workflow/`test_flow` 同包复验（含 >5MB 基准回归）、以及 R08 其余深层面板对照。`product/scripts/next_acceptance.txt` 仍为 `pending`，未重装正式包。
 
 ## 前一轮交接补充（2026-12-24，5b50fbbd 提交 + 新签名隔离候选 parity-20261224-a3a4-5b50fbbd）
 
