@@ -1,6 +1,6 @@
 ---
 status: active
-verified_at: 2026-12-23
+verified_at: 2026-12-24
 source_of_truth: design/status/current.json
 ---
 
@@ -480,3 +480,88 @@ xcrun objdump --disassemble --start-address=0x1001afc5c --stop-address=0x1001afc
   - **真实模型双布局 E2E 已完成**：2026-12-24 使用模型 `auto/deepseek-v4.1-flash`，在隔离目录 `ROOT=/private/tmp/openlumind-next-r06-e2e-zzRxLX` 与临时工具目录 `/private/tmp/openlumind-next-r06-e2e-tools` 对新包完成验收。Desktop 与 IDE 各自以空密钥拉取、勾选、测试、保存并分别激活 `Desktop真实验收` / `IDE真实验收`；两布局 Ask 均返回 `5 / -1`，Plan 保持只读，Agent 拒绝审批零副作用、批准后仅将 `sum.mjs` 改为 `a + b`，`sum.test.mjs` 与 `unrelated.txt` 的 SHA-256 和 mtime 均不变，独立 `node --test` 均为 **3 pass / 0 fail**。Desktop 执行一次公开 `web_search`，持久化回执 `status=executed`、`__olReceipt=true`、含 `python.org` 来源，`call_409dd648ad4f4ab08b666230`，回执 SHA-256 `09004740d01046f196df3298404223af662d2b5374aa12cb5851d3db84728c5f`。
   - **冷重启、清理与证据**：`compare.json` 为 `equal=true`、`files_equal=true`、`different_sections=[]`；重启前 9 个会话与 state 一致，UI 恢复 `IDE`、`sum-ide`、两模型与 9 个旧会话，重启后 Ask 仅新增 `sess_0a34a660-8d5f-4499-8cf3-9b03a49d0fae` 并返回 `5 / -1`。`decrypted-state-evidence.json` **21/21** 断言为真、`overall_ok=true`，SHA-256 `79a53cd28f25a22ca331509538f1a5cbbadfab3418e4f808fb36aefe77b96234`；`compare.json` SHA-256 `64e73f386c434e207d92cdaf7e8301cd368830b057152ee756345bcaa07beb8d`。最终 `stop` / `check-clean` 通过、端口为空、`real_home_unchanged=true`。首次停止时 macOS 原生文件面板创建 `~/Library/Preferences/ai.openlumind.next.plist`，仅含 `NSNavPanel` / `NSWindow` / `WebPrivacy` 偏好，无业务数据；已归档到 `ROOT/evidence/real-home-native-panel-pref.plist` 并删除恢复，`real-home-restoration.json` SHA-256 `54e524ba2262cf39336086e555ca0d24374525a48d47dd9974fb2bc7c178da10`。`ROOT/evidence/evidence-manifest.sha256` 覆盖 89 个常规证据文件及归档 plist，SHA-256 `c78a48a7ff8cd206f4d8ab97d8cb4fd0432de9f5e1824f6b0c00746c2d9c6e3f`。临时驱动曾遇 AX 定位与原生面板参数问题，均在工具侧解决，未发现源码缺陷；详见 [R06 扩展、自动化与远程集成清点与验收表](../frontend-next/r06-runtime-integrations-inventory.md) 第 5.1 节。
   - **残余边界**：真实模型双布局 E2E 通过不替代真实 MCP/扩展进程、真实 SSH 主机、系统代理恢复或整机复刻验收。剩余 R06 缺口包括 MCP 无损往返与错误操作 UI、Skills 运行语义、Extensions Worker 宿主、Workflow / `test_flow` 生产分发与审批、Replay 附件合并，以及真实外部集成和系统恢复验收。CAS 与配置写锁为进程内机制，跨进程并发、写入失败后的钥匙串映射和绕过 `ExitRequested` 的极端退出仍为残余边界；后续原生文件面板验收仍需保留真实 HOME 前后对照并清理偏好。
+
+## 20. 2026-12-24 R07–R08 开发验收书提交与下一阶段工作流可信执行收口（代码未提交）
+
+- **提交与工作树**：`feat/frontend-pure-source` 先新增本地提交 `999de6d4b9ff8e487d24ea22e1f6293cec3d6c1e`（`docs(next): add R07-R08 development and acceptance plan`），包含 [`r07-r08-development-and-acceptance.md`](../frontend-next/r07-r08-development-and-acceptance.md) 与 [`design/frontend-next/README.md`](../frontend-next/README.md) 索引。随后完成的本轮生产代码、测试与状态文档仍在工作树，尚未提交。未重编隔离包、未安装应用、未推送，`product/scripts/next_acceptance.txt` 保持 `pending`。
+- **A1：Workflow 与 Agent 共用可信执行链（生产入口与隔离测试已完成）**：
+  - Workflow 顶层补齐全量步骤预检、稳定 `runId` 与真实运行上下文。命令、URL、写入范围、委派角色和权限共用同一裁决，并在真实分发前复核冻结的 `mode`、`sessionId`、`workspaceRoot`、`agentTeam` 与 `securityPolicy`。审批失效后拒绝执行，`auto` 模式不伪造人工运行级授权。
+  - 命令内公网 URL 纳入出网门禁，只有明确批准的具体 URL 获得许可。`browser_check` 按可能产生副作用的调用保守分类。Workflow 解析器采用字段白名单，非法 `scope` 或 `isolation` fail-closed。
+  - 接通 Agent `workflow(script, args)` 与面板真实运行入口，返回步骤回执、退出码、首个失败和完成状态。子代理禁止调用 `workflow` 与 `test_flow`，不能借子步骤扩大权限。
+- **A2：`test_flow` 七动作与快照审批（生产入口与隔离测试已完成）**：
+  - `save`、`list`、`show`、`run`、`run_all`、`baseline`、`remove` 已接入真实宿主和 App 注入。`testFlowRunner` 仅在清理成功后把 `cleanupExecuted` 置真，面板区分已清理、无需清理和清理失败，并保留运行与清理错误。
+  - 人工批准前冻结流程、待保存步骤、基准、批量列表和 URL，真实分发前复核实时状态，漂移返回 `APPROVAL_CONTEXT_CHANGED`。复核通过后只执行冻结快照，`run_all` 不混入审批后新增流程，`baseline` 采集结束后再次检查变化。
+  - 审批等待期间取消或卸载保持零 journal、零登记、零步骤。网络批准只覆盖快照中明确列出的步骤与 URL。
+- **取消、旧轮隔离与异常收敛**：
+  - 队列写锁等待后，桌面分发读取实时宿主会话，避免旧会话写入新会话。新轮替代旧轮时记录被替代代次，旧轮迟到结果不再污染新轮共享账本或完成门禁。
+  - 真实分发后发生异常，或用户停止当前轮且副作用请求已经分发时，收敛为 `RESULT_UNKNOWN` 并持久化 intent/receipt，恢复时不自动重放。回执统一保留退出码、正文、原始回执、结构化断言、测试报告及 `attempted`、`mutated`、`changedFiles`、`mutatedPaths`、`fileSummary` 等字段。
+  - 外层异常对可能产生副作用的工具保守标记 `mutated: true` 与 `recheckRequired: true`，即使实际可能未落盘，也要求后续核查。
+- **子代理权限收紧**：只读角色、显式 `writable: false` 和任意 `scope` 均按只读子代理执行。`writable: true` 因缺少真实隔离 Worker 在模型启动前拒绝，非空 `isolation` 明确拒绝。工具调用必须具有可验证的文件目标，越界或未知目标拒绝。写入型或权限未知调用返回 `SUBAGENT_READ_ONLY_DENIED`，仅只读但不在白名单时返回 `TOOL_NOT_IN_ALLOWED_SCOPE`。
+- **Linux 沙箱安全修复**：`bwrap` 仅从可信系统绝对路径或受信 Nix store 解析，校验文件及父目录为 root 所有且 group/world 不可写，并用 `OnceLock` 固化解码结果，工作区内污染的 `node_modules/.bin/bwrap` 不能成为启动器。仅在 `no_network == true` 时添加 `--unshare-net`，macOS Seatbelt 逻辑保持不变。
+- **最终验证**：
+  - 完整 `npm test`：391 文件、**5,559 项，5,558 通过、0 失败、1 预期跳过**。`typecheck:next`、`build:next` 与 `verify-next-build` 通过，入口产物 `main-BNG5vi-j.js`。`verify:ipc` **559/559**。`verify:arch` **412 文件 / 0 违规，maxLines=1200**。`git diff --check` 通过。
+  - `src-tauri cargo test --locked --lib`：**1,099 通过、0 失败、27 忽略**。`automation-framework cargo test --locked --lib`：**95 通过、0 失败、13 忽略**。`bash product/scripts/build_next_app.sh --dry-run` 通过，`next_acceptance_gate.sh handoff-check` 按 `pending` 预期返回 `rc=6`。
+  - `bash product/recon/run_offline.sh`：**105 files / 1074 Python + 19 Node = 1093/1093 ALL GREEN**。
+  - 工具契约：**92 = 25 完整 / 25 部分 / 42 缺失，`loadable=0`**。Agent 静态下发 47（无交互宿主）/ 48（有交互宿主），Plan 25，Ask 0。`audit-next-ipc.mjs` 当前静态业务调用覆盖 **276/559**，未解析调用 2，该数字只表示静态引用覆盖。
+  - 标准独立性扫描按已核验规则 `/Users/luobinger/projects/10.openlumind/.git/next-audit/rules-v3.json`（SHA-256 `44b661ec18941c456903f89205f9cd429f3fb8425ae2fb041929b6366d9e756f`）运行，返回 `rc=1`，**70 项阻断全部位于既有的 `automation-framework/target/debug`**。未删除这些构建产物，也未修改或放宽规则。以 `--tool-dir` 跳过该目录的补充口径可用于定位源码，不能替代标准门禁结果。
+- **验收边界**：A1、A2 只完成到生产入口、源码与隔离组件验证层，未重编隔离包、未安装、未做正式桌面验收，不能据此宣布 R07–R08 完成。人工模式双入口 fixture 当前会产生顶层命令一次及后续 `read` 路径审批，两入口序列一致，该行为仍需正式验收确认。成功命令回执缺少步骤级变更证据时会保守收敛为 `RESULT_UNKNOWN`，fixture 可显式提供 `writeTargets` 验证。
+- **残余技术边界**：Linux `bwrap` 仅完成隔离 `cfg` 编译与单测，未在本机 Linux 实机运行。预存跨根硬链接仍可能沿可写路径修改外部 inode，属于既有路径模型边界。工具契约仍有 25 项部分支持、42 项缺失。
+
+## 21. 2026-12-24 R07–R08 桌面验收后 P0 修复
+
+- 修复前签名隔离候选 `parity-20261224-r07-620b4294` 共 16 组，6 通过、9 失败、1 阻塞。验收报告保存在本机 `/private/tmp/openlumind-next-r07-run-fR0Nhh/evidence/REPORT.md`。
+- 首跑在 SQLite 写事务内补齐缺失会话，保留删除标记和项目校验。面板与 Agent 共用运行标识，每轮创建新日志，确定结果写 finish。未知副作用由工作区核查入口处理，复查代次和序号，禁止换会话绕过。
+- Rust 对声明目标执行前后指纹核对，步骤摘要只列实际变化。Unix 跟踪命令用独立监护进程监听宿主管道。已测 macOS Seatbelt、SIGKILL 测试宿主后的延迟写入、SQLite 重开与人工核查协议。
+- 完整前端 5,560 通过、1 跳过，桌面 Rust 1,104 通过、27 忽略。类型、IPC 559/559、架构 413 文件和 Next 构建检查通过。尚未重编签名候选、实际点击恢复界面或执行 Linux 实机验收。未提交、未安装，正式门禁保持 pending。
+
+## 22. 2026-12-24 R07 签名隔离候选四项 P0 复验及交接
+
+第 21 节的待重建事项已完成。签名隔离候选 `parity-20261224-p0-00f4ef2d` 含未提交改动。macOS 原生桌面通过默认会话落盘、双入口文件证据、运行 ID 与 journal 终态对账、强杀回收与冷启动核查四项专项。旧候选 16 组结果保留，未做全量复跑。
+
+- **构建与证据**　HEAD 为 `999de6d4`，构建输入摘要前缀 00f4ef2d。独立副本源码及包级扫描均无阻断，桌面深度严格验签通过。证据清单 292 份校验相符，含 29 张 PNG。完整摘要及路径见 [current.json](current.json)。
+- **正常运行**　零会话直接启动成功。面板两轮与 Agent 一轮代次 1/2/3，实际变更 2/1/2，三个独立运行各一次 finish。复核审批树确认读回目标已覆盖，不能套用旧样本的审批次数。
+- **异常恢复**　写入前后分别强杀主进程，四次采样未见残留或迟写。跨会话重跑无新增写入。核实生效和未生效分别记录 changeRev 1 和 0，均以 USER_REVIEWED 结束，未自动续跑。操作由 AX 驱动，真人体验待签收。
+- **退出与遗留**　已核对受检 HOME 路径恢复及 18787、13037、18630 端口释放。跨会话重跑已拦截，但审批出现过早，PENDING_CONFLICT 被误报为 WORKFLOW_JOURNAL_UNAVAILABLE。先修错误映射与审批前检查，再复测审批失效、取消恢复、A2 七动作和真人体验。Linux 实机、跨根硬链接与 R08 同包全量验收仍待完成。正式门禁 `pending`，未安装、未提交本轮改动。 详见[四项 P0 复验与下一阶段计划](../frontend-next/r07-p0-followup.md)。
+- **文档收尾**　已同步根索引和网站镜像。受限环境下本地服务用例失败，修正索引差异后在沙箱外重跑离线检查，105 文件、1,074 项 Python 与 19 项 Node 合计 1,093/1,093 通过。文档轮未重跑前端和 Rust 全套测试。
+
+## 23. 2026-12-24 R07 P0-1/P0-2 错误码与审批前未决阻断修复
+
+本轮按 [r07-p0-followup.md](../frontend-next/r07-p0-followup.md) 完成第一批 **P0-1（未决冲突错误码误报）** 与 **P0-2（审批前检查未决任务及并发/二次确认守卫）** 源码修复、专项测试与三项变异验证。未改动 P0-3 待拍板的磁盘 YAML 修改语义，未重编隔离候选 `parity-20261224-p0-00f4ef2d`，未安装、未提交 Git，正式门禁保持 `pending`。
+
+- **Rust 二次确认守卫**：`product/app/src-tauri/src/agent_runtime/journal.rs` 的 `reconcile_step` 增加 `closeAfterReview == true && confirmed != true` 拒绝（返回 `PROTOCOL_MISMATCH`），防止未完成二次确认解除 `reconcile` 阻断；保留写锁内 `begin`/`intent` 返裸码 `PENDING_CONFLICT`。`tests.rs` 新增 `workflow_pending_conflict_workspace_isolation_and_review_guards` 覆盖工作区隔离、并发 `intent` 碰撞、新会话 `begin` 拦截、`needs_user` 与缺 `confirmed` 持续阻断及二次确认放行。
+- **错误码分类与原运行标识反查**：`workflowJournal.ts` 收敛为已知 `agent_runtime` 错误码白名单（含 `PENDING_CONFLICT`、`SCHEMA_MISMATCH`、`FORBIDDEN_PATH`），`resolveWorkflowJournalRpcCode` 精准识别裸码与 IPC 包装（如 `[IPC:agent_journal] ...` / `IpcError`）并移除任意大写裸码拼接（未知错误落回 `WORKFLOW_JOURNAL_UNAVAILABLE`）；新增 `isWorkflowJournalStorageErrorCode` 严格区分存储故障与运行冲突；`begin`/`intent` 碰撞 `PENDING_CONFLICT` 时尽力反查 `recover_workspace` 附带原运行标识 `wf_*` 与核查引导；`workflowRunnerPreparation.ts` 的 `unmatched` 分支补充原运行标识；`workflowRunner.ts` 在零步骤 attempted 且已有 `WORKFLOW_JOURNAL_` 错误码时保留原码不被 `finish` 异常覆写为 `RESULT_UNKNOWN`。
+- **双入口审批前阻断与核查聚焦**：新增 `checkWorkflowWorkspacePending` 并经 `workflowRuntimeWiring.checkPendingConflict` 分别接入 `workflowPanelRunPreparation.ts` 与 `bootstrap.ts` 中的 Agent `prepareWorkflowApproval`（`bootstrap.ts` 仅增 2 行至 1,193 行，`App.tsx` 未动）；顶层审批前与 `beforeDispatch` 登记运行级授权前均执行复核，冲突及存储故障零审批拦截。`WorkflowPanel.tsx` 区分冲突告警（带原运行标识与「打开工作流核查」按钮）与存储故障告警；`WorkflowRecovery.tsx` 复用 `parseRecoverWorkspaceRuns` 与 `resolveWorkflowJournalRpcCode`，仅在 `workflow-review` 携带 `detail.focus === true` 时移焦，常规窗口 `focus` 不抢焦点。
+- **验证与变异**：新增 `product/app/test/next-workflow-pending-conflict.test.mjs`，扩充 `next-workflow-runtime-wiring.test.mjs`、`next-workflow-panel-preparation.test.mjs`。定向 5 文件 **34/34** 通过；**3/3** 变异验证（移除 `PENDING_CONFLICT` 白名单、跳过审批前检查、移除 `closeAfterReview && !confirmed` 守卫）全部精准捕获并还原。全量 `npm test` **392 文件 / 5,570 项 / 167 suites（5,569 通过、0 失败、1 跳过、0 取消）**；`typecheck:next`、`verify:ipc` **559/559**、`verify:arch` **413 文件 0 违规**、`build:next`（`main-Cmu2wC6E.js`）+ `verify-next-build`、`src-tauri` **1,105 通过 / 0 失败 / 27 忽略**、`automation-framework` **95 通过 / 0 失败 / 13 忽略**、`run_offline.sh` **1,093/1,093**、`git diff --check` 均通过。当前 shell 未设置 `OPENLUMIND_INDEPENDENCE_RULES`，本轮未重跑 `verify:independence`。
+- **遗留**：隔离包 `00f4ef2d` 为修改前产物，P0-1/P0-2 需在后续重编新签名隔离候选后完成实机复验。
+
+## 24. 2026-12-24 R07 P0-3 过期审批、磁盘 YAML 变更作废与并发保护
+
+用户已确认语义：**磁盘 YAML 修改或删除即作废旧确认与内存快照并提示重新加载**。本轮按该语义完成 P0-3 源码修复、专项测试与三项变异验证。未改动 Rust 代码，未重编隔离候选 `parity-20261224-p0-00f4ef2d`，未安装、未提交 Git，正式门禁保持 `pending`。
+
+- **磁盘 YAML 与内存草稿双点校验**：`workflowLoader.ts` 新增 `verifyWorkflowSourceFile` 逐字节校验磁盘内容与加载快照，修改、删除或读取失败均返回 `WORKFLOW_SOURCE_CHANGED`；`workflowApproval.ts` 在顶层审批前与 `beforeDispatch` 分发前（登记运行级授权前）双点校验 `getCurrentScript` 与 `sourceFile`，阻断未批准新内容与旧快照执行。
+- **等待审批宿主取消与上下文漂移复核**：`workflowRunRegistry.ts` 新增独立 `pendingPreparations` 与 `trackPreparation` 随 `cancelAll` 立即中止等待审批弹窗（不计入 `size()`）；`workflowPanelRunPreparation.ts` 通过 `prepController` 监听外部与宿主取消并透传 `getRunContext`、`sourceFile`、`getCurrentScript`（`bootstrap.ts` 仅增 2 行至 1,195 行，`App.tsx` 保持 1,199 行未动）。
+- **面板重新加载提示与旧轮归属隔离**：`WorkflowPanel.tsx` 绑定加载时源文件快照，新增 `WORKFLOW_SOURCE_CHANGED` 告警与「重新加载」按钮（仅重读最新 YAML 不自动执行）；新增 `runGenerationRef` 与同步 `abortRef.current` 防双击和旧轮晚到回调污染新轮状态。
+- **验证与变异**：新增 `product/app/test/next-workflow-expired-approval.test.mjs`，扩充 `next-workflow-run-registry.test.mjs`。P0-3 定向 7 文件 **33/33** 通过；**3/3** 变异验证（跳过 `verifySourceUnchanged("dispatch")`、跳过 `cancelAll` 中 `pendingPreparations`、移除 `workflowPanelRunPreparation` 的 `getRunContext` 透传）均捕获并还原。全量 `npm test` **393 文件 / 5,576 项 / 167 suites（5,575 通过、0 失败、1 跳过、0 取消）**；`typecheck:next`、`verify:ipc` **559/559**、`verify:arch` **413 文件 / 0 违规**、`build:next`（`main-CNOKHe8-.js`）+ `verify-next-build`、`run_offline.sh` **1,093/1,093**、`git diff --check` 均通过。本轮未修改 Rust 代码（沿用上轮 `src-tauri` 1,105 / `automation-framework` 95），未设置 `OPENLUMIND_INDEPENDENCE_RULES` 未重跑 `verify:independence`。
+- **遗留**：隔离包 `00f4ef2d` 未包含 P0-1/P0-2/P0-3 修复，待继续完成 A2 七动作/取消恢复/真人审批准备后重编新签名隔离候选复验。
+
+## 25. 2026-12-24 R07 第二批 P0-4/P0-5/P0-6 源码核查补齐与单测/变异验证
+
+本轮按 [r07-p0-followup.md](../frontend-next/r07-p0-followup.md) 完成第二批 **P0-4（A2 `test_flow` 七动作）**、**P0-5（取消与异常恢复）** 与 **P0-6（人工审批体验）** 源码补齐、缺陷修复、专项单测与三项变异验证。未改动 Rust 源码，未重编隔离候选 `parity-20261224-p0-00f4ef2d`，未安装、未提交 Git，正式门禁保持 `pending`。
+
+- **P0-6 人工审批体验与来源区分**：`approvalContext.ts` 扩展 `ApprovalInitiator` 与可选 `readTargets`、`authorizationScope`、`sandboxSummary`、`networkSummary`、`consequenceSummary`；`workflowApproval.ts`、`workflowPanelRunPreparation.ts`、`workflowToolGuard.ts`、`testFlowApproval.ts` 与 `bootstrap.ts` 全链路标记真实发起方（面板顶层与无 `parentOperationId` 的二次步骤弹窗绝不误标 Agent）；`ApprovalDialog.tsx` 新增 `resolveApprovalInitiator` 与 `formatApprovalInitiator`，动态渲染来源徽标与描述文案（面板不含 Agent）、读写路径分离、沙箱/网络权限、拒绝与中断后果说明、长命令折叠/展开（默认保留 `max-h-48 overflow-auto`），默认聚焦「拒绝 (Esc)」并通过 `onCloseAutoFocus` + `useEffect` 兜底归还焦点至触发元素（`features/chat/ui/index.ts` 补齐导出）。
+- **P0-4 `test_flow` 七动作回执与面板接线**：`TestFlowPanelSection.tsx` 在 `run_all` 子项补齐清理状态徽标、`cancelledSteps`、`firstFailure`、`cleanupError`/残留路径、`cleanupGuidance`，导出 `TestFlowResultDetails` 并增加 `runGenerationRef` 旧轮回调隔离；`testFlowService.ts` 的 `run_all` `content` 保留原前缀并在末尾追加清理失败（未清理+残留路径）与首个失败；`testFlowResultAdapter.ts` 的 `reportFromSuite` 要求零取消、零未运行且子项无清理失败/取消；`testFlowPanelRunner.ts` 接入 `getRunContext`、`trackPendingAbort`、`authorize` 第 4 参 `runContext` 与局部 `prepController`，传入 `initiator: "test-flow-panel"`。
+- **P0-5 取消恢复与真实缺口修复**：`bootstrap.ts` 接通 `testFlowPanelExecutor` 取消追踪并在 `session:selected` 与 `onDispose` 补充 `testFlowHost?.abortAll()`（净减 9 行至 **1,186 / 1,200**，`App.tsx` 保持 1,199 行未动）；`WorkflowPanel.tsx` 扩展 `review` 告警（`RESULT_UNKNOWN` + 运行 ID + 「打开工作流核查」按钮）并导出 `buildRuntimeAlert`；修复在测试中抓到的真实源码缺口——`workflowJournal.ts` 的 `createDurableWorkflowJournalPort.recoverPending()` 原先无条件 `if (entry.receipt) continue;`，忽略了带 `resultUnknown`/`recheckRequired`/未知 `mutated` 的未决收据，现改为按 `state: "unknown"` 返回并带 `journalRunId`（初版误判不存在的 `verification === "unknown"`，已由 `audit-next-ipc` TS2367 捕获并移除）。
+- **验证与变异**：新增 `product/app/test/next-p0-batch2-approval-ux.test.mjs`（5 项）与 `product/app/test/next-p0-batch2-testflow-and-cancel.test.mjs`（6 项），联合日志加固/冲突测试 **33/33** 全绿，前序既有 9 文件 **95/95** 全绿；**3/3** 定向变异验证（`reportFromSuite` 退回旧判定、`recoverPending` 忽略未决收据、`ApprovalDialog` 硬编码 Agent 文案）均命中必红并还原转绿。全量 `npm test` **395 文件 / 5,587 项 / 167 suites（5,586 通过、0 失败、1 跳过、0 取消）**；`typecheck:next`、`verify:ipc` **559/559**、`verify:arch` **413 文件 / 0 违规**、`build:next`（`main-BOiQINGE.js`）+ `verify-next-build`、`run_offline.sh` **1,093/1,093**、`git diff --check` 均通过；Rust 实跑 `cargo test --locked --lib tasks::` **50 通过 / 0 失败 / 1 忽略**（本次未改 Rust 源码，全量沿用 1,105 / `automation-framework` 95）。当前 shell 未设 `OPENLUMIND_INDEPENDENCE_RULES`，未重跑 `verify:independence`。
+- **遗留**：隔离包 `00f4ef2d` 早于 P0-1–P0-6 修改；本机无 jsdom，真实 Radix DOM 焦点待新签名隔离候选实机真人签收时确认；Linux（P0-7）、跨根硬链接及 R08 同包全量验收待执行。
+
+## 26. 2026-12-24 新签名隔离候选 `parity-20261224-p0b2-188709eb` 桌面复验与缺陷检出
+
+- **构建、签名与独立性扫描**：基于 `HEAD=999de6d4`、`tree_files=4825`、`tree_sha256=188709eb…`、`diff_sha256=65912881…` 隔离副本打包并归档至 `product/app/target-next/parity-20261224-p0b2-188709eb/OpenLumind Next.app`；`Identifier=ai.openlumind.next`、`Authority=Lumind Local Signing`、`codesign --verify --deep --strict` 通过（`valid on disk`、`satisfies its Designated Requirement`）；`openlumind-brain` 统计 `track=next`、`files=1458`、`tools=92`、`skills=116`、`chunks=510`；`phase=source` PASS（0 blocking），规范路径下显式传入复用 `dd9d03252a2fb245/out/tauri-codegen-assets` 补跑 `phase=bundle` PASS（0 blocking、`compressed-verified-asset: 3`、0 broken/cyclic）。未修改 `build_next_app.sh` 或产品代码，记录脚本两处小瑕疵（① `ROOT` 的 `pwd` 未加 `-P` 致 macOS `/var` 软链失配；② 增量复用 `tauri-codegen-assets` 时 `newest >= BUILD_START_MS` 漏传 `--codegen-assets-dir`）。
+- **P0-1 ~ P0-6 原生桌面复验（独立 `RUN_ROOT=/private/tmp/openlumind-next-p0b2-e2e-3m7l46tt`，本机 `127.0.0.1:3425` `auto/deepseek-v4.1-flash`）**：
+  - **原四项 P0 专项回归（PASS）**：零会话 `0→1` 无 `SESSION_NOT_SAVED`；面板首跑 `wf_fea2ef8d`（gen 1，变更报 `out/dispatch.log、out/count.txt`、`same.txt` 未动）、同会话复跑 `wf_7c2d787a`（gen 2，变更报 `out/dispatch.log`）、Agent 同 YAML `wf_6b626351`（gen 3，`dispatch.log="xxx"`、`count.txt` 重建）；`p0-crash` 主进程 `SIGKILL` 四次采样 `alive_counts=[0,0,0,0]` 无迟写；`p0-before` `not_applied` 收束 `change_rev=0`。
+  - **P0-1 / P0-2（PASS）**：`p0-crash` 冷启动后，同会话面板、新会话面板、Agent 三入口全部 `approval_shown=false`、精准报 `WORKFLOW_JOURNAL_PENDING_CONFLICT`（无 `WORKFLOW_JOURNAL_UNAVAILABLE`）、冲突期 `runs 4→4` 零写入；点「打开工作流核查」焦点落核查卡片 `AXGroup`；首点「已核实有变更」不解锁（`change_rev=0`），二次确认收敛为 `incomplete / USER_REVIEWED / verified_applied / change_rev=1`；显式重跑 `wf_7f86b467`（`change_rev=2`）成功，再冷重启无核查卡片、零重放。
+  - **P0-3（PASS）**：审批等待期改写 A→B 与删除 YAML 均拦截返回 `WORKFLOW_SOURCE_CHANGED` 且零写入，点「重新加载」不自动执行；切会话测试中 Radix 模态审批框隔离了底层「新建对话」按钮（`Cmd+N` 未绑定新建对话），未发生绕过与写入。
+  - **P0-4（🟡 部分通过，检出 1 项真实缺陷）**：空目录 `run_all`（`TEST_FLOW_NO_FLOWS`）、`save`（新建/重名拒 `TEST_FLOW_ALREADY_EXISTS`/勾选覆盖）、`list`/`show`（0 审批）、`run`（通过/失败均 0 残留）、混合 `run_all`（`corrupt.json`+`fail`+`pass`、`passed=1, failed=2`、0 残留）、`remove`（移入回收站含恢复提示）、`p0-testflow-b` 跨项目隔离全通过；**真实缺陷**：`baseline` 审批通过后 `.openlumind/flows/.baselines/base-flow/step-1.json` 已真实写入（约 **10 MB**），但回读校验与 `readBaseline`（`testFlowStore.ts:346,412`、`testFlowService.ts:358,571,647`）走编辑器 `read_text_file`（`files.rs:11,1392`，5 MB 硬上限）报 `TEST_FLOW_STORAGE_ERROR`（假失败且阻断后续比对/覆盖）。
+  - **P0-5（PASS）**：Workflow 审批按 Esc 拒（零写入、`runs 6→6`）；Workflow 运行中取消（`alive_counts=[0,0,0,0]`、`late/after` 无、`RESULT_UNKNOWN` + 核查入口）；`test_flow` 审批拒；慢 shell 取消回执 `TEST_FLOW_CANCELLED`（`0/2 通过，1 未运行，1 取消；临时目录已清理`、`alive_counts=[0,0,0,0]`、`residual_tmp_dirs=[]`）。（注：`axdrive key 53 --front` 未穿透 WKWebView，改用 `osascript System Events key code 53` 实测 Esc 即关弹窗。）
+  - **P0-6（🟡 客观取证完成，真人签收待 lumind 亲自确认）**：四类独立 AX 快照准确区分（`Workflow 面板` 顶层+二次步骤无 Agent、`测试流面板 (test_flow)` 无 Agent、`Agent 会话`）；初始焦点均落 `AXButton「拒绝 (Esc)」`；长命令默认折叠、点「展开完整命令」切换为「收起」并显示 27 段尾部；真实 Esc 关闭零写入。（注：AX/点击触发后 Esc 焦点落回 `AXWebArea OpenLumind`，待真人以 `Tab+Enter` 键盘路径实测确认；`01-initial-collapsed.png` 目标路径下方多一行 `-` 占位符；冷启动打开项目或切会话后 `WorkflowPanel` 需点一次「刷新」才加载 YAML 列表。）
+- **证据与收尾**：510 份证据（69.5 MB）已归档至 `product/app/target-next/parity-20261224-p0b2-188709eb/evidence/` 并经 `evidence_manifest.py --verify` 校验通过（`manifest_sha256=04b8b6c1…`）；临时构建目录已清理（保留候选目录与 `RUN_ROOT` 供真人验收）；停机后 `18787/13037/18630` 全释放，真实 HOME 仅产生系统文件面板偏好 `ai.openlumind.next.plist`（4 键无业务数据），已备份移出并确认 `home-restored.json` 全洁净。正式门禁 `next_acceptance.txt` 保持 `pending`，未安装、未提交 Git。

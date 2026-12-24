@@ -6,13 +6,13 @@ source_of_truth: design/status/current.json
 
 # OpenLumind 项目进度与下一阶段开发验收书
 
-**阶段结论**　纯源码 Next 已能在隔离 Mac 应用中完成配置模型、对话、审批、改代码、跑测试、联网搜索和重启续用。**可以开始原生桌面专项验收，整机复刻尚未通过，正式发布继续阻断。** 下一批先解决两个会影响用户判断的问题——谁批准了工作流里的操作，以及执行失败后界面能否如实说明留下了什么。
+**阶段更新**　签名隔离候选 `parity-20261224-p0-00f4ef2d` 含未提交改动。macOS 原生桌面通过默认会话落盘、双入口文件证据、运行 ID 与 journal 终态对账、强杀回收与冷启动核查四项专项。整机复刻与正式发布仍未放行。当前排期和证据见[四项 P0 复验与下一阶段计划](r07-p0-followup.md)。
 
-本文供开发、测试和产品评审使用。第 1 节为截至核对日的事实，第 2 节起为建议排期和可执行要求。R00–R08、S01–S18 沿用[原版复刻方案](original-app-parity.md)。[桌面需求草案](next-requirements.md)另有同名 R 编号，本文只按其业务场景引用。产品范围遵循[产品合同](../../PRODUCT.md)、[界面计划](ui-refactor-plan.md)和[阶段检查单](phase-checklists.md)。本稿不变更既定架构、权限或发布状态。
+本文供开发、测试和产品评审使用。第 1 节为立项时的历史基线（d8b3f43b），第 2 节起为建议排期和可执行要求。R00–R08、S01–S18 沿用[原版复刻方案](original-app-parity.md)。[桌面需求草案](next-requirements.md)另有同名 R 编号，本文只按其业务场景引用。产品范围遵循[产品合同](../../PRODUCT.md)、[界面计划](ui-refactor-plan.md)和[阶段检查单](phase-checklists.md)。本稿不变更既定架构、权限或发布状态。
 
-## 1. 总体进度与证据边界
+## 1. 立项时的总体进度与证据边界（R06 基线）
 
-### 1.1 当前可以交付什么
+### 1.1 立项时的交付范围
 
 | 工作面 | 已完成且有依据 | 距离验收还差什么 |
 |---|---|---|
@@ -42,7 +42,7 @@ source_of_truth: design/status/current.json
 
 ## 2. 排期、依赖和交付物
 
-**建议第一批只接 A1、A2、N1、N2，并同步准备对照基准。** A1 先让面板与 Agent 共享权限判断，A2 再接结果与清理。N1、N2 可用现有候选先复现，发现失败后再改对应代码。缺原版画面时持续推进本地功能和故障验证。
+**原计划第一批接 A1、A2、N1、N2，并同步准备对照基准。** A1 先让面板与 Agent 共享权限判断，A2 再接结果与清理。N1、N2 可用现有候选先复现，发现失败后再改对应代码。缺原版画面时持续推进本地功能和故障验证。
 
 本阶段共 18 张工单。建议将 A1–A4、N1–N7 共 11 张列为 P0，阻断扩大试用评审。B1–B6、N8 共 7 张列为 P1，纳入整机复刻验收。优先级用于安排开发顺序，任一工单触发第 6 节暂停条件都立即按 P0 处理。工单编号仅在本文内使用，R06 旧表编号以原表为准。
 
@@ -61,7 +61,7 @@ source_of_truth: design/status/current.json
 
 ### A1 · P0 · 同一工作流从面板和 Agent 发起时受同一套审批约束
 
-**已定位的接线差异。** [bootstrap.ts](../../product/app/src-next/app/bootstrap.ts) 把面板步骤直接接到 `desktopToolDispatch`，[toolLoop.ts](../../product/app/src-next/features/agent/toolLoop.ts) 承担的模式检查、审批和记账不能据此推定已执行。`check` 也可能转成命令或网络请求，不能按步骤名字放行。
+**接线进度**　面板与 Agent 已共用生产执行链，双入口的正常写入及运行对账已实测。继续验证模式、委派、审批过期和越界预检。`check` 也可能转成命令或网络请求，不能按步骤名字放行。
 
 **开发要求**
 
@@ -79,7 +79,7 @@ source_of_truth: design/status/current.json
 
 ### A2 · P0 · 测试流可保存、可复跑、清理结果可信
 
-[运行器](../../product/app/src-next/features/workflow/testFlowRunner.ts) 在清理抛错时仍设置 `cleanupExecuted=true`，并单列 `cleanupError`。[面板](../../product/app/src-next/features/workflow/WorkflowPanel.tsx) 仅凭前者显示“临时目录已清理”。目前 `App.tsx` 尚未传入 `testFlowResult`。这是接线前发现的误报风险，尚无桌面误报实测。
+**当前进度**　七动作已有工作树实现。按下表核对真实桌面行为，尤其要将清理尝试、清理成功与残留目录区分展示。四项 P0 复验未覆盖 A2 全部动作。
 
 | 动作 / 用例 | 开发要求与边界 | 可复验结果 |
 |---|---|---|

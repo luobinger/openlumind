@@ -19,3 +19,4 @@
 | [ADR-007](ADR-007_agent-run-evidence.md) | Agent 运行证据、取消与中断恢复 | active | 候选分支按修订验收，回退后在原目录重跑原检查。提交、推送、PR 操作、保留工作树的退出、存技能只记日记，不作废证据。取消后核对在途操作，副作用未知时暂停写入、不自动重放。旧循环仍驱动模型轮次 |
 | [ADR-008](ADR-008_macos-native-window-material.md) | macOS 原生窗口透明与宿主回执门控 | active | 仅 macOS 主窗口代码开启 `transparent` + `Effect::Sidebar`，只改 `NSVisualEffectView` 外观不碰 `NSWindow`，前端获正回执且未降透才开启透明外框，内容区/浮层/预览/壁纸/旧版保持实底 |
 | [ADR-009](ADR-009_pure-source-frontend-microkernel.md) | 纯源码 React 19 + 微内核前端替代补丁链 | active | 在 `product/app/src-next/` 建立 React 19 + TS 6 + Vite 8 微内核纯源码双轨，强制四层单向依赖、5 大注册表、AST 边界门禁与 556 条 IPC 强类型契约，Phase 4 切流后归档旧补丁链 |
+| [ADR-010](ADR-010_main-parity-noncommercial-ui.md) | 以 main 实机 1:1 复刻非商业 UI | active | 锁定 `main@6dc2a70e` 实机窗口为唯一外观基准，纯源码 React 重构壳层/设置/模型/对话并排除全部账号与商业入口，保留审批与凭据安全红线 |

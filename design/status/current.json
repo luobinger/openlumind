@@ -22,16 +22,141 @@
   "data_backup_dir": "~/openlumind-backups/pre-cutover-20261219-075448",
   "rollback_backup": "~/Applications/OpenLumind.app.bak-20261219-080104",
   "latest_session_log": "design/status/session_log_2026-12-21_独立化收口_隔离包构建与扫描门禁全链对齐.md",
-  "latest_session_title": "2026-12-24 R06 扩展、自动化与远程集成源码、隔离包及真实模型双布局 E2E 收口",
+  "latest_session_title": "2026-12-24 新签名隔离候选 parity-20261224-p0b2-188709eb 完成 P0-1~P0-6 桌面复验（检出 baseline >5MB 缺陷，P0-6 待真人签收）",
   "source_branch": "feat/frontend-pure-source",
   "active_worktree_branch": "feat/frontend-pure-source",
   "active_worktree_base_commit": "bb9be30c",
   "source_base_commit": "802732af",
-  "latest_code_commit": "e9c255c1e0d0a0b58bd9c12b833b70ee407411b5",
-  "status_closeout_commit": "R06 源码修复提交于 feat/frontend-pure-source（e9c255c1），未推送；已从该提交干净副本全量重编隔离包并完成真实模型双布局 E2E；本轮收口文档已更新但未提交 Git。",
+  "latest_code_commit": "bcc151ab4eb4786454e849913f24cdc421c5ed7c",
+  "status_closeout_commit": "开发验收书与索引已提交为 999de6d4，最近产品代码提交 e9c255c1。A1/A2、P0 修复与复验记录未提交。",
+  "working_tree_2026_12_24": {
+    "status": "in_progress_uncommitted",
+    "head_commit": "999de6d4b9ff8e487d24ea22e1f6293cec3d6c1e",
+    "docs_commit": "999de6d4b9ff8e487d24ea22e1f6293cec3d6c1e",
+    "docs_commit_title": "docs(next): add R07-R08 development and acceptance plan",
+    "code_base_commit": "e9c255c1e0d0a0b58bd9c12b833b70ee407411b5",
+    "pre_fix_candidate": {
+      "id": "parity-20261224-r07-620b4294",
+      "verdict": "not_accepted",
+      "passed": 6,
+      "failed": 9,
+      "blocked": 1
+    },
+    "implemented": [
+      "P0：默认会话与 Workflow begin 事务落盘，按 wf_ 运行标识对账并 finish，writeTargets 前后取证，Unix 进程组监护，工作区级冷启动核查与跨会话阻断",
+      "A1：面板与 Agent workflow 共用生产执行链；冻结 mode、sessionId、workspaceRoot、agentTeam 与 securityPolicy，真实分发前复核上下文与策略漂移；命令、URL、路径、委派权限、出网与审批统一裁决",
+      "A1：声明式 workflow(script, args) 接通真实步骤分发与回执；字段白名单和 scope/isolation fail-closed；审批展示冻结快照并在分发前复核，旧批准失效；真实分发后的异常与取消收敛为 RESULT_UNKNOWN，持久化 intent/receipt，恢复时不自动重放",
+      "A1：子代理在只读或权限边界检查前即拒绝 workflow/test_flow；被新轮替代的旧轮不再污染当前轮账本，用户主动停止当前轮仍保留未知副作用阻断",
+      "A2：test_flow 的 save/list/show/run/run_all/baseline/remove 七动作已接入，人工审批前冻结流程、基准、批量列表和 URL，执行前复核漂移并只执行冻结快照；审批等待中取消或卸载无 journal、无登记、无步骤执行；清理失败不再显示为已清理",
+      "R07 底座：Linux bwrap 启动器改为安全解析、权限校验、OnceLock 初始化并按策略添加断网参数；macOS Seatbelt 逻辑保留",
+      "P0-1（源码与单测已完成，待新隔离候选复验）：workflowJournal.ts 收敛为已知 Rust agent_runtime 错误码白名单，resolveWorkflowJournalRpcCode 准确识别裸码与 IPC 包装并移除任意大写裸码拼接；区分存储故障与 PENDING_CONFLICT，begin/intent 冲突时尽力反查 recover_workspace 带出原运行标识 wf_*；零步骤 attempted 且已有 WORKFLOW_JOURNAL_ 码时 finish 异常不覆写为 RESULT_UNKNOWN",
+      "P0-2（源码与单测已完成，待新隔离候选复验）：双入口（面板 createWorkflowPanelRunPreparer + Agent prepareWorkflowApproval）在顶层审批前与 beforeDispatch 登记运行级授权前统一接入 checkWorkflowWorkspacePending；journal.rs 的 reconcile_step 拒绝 closeAfterReview=true 且 confirmed!=true（PROTOCOL_MISMATCH）；WorkflowPanel.tsx 与 WorkflowRecovery.tsx 区分冲突与存储故障展示并接入聚焦核查按钮（常规窗口聚焦不抢焦点）",
+      "P0-3（源码与单测已完成，待新隔离候选复验）：按用户拍板语义实现磁盘 YAML 修改或删除即作废旧确认与内存快照并提示重新加载；workflowLoader.ts 新增 verifyWorkflowSourceFile，workflowApproval.ts 在审批前与 beforeDispatch 双点校验磁盘 YAML 与内存脚本；workflowRunRegistry.ts 新增 trackPreparation 随切项目/切会话立即中止等待审批弹窗（不计入 size()）；workflowPanelRunPreparation.ts 透传 getRunContext、sourceFile、getCurrentScript 并经 prepController 响应宿主取消；WorkflowPanel.tsx 展示 WORKFLOW_SOURCE_CHANGED 与「重新加载」按钮并用 runGenerationRef 隔离旧轮回调",
+      "P0-4（源码与单测已完成，待新隔离候选实机验收）：TestFlowPanelSection.tsx 在 run_all 子项补齐清理状态徽标、cancelledSteps、firstFailure、cleanupError/残留路径与 cleanupGuidance，导出 TestFlowResultDetails 并增加 runGenerationRef 旧轮隔离；testFlowService.ts 的 run_all content 追加清理失败与首个失败；testFlowResultAdapter.ts 修正 reportFromSuite 的 reportComplete；testFlowPanelRunner.ts 接入 getRunContext、trackPendingAbort、runContext 透传与 initiator=test-flow-panel",
+      "P0-5（源码与单测已完成，待新隔离候选实机复验）：bootstrap.ts 接通 testFlowPanelExecutor 取消追踪并于 session:selected 与 onDispose 补充 testFlowHost.abortAll()；WorkflowPanel.tsx 新增 RESULT_UNKNOWN 核查提醒（review + 打开工作流核查）并导出 buildRuntimeAlert；修复 workflowJournal.ts 的 createDurableWorkflowJournalPort.recoverPending() 忽略未决 resultUnknown/recheckRequired/未知 mutated 收据缺陷（改为 state=unknown 并带 journalRunId 防止同 runId 重启重放）",
+      "P0-6（源码与单测已完成，待新隔离候选真人签收）：approvalContext.ts 新增 ApprovalInitiator 与可选 readTargets、authorizationScope、sandboxSummary、networkSummary、consequenceSummary；workflowApproval.ts、workflowPanelRunPreparation.ts、workflowToolGuard.ts、testFlowApproval.ts 与 bootstrap.ts 区分面板与 Agent 发起方（含无 parentOperationId 的二次步骤审批）；ApprovalDialog.tsx 动态渲染来源徽标与描述（面板不含 Agent）、读写分离、沙箱/网络/后果说明、长命令折叠展开（默认保留 max-h-48 overflow-auto）、默认聚焦拒绝与关闭/Esc/外部取消归还焦点"
+    ],
+    "incomplete": [
+      "四项 P0 专项通过（基于本轮 P0-1~P0-6 修改前构建的隔离候选 00f4ef2d），P0-1~P0-6 修复尚未重编隔离候选复验；未复跑全部 16 组和 R08 同包矩阵，R07–R08 仍未通过",
+      "取消恢复实机验证、A2 七动作实机验收与真人审批体验签收（含真实 Radix DOM 焦点确认）待完成",
+      "成功命令若未返回步骤级变更证据，会保守收敛为 RESULT_UNKNOWN；外层副作用分发异常按 mutated=true 保守处理，可能要求核查实际未落盘的动作；明确结构化回退继续重验，未知副作用不自动重放",
+      "Linux bwrap 仅完成隔离 cfg 编译与单测，未在 Linux 实机运行；跨根预存硬链接边界未根治",
+      "R07 原生桌面与异常恢复、R08 同候选整体验收及未决功能范围仍未完成"
+    ],
+    "tool_contract": {
+      "catalog": 92,
+      "complete": 25,
+      "partial": 25,
+      "missing": 42,
+      "agent_advertised_without_interactive_host": 47,
+      "agent_advertised_with_interactive_host": 48,
+      "plan_advertised": 25,
+      "ask_advertised": 0,
+      "loadable": 0
+    },
+    "verification": {
+      "npm_test": "395 files / 5587 tests / 167 suites: 5586 passed, 0 failed, 1 skipped, 0 cancelled",
+      "p0_1_p0_2_targeted": "5 files / 34 passed / 0 failed; 3/3 mutations caught and restored (prior round)",
+      "p0_3_targeted": "7 files / 33 passed / 0 failed; 3/3 mutations caught and restored (prior round)",
+      "p0_4_p0_5_p0_6_targeted": "2 new files (11 tests) + 2 journal/conflict suites = 33 passed / 0 failed; prior 9 related files = 95 passed / 0 failed; 3/3 mutations caught and restored",
+      "typecheck_next": "PASS",
+      "verify_ipc": "559/559",
+      "verify_arch": "413 files / 0 violations; architecture maximum 1200 lines (bootstrap.ts 1186, App.tsx 1199)",
+      "build_next": "PASS; verify-next-build PASS; latest entry asset main-BOiQINGE.js",
+      "src_tauri_rust": "tasks:: 50 passed / 0 failed / 1 ignored (rerun; no Rust edits in P0-4/5/6); full suite 1105 passed / 0 failed / 27 ignored from prior round",
+      "automation_framework_rust": "95 passed / 0 failed / 13 ignored (not rerun in P0-4/5/6 round; no Rust edits)",
+      "run_offline": "105 files / 1074 Python + 19 Node = 1093/1093 ALL GREEN",
+      "verify_independence_this_round": "not run (OPENLUMIND_INDEPENDENCE_RULES not set in current shell)",
+      "source_independence_standard": "prior baseline rc=1 (not rerun in P0-1/P0-2 round); 8477 files / 1343106313 bytes scanned: 70 blocking, 57 non-blocking, 2 exempted; all 70 blocking findings are existing artifacts under ignored product/app/automation-framework/target/debug; no blocking finding in active business source. rules-v3.json SHA-256 44b661ec18941c456903f89205f9cd429f3fb8425ae2fb041929b6366d9e756f unchanged",
+      "static_business_ipc": "276/559 (49.4%); 2 unresolved calls excluded",
+      "git_diff_check": "PASS"
+    },
+    "p0_candidate": {
+      "id": "parity-20261224-p0-00f4ef2d",
+      "platform": "macOS 27.3 arm64",
+      "includes_uncommitted_changes": true,
+      "build_input_files": 4820,
+      "build_input_manifest_sha256": "00f4ef2d19f83fe74cbfc8dd40c11febc719fe52c3103f5d9ae7c3150308b6c0",
+      "signature": "Lumind Local Signing, desktop deep strict PASS, not notarized",
+      "isolated_source_blocking": 0,
+      "bundle_blocking": 0,
+      "evidence_dir": "product/app/target-next/parity-20261224-p0-00f4ef2d/evidence",
+      "evidence_files": 292,
+      "screenshots": 29,
+      "evidence_manifest_sha256": "21dfcae8d6c1586e0ce43c4d3625f26fa35e2855f461f6027a11a95d6bfc2ad7",
+      "passed_scope": [
+        "default_session_persistence",
+        "panel_agent_write_targets",
+        "run_id_journal_finish",
+        "kill_cold_start_review"
+      ],
+      "driver": "macOS AX by PID",
+      "human_signoff": false,
+      "linux_tested": false,
+      "full_matrix_rerun": false,
+      "bundle_rebuilt_note": "parity-20261224-p0-00f4ef2d predates P0-1~P0-6 source changes; rebuild required before desktop re-verification",
+      "next_plan": "design/frontend-next/r07-p0-followup.md"
+    },
+    "p0b2_candidate": {
+      "id": "parity-20261224-p0b2-188709eb",
+      "platform": "macOS 27.3 arm64",
+      "includes_uncommitted_changes": true,
+      "tree_files": 4825,
+      "tree_sha256": "188709ebd255ee39d32a6df46986f8979f60c7165ddcbfa651c3e8d64d7fc856",
+      "diff_sha256": "659128818c8f81745408ee52196c498045ad7f518e7369dea960461db5c2921f",
+      "rules_sha256": "44b661ec18941c456903f89205f9cd429f3fb8425ae2fb041929b6366d9e756f",
+      "signature": "Lumind Local Signing, codesign --verify --deep --strict PASS, not notarized",
+      "phase_source": "PASS (0 blocking)",
+      "phase_bundle": "PASS (0 blocking, explicit --codegen-assets-dir dd9d03252a2fb245)",
+      "evidence_dir": "product/app/target-next/parity-20261224-p0b2-188709eb/evidence",
+      "evidence_files": 510,
+      "evidence_manifest_sha256": "04b8b6c19641c32ae6d41969a5aa40923dee2f8eb5a4472bcad5c2f287e3b0ba",
+      "results": {
+        "regression_dual_and_crash": "PASS",
+        "p0_1_pending_conflict_code": "PASS",
+        "p0_2_pre_approval_check": "PASS",
+        "p0_3_approval_invalidation": "PASS",
+        "p0_4_test_flow_seven_actions": "PARTIAL (6 actions + cross-project isolation PASS; baseline >5MB Retina PNG fails read_text_file 5MB cap after writing 10MB file)",
+        "p0_5_cancel_and_recovery": "PASS",
+        "p0_6_approval_ux": "OBJECTIVE_EVIDENCE_READY_HUMAN_SIGNOFF_PENDING",
+        "p0_7_linux": "pending"
+      },
+      "human_signoff": false,
+      "linux_tested": false,
+      "home_guard_restored_clean": true,
+      "build_script_issues_observed": [
+        "ROOT uses pwd without -P (macOS /var symlink mismatch)",
+        "CODEGEN_ASSETS_DIR filter (newest >= BUILD_START_MS) skipped reused dd9d03252a2fb245/out/tauri-codegen-assets"
+      ]
+    },
+    "bundle_rebuilt": true,
+    "desktop_accepted": false,
+    "release_gate": "pending",
+    "note": "本对象只记录工作树事实；实现代码未提交，不得据此宣布 A1/A2 或 R07–R08 完成。"
+  },
   "head_policy": "当前开发主线为 feat/frontend-pure-source（备份推送至 origin/feat/frontend-pure-source）；dev/origin/dev 维持 b46392ec，main/origin/main 维持冻结 6dc2a70e；正式验收标记 product/scripts/next_acceptance.txt 维持 pending（rc=6）。",
-  "source_delivery": "R06 源码提交 e9c255c1 已完成 R01 分组倍率与 MCP/REA/SSH/Proxy 修复；隔离包 parity-20261223-e9c255c1 已从干净副本全量重编并通过签名与包级扫描，并于 2026-12-24 完成真实模型双布局 E2E（ROOT=/private/tmp/openlumind-next-r06-e2e-zzRxLX，证据清单 SHA-256 c78a48a7ff8cd206f4d8ab97d8cb4fd0432de9f5e1824f6b0c00746c2d9c6e3f）。此前已完成纯源码 Next 前端切链、UI U1–U5、R01–R05 清点与修复及多批隔离包验证；原版外观对照仍未验收，未重装正式版。",
-  "source_vs_installed": "最新源码 e9c255c1 含 R01 分组倍率与 R06 MCP CAS/原子写/并发重放、REA 统一锁序与事务回滚、SSH argv 白名单、Proxy 代次/停止回读/fail-closed 解析；已从该提交干净副本重编隔离包 product/app/target-next/parity-20261223-e9c255c1/OpenLumind Next.app（79M、deep strict 验签通过、包级独立性扫描 0 阻断），真实模型双布局 E2E 已通过；真实 MCP/扩展进程、SSH 主机、系统代理恢复和日常正式版外观对照尚未验收。旧包 73c4aaa6、ffa4e6e8 保留；正式包 83258131 本机常用路径未检出；正式门禁 pending。",
+  "source_delivery": "R07–R08 开发验收书与索引已提交为 999de6d4；A1/A2 修复前隔离候选未通过实机验收。P0 修复仍在工作树，已重建隔离候选并通过四项专项复验，未提交、未推送。R06 源码提交 e9c255c1 的隔离包 parity-20261223-e9c255c1 已从干净副本全量重编并通过签名与包级扫描，并于 2026-12-24 完成真实模型双布局 E2E（ROOT=/private/tmp/openlumind-next-r06-e2e-zzRxLX，证据清单 SHA-256 c78a48a7ff8cd206f4d8ab97d8cb4fd0432de9f5e1824f6b0c00746c2d9c6e3f）。原版外观对照仍未验收，未重装正式版。",
+  "source_vs_installed": "已提交代码基线 e9c255c1 及隔离包 e9c255c1 已完成 R01/R06 修复和真实模型双布局 E2E；当前工作树在 999de6d4 之上包含未提交的 A1/A2 可信工作流与 test_flow 实现，修复前 R07 隔离候选未通过验收，当前签名隔离候选 00f4ef2d 已通过四项 P0 专项复验，未完成整体验收。正式包记录 83258131 在本机常用路径未检出；旧包 73c4aaa6、ffa4e6e8、e9c255c1 保留；正式门禁 pending。",
   "branch_freeze": {
     "since": "2026-12-15",
     "scope": [
@@ -75,13 +200,13 @@
   "archived_handoff_snapshot": "design/archive/status_snapshots/HANDOFF_pre_slim_2026-12-23.md",
   "latest_verified_measurements": {
     "verified_at": "2026-12-24",
-    "commit": "e9c255c1e0d0a0b58bd9c12b833b70ee407411b5 (R01 group ratios & R06 MCP/REA/SSH/Proxy integrity fixes; isolated bundle rebuilt from a clean copy)",
+    "commit": "working tree on 999de6d4b9ff8e487d24ea22e1f6293cec3d6c1e (A1/A2 source and isolated tests uncommitted); latest committed product code remains e9c255c1e0d0a0b58bd9c12b833b70ee407411b5",
     "targeted_contract_tests": "R06 targeted coverage is recorded in design/frontend-next/r06-runtime-integrations-inventory.md; prior R05 15-file/127-case record is retained in previous_targeted_contract_tests.",
-    "npm_test": "376 files / 5408 tests / 167 suites: 5407 passed / 0 failed / 1 skipped (explicit A-track fixture)",
+    "npm_test": "395 files / 5587 tests / 167 suites: 5586 passed, 0 failed, 1 skipped, 0 cancelled",
     "typecheck_next": "0 errors",
     "verify_ipc": "559/559 (77 modules, 0 cycles, 0 drift)",
-    "verify_arch": "373 files / 0 violations",
-    "build_next": "OK main-0QhEJTtn.js (verify-next-build OK); isolated bundle rebuilt from clean e9c255c1 copy",
+    "verify_arch": "413 files / 0 violations; architecture maximum 1200 lines",
+    "build_next": "PASS; verify-next-build PASS; latest entry asset main-BOiQINGE.js",
     "isolated_bundle_ffa4e6e8": {
       "built_from_commit": "eb64ae5e6bcc9f8808315ef722fd833acad74418",
       "bundle_path": "product/app/target-next/parity-20261223-ffa4e6e8/OpenLumind Next.app",
@@ -116,8 +241,8 @@
     "sqlite3_ro_probe": "OK",
     "run_offline": "105 files / 1074 Python + 19 Node = 1093/1093 ALL GREEN (separate optional real-upstream probe skipped)",
     "next_acceptance_gate": "pending; product/scripts/next_acceptance.txt unchanged; formal entry refuses with rc=6",
-    "static_business_ipc": "270/557 (48.5%, audit-next-ipc.mjs current.count)",
-    "tool_contract": "25 complete / 23 partial / 44 missing (total 92, loadable=0)",
+    "static_business_ipc": "276/559 (49.4%, 2 unresolved calls excluded) on the current R07–R08 working tree",
+    "tool_contract": "92 = 25 complete / 25 partial / 42 missing; Agent advertised 47 without interactive host / 48 with interactive host; Plan 25; Ask 0; loadable=0",
     "isolated_bundle_b6752198": {
       "built_from_commit": "130ec439",
       "lumind_ide_sha256": "b675219866b9c77edaeae68a78c72f432adad9ad01a3ae4a94c11663af494493",
@@ -264,12 +389,13 @@
         "remaining_note": "all 4 executables in OpenLumind Next.app have 0 blocking hits; only 6 gitignored repo-root .DS_Store hits remain in main checkout"
       }
     },
-    "targeted_contract_tests_current": "4/4 mutations rejected in separate fixture. Previous targeted_contract_tests retained.",
+    "targeted_contract_tests_current": "R07–R08 focused regression groups on the current working tree: 63/63 + 47/47 + 30/30 + 61/61 passed; these groups overlap the full npm test and are not additional totals.",
+    "historical_custom_model_guard_mutations": "4/4 mutations rejected in separate fixture on 2026-12-21; retained as historical evidence.",
     "previous_targeted_contract_tests": "15 files (next-r05-editor-tools-parity 8 + editor-lsp-dap + workspace-store + search-workflow-tools + terminal-runtime + desktop-terminal-toggle + git-browser-bridge + db-workbench-* + p5-database + p4-lsp-git + ui-p2-fixes + next-ui-phase3 + next-lazy-chunks + ui7d-workbench): 127/127 passed; 3/3 isolated R05 mutations caught (prior R03: 165/165 & 3/3; R04+R02: 21/21 & 3/3; R01+vault: 58/58 & 5/5)",
-    "source_independence": "PASS / 0 blocking (rules-v3.json SHA-256 44b661ec18941c456903f89205f9cd429f3fb8425ae2fb041929b6366d9e756f unchanged)",
-    "src_tauri_rust": "1087 passed / 0 failed / 27 ignored",
+    "source_independence": "Standard invocation rc=1: 8477 files / 1343106313 bytes scanned, 70 blocking / 57 non-blocking / 2 exempted. All 70 blocking findings are existing ignored Cargo target artifacts under product/app/automation-framework/target/debug; active business source has 0 blocking. rules-v3.json SHA-256 44b661ec18941c456903f89205f9cd429f3fb8425ae2fb041929b6366d9e756f unchanged.",
+    "src_tauri_rust": "1105 passed / 0 failed / 27 ignored",
     "rustfmt_check": "not run: rustfmt is absent from the current stable toolchain",
-    "static_business_ipc_scope": "Historical 270/557 measurement retained below; not re-measured for the 559-command R06 contract.",
+    "static_business_ipc_scope": "Current measurement is 276/559 (49.4%, 2 unresolved excluded). Older 270/557 values and per-bundle measurements retained elsewhere in this file are historical snapshots.",
     "isolated_bundle_e9c255c1": {
       "built_from_commit": "e9c255c1e0d0a0b58bd9c12b833b70ee407411b5",
       "build_source": "clean copy of e9c255c1, full rebuild",
@@ -1298,5 +1424,25 @@
         "The first native file-panel stop created ~/Library/Preferences/ai.openlumind.next.plist with only NSNavPanel/NSWindow/WebPrivacy preferences and no business data; it was archived and removed, and future native-panel runs must retain real-HOME before/after comparison"
       ]
     }
+  },
+  "ui_parity_2026_12_24": {
+    "baseline": "main@6dc2a70e8ca07cc82ccf044cbe9f8b25e1e6aa42 (built OpenLumind.app, local identifier ai.openlumind.reference, gateway port 28787)",
+    "decision_adr": "design/decisions/ADR-010_main-parity-noncommercial-ui.md",
+    "noncommercial_rule": "Exclude account/Ultra avatar, official subscription, billing, ads, usage pages and all membership copy from Next UI; user explicitly approved.",
+    "status": "first-pass implemented in src-next; awaiting native visual sign-off",
+    "verification": {
+      "npm_test": "5602 tests: 5601 passed, 0 failed, 1 skipped (exit 0)",
+      "verify_ipc": "559/559",
+      "verify_arch": "418 files / 0 violations",
+      "build_next": "PASS (verify-next-build OK, ModelDialog and ModelManagementSettingsPage split into lazy chunks)",
+      "run_offline": "1093/1093 ALL GREEN",
+      "release_gate": "product/scripts/next_acceptance.txt remains pending (rc=6)"
+    },
+    "legacy_test_contracts_updated": [
+      "design-system-tokens.test.mjs: jade token contract replaced by measured main neutral tokens",
+      "workbench-sidebar.test.mjs: root folder name is lowercase sample (not forced toUpperCase)",
+      "ui7-interaction / audit-AB / audit-BH63: tests skip or drive initial layout picker explicitly and click role=menuitem",
+      "settings locale/group tests updated to main default-expanded flat groups and measured row labels"
+    ]
   }
 }

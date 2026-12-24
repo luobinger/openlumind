@@ -6,6 +6,10 @@ source_of_truth: product/app/src-next/
 
 # OpenLumind 纯源码前端新架构专区（`frontend-next`）
 
+**最新 UI 基准（2026-12-24 用户拍板）**　按 [ADR-010](../decisions/ADR-010_main-parity-noncommercial-ui.md) 以 `main@6dc2a70e` 实机界面为唯一基准 **1:1 复刻所有非商业 UI**（壳层、首启布局选择、设置、按钮、模型弹窗、对话、侧栏），**排除账号、订阅、账单、广告、用量、Ultra 等一切商业化入口**。早期青绿 V3 设计规范与铺满整页的设置页不再是 UI 准绳。
+
+**当前任务**　[四项 P0 复验与下一阶段计划](r07-p0-followup.md)。先修未决冲突误报和审批顺序，再扩大实机回归。
+
 **下一阶段开发入口**　[项目进度与下一阶段开发验收书](r07-r08-development-and-acceptance.md)汇总 R06 之后的实际进度，列出工作流审批、原生桌面和 R08 同包验收的工单、依赖与通过标准。排期为建议稿。
 
 本专区是 OpenLumind 前端纯源码化重构（`product/app/src-next/`，分支 `feat/frontend-pure-source`）的独立权威文档集，配套决策记录见 [ADR-009](../decisions/ADR-009_pure-source-frontend-microkernel.md)。
