@@ -3693,34 +3693,18 @@ fn user_config_path() -> Result<std::path::PathBuf, String> {
 /// 从自有配置文本里摘出服务表。`mcpServers` 是面板写的那个键；`servers` 一并认，
 /// 是因为手写这份文件的人可能照着 VS Code 的写法来，认一下不花什么代价。
 /// 摘出 `disabled` 数组（只保留非空字符串）。不存在或写错类型都回空数组。
+#[cfg(test)]
 fn disabled_subtree(text: &str) -> Value {
-    let Ok(parsed) = serde_json::from_str::<Value>(text) else {
-        return json!([]);
-    };
-    match parsed.get("disabled").and_then(Value::as_array) {
-        Some(items) => Value::Array(
-            items
-                .iter()
-                .filter(|item| item.as_str().is_some_and(|value| !value.trim().is_empty()))
-                .cloned()
-                .collect(),
-        ),
-        None => json!([]),
-    }
+    serde_json::from_str::<Value>(text)
+        .map(|parsed| disabled_from_value(&parsed))
+        .unwrap_or_else(|_| json!([]))
 }
 
+#[cfg(test)]
 fn servers_subtree(text: &str) -> Value {
-    let Ok(parsed) = serde_json::from_str::<Value>(text) else {
-        return json!({});
-    };
-    for key in ["mcpServers", "servers"] {
-        if let Some(map) = parsed.get(key) {
-            if map.is_object() {
-                return map.clone();
-            }
-        }
-    }
-    json!({})
+    serde_json::from_str::<Value>(text)
+        .map(|parsed| servers_from_value(&parsed))
+        .unwrap_or_else(|_| json!({}))
 }
 
 /// 这份文本**解析不了**时的报错原文（解析得了就是 `None`）。
@@ -3730,6 +3714,7 @@ fn servers_subtree(text: &str) -> Value {
 /// 提交的又是从这份投影重建出来的整份文档——于是漏了一个逗号的配置，会在用户在面板里点一下
 /// 之后，被 `{}` 原子替换掉：服务没了，填在里面的 API Key 也没了，全程无提示、不可撤销。
 /// 所以「读不懂」必须作为一个**单独的事实**传到前端，而不是伪装成「空」。
+#[cfg(test)]
 fn config_parse_error(text: &str) -> Option<String> {
     serde_json::from_str::<Value>(text)
         .err()
@@ -3962,9 +3947,36 @@ pub struct McpUserConfig {
     /// 用户在本 IDE 里停用的服务名。这里记的是**仓库自带**的 `.mcp.json` 里那些服务——
     /// 它们跟着 git clone 来，想少加载一个不该去改仓库里的文件，所以停用记在自己这儿。
     disabled: Value,
+    /// 完整原始 JSON 文档（文件存在且合法 JSON 时返回）。供前端与 Agent 工具做无损局部编辑，
+    /// 保留未知顶层字段、`servers` vs `mcpServers` 键名以及其他服务条目里的嵌套元数据。
+    document: Option<Value>,
     /// 文件在、但读不懂时的报错。**「读不懂」和「是空的」必须能分开**——见
     /// `config_parse_error`。面板拿到它就该显示原文并停手，而不是照着一份空投影去保存。
     parse_error: Option<String>,
+}
+
+fn servers_from_value(parsed: &Value) -> Value {
+    for key in ["mcpServers", "servers"] {
+        if let Some(map) = parsed.get(key) {
+            if map.is_object() {
+                return map.clone();
+            }
+        }
+    }
+    json!({})
+}
+
+fn disabled_from_value(parsed: &Value) -> Value {
+    match parsed.get("disabled").and_then(Value::as_array) {
+        Some(items) => Value::Array(
+            items
+                .iter()
+                .filter(|item| item.as_str().is_some_and(|value| !value.trim().is_empty()))
+                .cloned()
+                .collect(),
+        ),
+        None => json!([]),
+    }
 }
 
 /// 本 IDE 自己那份配置的投影。路径作参数的理由和 `save_user_config_at` 一样：只为了能在
@@ -3988,20 +4000,27 @@ where
                 .map_err(|error| format!("MCP config is not valid UTF-8: {error}"))
         })
         .transpose()?;
+    let (document, servers, disabled, parse_error) = match text.as_deref() {
+        None => (None, json!({}), json!([]), None),
+        Some(raw) if raw.trim().is_empty() => (None, json!({}), json!([]), None),
+        Some(raw) => match serde_json::from_str::<Value>(raw) {
+            Ok(parsed) => {
+                let servers = servers_from_value(&parsed);
+                let disabled = disabled_from_value(&parsed);
+                (Some(parsed), servers, disabled, None)
+            }
+            Err(error) => (None, json!({}), json!([]), Some(error.to_string())),
+        },
+    };
     Ok(McpUserConfig {
         path: path.to_string_lossy().into_owned(),
         revision,
-        servers: text
-            .as_deref()
-            .map(servers_subtree)
-            .unwrap_or_else(|| json!({})),
-        disabled: text
-            .as_deref()
-            .map(disabled_subtree)
-            .unwrap_or_else(|| json!([])),
+        servers,
+        disabled,
+        document,
         // 文件**不存在**照旧不算错（下面那段注释说的第一次使用：servers 为空、可写、无报错）。
         // 只有「文件在、但解析不了」才报——那正是空投影会骗人的那一种。
-        parse_error: text.as_deref().and_then(config_parse_error),
+        parse_error,
     })
 }
 
@@ -4161,7 +4180,8 @@ fn save_user_config_locked_at(
             &mut parsed_input,
             &path.to_string_lossy(),
         )?;
-        parsed_input.to_string()
+        serde_json::to_string_pretty(&parsed_input)
+            .unwrap_or_else(|_| parsed_input.to_string())
     } else {
         text.to_string()
     };
@@ -4342,6 +4362,67 @@ mod config_integrity_tests {
         assert!(error.contains(MCP_CONFIG_CONFLICT), "{error}");
         assert_eq!(std::fs::read(&path).unwrap(), replacement);
         assert!(temp_files(&dir).is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn own_user_config_exposes_full_document_preserving_unknown_fields() {
+        let (dir, path) = temp_config("full-doc");
+        let original = serde_json::json!({
+            "$schema": "https://example.com/mcp.schema.json",
+            "meta": { "version": 2, "tags": ["local"] },
+            "servers": {
+                "alpha": {
+                    "command": "node",
+                    "args": ["a.js"],
+                    "timeout": 45000,
+                    "__openlumind": { "approve": "ask", "note": "keep" }
+                }
+            },
+            "disabled": ["alpha"]
+        });
+        std::fs::write(&path, serde_json::to_string_pretty(&original).unwrap()).unwrap();
+
+        let snapshot = own_user_config(&path).unwrap();
+        assert!(snapshot.parse_error.is_none());
+        assert_eq!(snapshot.document.as_ref(), Some(&original));
+        assert!(snapshot.servers.get("alpha").is_some());
+        assert_eq!(snapshot.disabled, json!(["alpha"]));
+
+        // 非对象合法 JSON 也必须完整透传，便于前端 fail-closed 拒绝覆盖。
+        std::fs::write(&path, r#"["unexpected"]"#).unwrap();
+        let non_obj = own_user_config(&path).unwrap();
+        assert!(non_obj.parse_error.is_none());
+        assert_eq!(non_obj.document, Some(json!(["unexpected"])));
+
+        // 损坏 JSON 保持 document=None 并上报 parse_error。
+        std::fs::write(&path, r#"{"servers": {"#).unwrap();
+        let broken = own_user_config(&path).unwrap();
+        assert!(broken.document.is_none());
+        assert!(broken.parse_error.is_some());
+
+        // 保护写入后仍输出格式化 JSON 且保留未知字段。
+        let mut to_save = original.clone();
+        to_save["servers"]["alpha"]["env"] = json!({ "API_KEY": "secret-val" });
+        save_user_config_protected_if_revision_at(
+            &path,
+            &serde_json::to_string_pretty(&to_save).unwrap(),
+            true,
+            None,
+            false,
+        )
+        .unwrap();
+        let saved_raw = std::fs::read_to_string(&path).unwrap();
+        assert!(saved_raw.contains('\n'), "pretty JSON should remain readable");
+        assert!(!saved_raw.contains("secret-val"));
+        let saved_doc: Value = serde_json::from_str(&saved_raw).unwrap();
+        assert_eq!(saved_doc["$schema"], original["$schema"]);
+        assert_eq!(saved_doc["meta"], original["meta"]);
+        assert_eq!(saved_doc["servers"]["alpha"]["timeout"], 45000);
+        assert_eq!(
+            saved_doc["servers"]["alpha"]["__openlumind"],
+            original["servers"]["alpha"]["__openlumind"]
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 

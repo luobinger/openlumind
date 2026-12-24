@@ -772,6 +772,7 @@ export interface McpUserConfig {
   revision: string;
   servers: JsonValue;
   disabled: JsonValue;
+  document?: JsonValue | null;
   parseError?: string | null;
 }
 

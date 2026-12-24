@@ -154,6 +154,50 @@ export async function replaySessionHistory(events: TranscriptEvent[]): Promise<C
       planSourceId?: unknown;
       planSourceSeq?: unknown;
     };
+    const mergedAttachments = Array.isArray(item.attachments)
+      ? item.attachments.filter(isAttachment)
+      : Array.isArray(original.attachments)
+        ? original.attachments.filter(isAttachment)
+        : undefined;
+    const savedToolCallsById = new Map<string, ChatToolCallState>();
+    for (const seq of item.messageSeqs) {
+      const event = events[seq] as (TranscriptEvent & { toolCalls?: unknown }) | undefined;
+      if (!event || !Array.isArray(event.toolCalls)) continue;
+      for (const tc of event.toolCalls) {
+        if (isToolCall(tc) && !savedToolCallsById.has(tc.id)) {
+          savedToolCallsById.set(tc.id, tc);
+        }
+      }
+    }
+    const useOriginalToolCalls =
+      item.messageSeqs.length === 1 &&
+      Array.isArray(original.toolCalls) &&
+      original.toolCalls.length > 0;
+    const toolCalls: ChatToolCallState[] = useOriginalToolCalls
+      ? (original.toolCalls as unknown[]).filter(isToolCall)
+      : item.toolCalls.map((tc, tcIndex) => {
+          const id = tc.id || `tc-${item.anchorSeq}-${tcIndex}`;
+          const saved = tc.id ? savedToolCallsById.get(tc.id) : undefined;
+          const hasError = Boolean(tc.errors && tc.errors.length > 0);
+          const joinedOutput = tc.outputs.join("\n");
+          const status: ChatToolCallState["status"] =
+            hasError
+              ? "failed"
+              : saved
+                ? saved.status
+                : item.interrupted
+                  ? "aborted"
+                  : "completed";
+          return {
+            id,
+            name: tc.name,
+            argumentsText: tc.argumentsText,
+            status,
+            output:
+              joinedOutput ||
+              (hasError ? tc.errors!.join("; ") : saved?.output ?? ""),
+          };
+        });
     return {
       id: `replayed-${item.anchorSeq}-${index}`,
       role: item.role,
@@ -161,15 +205,8 @@ export async function replaySessionHistory(events: TranscriptEvent[]): Promise<C
       transcriptSeqs: item.messageSeqs,
       content: item.textParts.join("\n"),
       thinking: item.reasoningParts.join("\n"),
-      attachments: Array.isArray(original.attachments) ? original.attachments.filter(isAttachment) : undefined,
-      toolCalls: Array.isArray(original.toolCalls) ? original.toolCalls.filter(isToolCall) :
-        item.toolCalls.map((tc, tcIndex) => ({
-          id: tc.id || `tc-${item.anchorSeq}-${tcIndex}`,
-          name: tc.name,
-          argumentsText: tc.argumentsText,
-          status: item.interrupted ? "aborted" : "completed",
-          output: tc.outputs.join("\n"),
-        })),
+      attachments: mergedAttachments && mergedAttachments.length > 0 ? mergedAttachments : undefined,
+      toolCalls,
       createdAt: item.sentAt ?? original.ts ?? Date.now(),
       ...(item.role === "user" ? { sentAt: item.sentAt ?? original.ts } : {}),
       settled: true,

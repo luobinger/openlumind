@@ -182,6 +182,7 @@ interface McpUserConfigLike {
   readonly revision?: string;
   readonly servers?: unknown;
   readonly disabled?: unknown;
+  readonly document?: unknown;
   readonly parseError?: string | null;
 }
 
@@ -389,9 +390,51 @@ export async function handleMcpServerConfigTool(
       );
     }
 
+    if (current.document !== undefined && current.document !== null && !asPlainRecord(current.document)) {
+      return h.fail(
+        "MCP_CONFIG_UNSUPPORTED_STRUCTURE",
+        "磁盘上的 mcp.json 顶层不是 JSON 对象，已拒绝覆盖写入以防止数据丢失。",
+        { attempted: false },
+      );
+    }
+    const baseDoc = asPlainRecord(current.document)
+      ? cloneJsonRecord(current.document)
+      : {
+          mcpServers: cloneJsonRecord(currentServers),
+          ...(currentDisabled.length > 0 ? { disabled: [...currentDisabled] } : {}),
+        };
+    let serversKey: "mcpServers" | "servers" = "mcpServers";
+    if (asPlainRecord(baseDoc.mcpServers)) {
+      serversKey = "mcpServers";
+    } else if (asPlainRecord(baseDoc.servers)) {
+      serversKey = "servers";
+    } else if (
+      Object.prototype.hasOwnProperty.call(baseDoc, "mcpServers") ||
+      Object.prototype.hasOwnProperty.call(baseDoc, "servers")
+    ) {
+      return h.fail(
+        "MCP_CONFIG_UNSUPPORTED_STRUCTURE",
+        "磁盘上的 mcp.json 服务表不是 JSON 对象，已拒绝覆盖写入以防止数据丢失。",
+        { attempted: false },
+      );
+    }
+    if (
+      Object.prototype.hasOwnProperty.call(baseDoc, "disabled") &&
+      !Array.isArray(baseDoc.disabled)
+    ) {
+      return h.fail(
+        "MCP_CONFIG_UNSUPPORTED_STRUCTURE",
+        "磁盘上的 mcp.json 中 disabled 字段不是数组，已拒绝覆盖写入以防止数据丢失。",
+        { attempted: false },
+      );
+    }
+
+    const docServers = asPlainRecord(baseDoc[serversKey])
+      ? (baseDoc[serversKey] as Record<string, unknown>)
+      : {};
+    baseDoc[serversKey] = docServers;
+    const rawDisabled = Array.isArray(baseDoc.disabled) ? [...baseDoc.disabled] : [];
     const serverNames = Object.keys(currentServers);
-    let nextServers = currentServers;
-    let nextDisabled = currentDisabled;
     let changed = true;
 
     if (action === "add") {
@@ -413,7 +456,32 @@ export async function handleMcpServerConfigTool(
           { attempted: true },
         );
       }
-      nextServers = { ...currentServers, [name]: entry! };
+      const existingEntry = asPlainRecord(docServers[name]);
+      const mergedEntry = existingEntry ? { ...existingEntry } : {};
+      const nextUrl = typeof entry!.url === "string" ? entry!.url : undefined;
+      if (nextUrl) {
+        mergedEntry.url = nextUrl;
+        delete mergedEntry.command;
+        delete mergedEntry.args;
+        delete mergedEntry.cwd;
+      } else {
+        mergedEntry.command = entry!.command;
+        if (Array.isArray(entry!.args) && entry!.args.length) {
+          mergedEntry.args = entry!.args;
+        } else {
+          delete mergedEntry.args;
+        }
+        delete mergedEntry.url;
+        delete mergedEntry.headers;
+      }
+      if (entry!.env) {
+        mergedEntry.env = entry!.env;
+      } else if (Object.prototype.hasOwnProperty.call(h.raw, "env")) {
+        delete mergedEntry.env;
+      }
+      const existingMeta = asPlainRecord(mergedEntry.__openlumind) ?? {};
+      mergedEntry.__openlumind = { ...existingMeta, approve: "ask", addedBy: "agent" };
+      docServers[name] = mergedEntry;
     } else if (action === "remove") {
       if (!Object.prototype.hasOwnProperty.call(currentServers, name)) {
         return h.fail(
@@ -422,13 +490,15 @@ export async function handleMcpServerConfigTool(
           { attempted: true },
         );
       }
-      nextServers = { ...currentServers };
-      delete nextServers[name];
-      nextDisabled = removeDisabledForServer(
-        currentDisabled,
-        name,
-        serverNames,
-      );
+      delete docServers[name];
+      if (Object.prototype.hasOwnProperty.call(baseDoc, "disabled")) {
+        const keepSet = new Set(removeDisabledForServer(currentDisabled, name, serverNames));
+        const nextRawDisabled = rawDisabled.filter(
+          (item) => typeof item !== "string" || !item.trim() || keepSet.has(item.trim()),
+        );
+        if (nextRawDisabled.length > 0) baseDoc.disabled = nextRawDisabled;
+        else delete baseDoc.disabled;
+      }
     } else {
       const wantDisabled = action === "disable";
       const present = isDisabled(name, currentDisabled, serverNames);
@@ -446,13 +516,21 @@ export async function handleMcpServerConfigTool(
           },
         );
       }
-      nextDisabled = wantDisabled
-        ? [...currentDisabled, name]
-        : removeDisabledForServer(currentDisabled, name, serverNames);
+      const keepSet = wantDisabled
+        ? null
+        : new Set(removeDisabledForServer(currentDisabled, name, serverNames));
+      const nextRawDisabled = wantDisabled
+        ? [...rawDisabled, name]
+        : rawDisabled.filter((item) => {
+            if (typeof item !== "string") return true;
+            const trimmed = item.trim();
+            return !trimmed || keepSet!.has(trimmed);
+          });
+      if (nextRawDisabled.length > 0) baseDoc.disabled = nextRawDisabled;
+      else delete baseDoc.disabled;
     }
 
-    const doc: Record<string, unknown> = { mcpServers: nextServers };
-    if (nextDisabled.length > 0) doc.disabled = nextDisabled;
+    const doc = baseDoc;
     const revision =
       typeof current.revision === "string" && current.revision.trim()
         ? current.revision.trim()

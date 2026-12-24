@@ -352,6 +352,154 @@ export function parseKeyValueLines(raw: string): Record<string, string> {
   return out;
 }
 
+export function isPlainMcpRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function cloneJsonValue<T>(value: T): T {
+  if (typeof structuredClone === "function") {
+    return structuredClone(value);
+  }
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+/**
+ * 基于 `McpUserConfig.document`（优先）或旧版投影克隆完整 JSON 文档。
+ * 若磁盘顶层存在合法 JSON 但不是对象（如数组/字符串/数字），非 force 时拒绝覆盖以防丢数据。
+ */
+export function cloneMcpBaseDocument(
+  raw: McpUserConfig,
+  options: { force?: boolean } = {},
+): Record<string, unknown> {
+  const docValue = (raw as { document?: unknown }).document;
+  if (docValue !== undefined && docValue !== null) {
+    if (!isPlainMcpRecord(docValue)) {
+      if (options.force) {
+        return { mcpServers: {} };
+      }
+      throw new Error(
+        "磁盘上的 mcp.json 顶层不是 JSON 对象，已阻止覆盖保存以防止数据丢失。",
+      );
+    }
+    return cloneJsonValue(docValue);
+  }
+
+  const servers = isPlainMcpRecord(raw.servers) ? cloneJsonValue(raw.servers) : {};
+  const disabled = Array.isArray(raw.disabled) ? cloneJsonValue(raw.disabled) : [];
+  return disabled.length > 0 ? { mcpServers: servers, disabled } : { mcpServers: servers };
+}
+
+/**
+ * 选择要原地更新的服务表键名：优先保留已有对象型 `mcpServers`，否则保留已有 `servers`（VS Code 风格）。
+ */
+export function resolveMcpServersKey(
+  doc: Record<string, unknown>,
+  options: { force?: boolean } = {},
+): "mcpServers" | "servers" {
+  if (isPlainMcpRecord(doc.mcpServers)) {
+    return "mcpServers";
+  }
+  if (isPlainMcpRecord(doc.servers)) {
+    return "servers";
+  }
+  if (!options.force) {
+    if (Object.prototype.hasOwnProperty.call(doc, "mcpServers")) {
+      throw new Error(
+        "磁盘上的 mcp.json 中 mcpServers 字段不是 JSON 对象，已阻止覆盖保存以防止数据丢失。",
+      );
+    }
+    if (Object.prototype.hasOwnProperty.call(doc, "servers")) {
+      throw new Error(
+        "磁盘上的 mcp.json 中 servers 字段不是 JSON 对象，已阻止覆盖保存以防止数据丢失。",
+      );
+    }
+  }
+  return "mcpServers";
+}
+
+/**
+ * 读取文档中的原始 `disabled` 数组，保留元素顺序及未知条目。
+ * 非数组时（非 force）拒绝覆盖以防损坏外部配置结构。
+ */
+export function readRawMcpDisabled(
+  doc: Record<string, unknown>,
+  options: { force?: boolean } = {},
+): unknown[] {
+  if (!Object.prototype.hasOwnProperty.call(doc, "disabled")) {
+    return [];
+  }
+  if (Array.isArray(doc.disabled)) {
+    return [...doc.disabled];
+  }
+  if (options.force) {
+    return [];
+  }
+  throw new Error(
+    "磁盘上的 mcp.json 中 disabled 字段不是数组，已阻止覆盖保存以防止数据丢失。",
+  );
+}
+
+/**
+ * 在既有服务条目 JSON 对象上仅 patch 表单可编辑字段，完整保留未知字段与嵌套元数据。
+ */
+export function patchMcpServerEntry(
+  existing: unknown,
+  draft: McpServerDraft,
+): Record<string, unknown> {
+  const normalized = normalizeMcpDraft(draft);
+  const entry = isPlainMcpRecord(existing) ? cloneJsonValue(existing) : {};
+
+  if (normalized.transport === "stdio") {
+    entry.type = "stdio";
+    entry.command = normalized.command;
+    if (normalized.args.length > 0) {
+      entry.args = [...normalized.args];
+    } else {
+      delete entry.args;
+    }
+    if (Object.keys(normalized.env).length > 0) {
+      entry.env = { ...normalized.env };
+    } else {
+      delete entry.env;
+    }
+    if (normalized.cwd.trim()) {
+      entry.cwd = normalized.cwd.trim();
+    } else {
+      delete entry.cwd;
+    }
+    if (normalized.remote) {
+      entry.remote = true;
+    } else {
+      delete entry.remote;
+    }
+    delete entry.url;
+    delete entry.headers;
+  } else {
+    entry.type = normalized.transport;
+    entry.url = normalized.url;
+    entry.remote = true;
+    if (Object.keys(normalized.headers).length > 0) {
+      entry.headers = { ...normalized.headers };
+    } else {
+      delete entry.headers;
+    }
+    if (Object.keys(normalized.env).length > 0) {
+      entry.env = { ...normalized.env };
+    } else {
+      delete entry.env;
+    }
+    delete entry.command;
+    delete entry.args;
+    delete entry.cwd;
+  }
+
+  return entry;
+}
+
+export function serializeMcpDocument(doc: Record<string, unknown>): string {
+  return JSON.stringify(doc, null, 2);
+}
+
 export function normalizeMcpDraft(draft: McpServerDraft): McpServerConfig {
   return {
     name: draft.name.trim(),

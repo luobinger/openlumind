@@ -22,13 +22,67 @@
   "data_backup_dir": "~/openlumind-backups/pre-cutover-20261219-075448",
   "rollback_backup": "~/Applications/OpenLumind.app.bak-20261219-080104",
   "latest_session_log": "design/status/session_log_2026-12-21_独立化收口_隔离包构建与扫描门禁全链对齐.md",
-  "latest_session_title": "2026-12-24 新签名隔离候选 parity-20261224-p0b2-188709eb 完成 P0-1~P0-6 桌面复验（检出 baseline >5MB 缺陷，P0-6 待真人签收）",
+  "latest_session_title": "2026-12-24 同步 40279484 / ui1to1-v4 隔离包真相，完成 A3 MCP 配置无损编辑与 A4 Replay 附件/工具归属修复",
   "source_branch": "feat/frontend-pure-source",
   "active_worktree_branch": "feat/frontend-pure-source",
   "active_worktree_base_commit": "bb9be30c",
   "source_base_commit": "802732af",
-  "latest_code_commit": "bcc151ab4eb4786454e849913f24cdc421c5ed7c",
-  "status_closeout_commit": "开发验收书与索引已提交为 999de6d4，最近产品代码提交 e9c255c1。A1/A2、P0 修复与复验记录未提交。",
+  "latest_code_commit": "402794849da3c77cca144059ba4d0780ab6bac1a",
+  "status_closeout_commit": "feat/frontend-pure-source HEAD 为 40279484（领先本地 origin/feat/frontend-pure-source 21 笔，含 A1/A2/P0 修复与第一轮非商业 1:1 UI 复刻）。本轮工作树新增 A3/A4 未提交修复与测试。",
+  "a3_a4_integrity_2026_12_24": {
+    "status": "source_and_tests_verified_uncommitted_not_rebuilt",
+    "base_head": "402794849da3c77cca144059ba4d0780ab6bac1a",
+    "a3_mcp_lossless": {
+      "files": [
+        "product/app/src-tauri/src/mcp.rs",
+        "product/app/src-next/core/ipc/types.generated.ts",
+        "product/app/src-next/features/mcp/mcpConfig.ts",
+        "product/app/src-next/features/mcp/mcpStoreConfig.ts",
+        "product/app/src-next/features/agent/priorityToolHandlers.ts"
+      ],
+      "summary": "McpUserConfig 新增 document: Option<Value>（单次解析产出 document/servers/disabled/parse_error，保护写入改用 pretty JSON）；mcpStoreConfig 与 Agent mcp_server 工具改为基于原始文档无损 patch，保留顶层未知字段、servers/mcpServers 键名、未动服务（含桥接型 stdio npx mcp-remote）、目标服务未知元数据与 __openlumind 扩展子字段、其他 disabled 原顺序；非对象文档/服务表或非数组 disabled 一律 fail-closed 拒写。"
+    },
+    "a4_replay_attachments": {
+      "files": [
+        "product/app/src-next/features/chat/engine/replayEngine.ts",
+        "product/app/src-next/app/sessionHistory.ts"
+      ],
+      "summary": "replayEngine 在 ReplayedMessage 中按事件顺序浅拷贝保留组内全部助手（及用户）附件（同名不同内容与同名同 id 均不去重），保持 isProtectedMessage/isHidden 边界并在 ReplayedToolCall.errors 中记录工具错误；sessionHistory 改为读取 item.attachments，多消息合并组不被锚点空 toolCalls 覆盖且恢复工具 failed 状态。"
+    },
+    "n5_deep_link_audit": "confidential::deep_link_take 在 src-next 仅声明于 core/ipc/domains/ai.ts，尚无业务消费点（维持待定）。",
+    "verification": {
+      "targeted_a3_a4": "next-a3-a4-mcp-replay-integrity.test.mjs 8/8 PASS",
+      "mutations": "3/3 caught and byte-restored",
+      "rust_mcp": "cargo test --locked --lib mcp:: 103 passed / 0 failed / 3 ignored",
+      "typecheck_next": "PASS (0 errors)",
+      "verify_ipc": "559/559 (77 modules, 0 cycles, 0 drift)",
+      "verify_arch": "422 files / 0 violations",
+      "build_next": "PASS (main-DEXJn08Z.js) + verify-next-build OK",
+      "npm_test_parallel": "5614 total: 5612 passed / 1 failed (ui7-interaction 390px 4s timeout under parallel run_offline CPU load) / 1 skipped; ui7-interaction.test.mjs rerun standalone 11/11 passed",
+      "run_offline": "105 files / 1074 Python + 19 Node = 1093/1093 ALL GREEN",
+      "static_business_ipc": "276/559 (49.4%)",
+      "tool_contract": "92 = 25 complete / 25 partial / 42 missing",
+      "git_diff_check": "PASS"
+    },
+    "bundle_rebuilt": false,
+    "desktop_accepted": false,
+    "release_gate": "pending"
+  },
+  "isolated_bundle_ui1to1_v4": {
+    "path": "product/app/target-next/parity-20261224-ui1to1-v4/OpenLumind Next.app",
+    "bundle_id": "ai.openlumind.next",
+    "version": "1.2.0",
+    "signing": "codesign --verify --deep --strict PASS",
+    "binaries": {
+      "lumind_ide": "55635a007eb6b98ebfd826903d28aec7f6642f85c26cc5dfd14d0021a7c8ddac",
+      "automation_server": "99567210e8651af09c4c7baf1aa5081f6b51d1030166c7b0ca65ac74ffd47da2",
+      "openlumind_brain": "8552336a4de0d474c28263723fd042c9bcb5389cb9c022d342b96ada8dbc7d6e",
+      "openlumind_browser_host": "6cf5640bae6b5c6d64d98591a7bcc13bbb65854fd53c4bd7fe5d214a86dec6c1"
+    },
+    "screenshots_sha256_verified": "18/18 OK (evidence/SHA256SUMS.txt)",
+    "includes_a3_a4_fixes": false,
+    "human_signoff": false
+  },
   "working_tree_2026_12_24": {
     "status": "in_progress_uncommitted",
     "head_commit": "999de6d4b9ff8e487d24ea22e1f6293cec3d6c1e",
@@ -154,9 +208,9 @@
     "release_gate": "pending",
     "note": "本对象只记录工作树事实；实现代码未提交，不得据此宣布 A1/A2 或 R07–R08 完成。"
   },
-  "head_policy": "当前开发主线为 feat/frontend-pure-source（备份推送至 origin/feat/frontend-pure-source）；dev/origin/dev 维持 b46392ec，main/origin/main 维持冻结 6dc2a70e；正式验收标记 product/scripts/next_acceptance.txt 维持 pending（rc=6）。",
-  "source_delivery": "R07–R08 开发验收书与索引已提交为 999de6d4；A1/A2 修复前隔离候选未通过实机验收。P0 修复仍在工作树，已重建隔离候选并通过四项专项复验，未提交、未推送。R06 源码提交 e9c255c1 的隔离包 parity-20261223-e9c255c1 已从干净副本全量重编并通过签名与包级扫描，并于 2026-12-24 完成真实模型双布局 E2E（ROOT=/private/tmp/openlumind-next-r06-e2e-zzRxLX，证据清单 SHA-256 c78a48a7ff8cd206f4d8ab97d8cb4fd0432de9f5e1824f6b0c00746c2d9c6e3f）。原版外观对照仍未验收，未重装正式版。",
-  "source_vs_installed": "已提交代码基线 e9c255c1 及隔离包 e9c255c1 已完成 R01/R06 修复和真实模型双布局 E2E；当前工作树在 999de6d4 之上包含未提交的 A1/A2 可信工作流与 test_flow 实现，修复前 R07 隔离候选未通过验收，当前签名隔离候选 00f4ef2d 已通过四项 P0 专项复验，未完成整体验收。正式包记录 83258131 在本机常用路径未检出；旧包 73c4aaa6、ffa4e6e8、e9c255c1 保留；正式门禁 pending。",
+  "head_policy": "当前开发主线为 feat/frontend-pure-source（HEAD=40279484，领先本地 origin/feat/frontend-pure-source 21 笔，未推送）；dev/origin/dev 维持 b46392ec，main/origin/main 维持冻结 6dc2a70e；正式验收标记 product/scripts/next_acceptance.txt 维持 pending（rc=6）。",
+  "source_delivery": "feat/frontend-pure-source 已提交至 40279484（含 A1/A2/P0 修复、c6d1f01f/eeedf57c/bcc151ab、ADR-010 与第一轮非商业 1:1 UI 复刻），对应隔离验证包 parity-20261224-ui1to1-v4（验签通过、18/18 截图校验通过）。本轮工作树新增 A3 MCP 配置无损编辑与 A4 Replay 附件/工具归属修复（未提交、未重编隔离包）。正式门禁 pending，未重装正式版。",
+  "source_vs_installed": "HEAD 40279484 对应隔离包 parity-20261224-ui1to1-v4（lumind-ide 55635a00…，不含本轮工作树 A3/A4 修复）；历史隔离包 73c4aaa6、ffa4e6e8、e9c255c1、p0b2-188709eb 保留。正式包记录 83258131 在本机常用路径未检出；正式门禁 pending。",
   "branch_freeze": {
     "since": "2026-12-15",
     "scope": [

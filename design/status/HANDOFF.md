@@ -1,4 +1,22 @@
-## 最新交接补充（2026-12-24，UI 1:1 复刻与第一阶段收尾）
+## 最新交接补充（2026-12-24，版本同步 + A3 MCP 无损编辑 & A4 Replay 附件修复）
+
+- **状态同步（01）**：`feat/frontend-pure-source` 当前 HEAD 为 `40279484`（领先本地 `origin/feat/frontend-pure-source` 21 笔，未推送），已包含 `c6d1f01f`、`eeedf57c`、`bcc151ab`、`43e4c999` 与 `40279484`（非商业 1:1 UI 复刻、演示工作区与网关凭据库）。对应隔离验证包 `product/app/target-next/parity-20261224-ui1to1-v4/OpenLumind Next.app`（`lumind-ide` `55635a00…`、`automation-server` `99567210…`、`openlumind-brain` `8552336a…`、`openlumind-browser-host` `6cf5640b…`，`codesign --verify --deep --strict` 通过，`evidence/SHA256SUMS.txt` 18/18 OK，不含本轮工作树 A3/A4 修复）。
+- **A3 MCP 配置无损编辑（工作树未提交）**：
+  - `product/app/src-tauri/src/mcp.rs`：`McpUserConfig` 新增 `document: Option<Value>`，由单次读快照解析产出 `document`/`servers`/`disabled`/`parse_error`（非对象合法 JSON 也透传供前端 fail-closed，损坏 JSON 保持 `document=None` + `parse_error`）；保护写入改用 `serde_json::to_string_pretty` 保留可读格式；`disabled_subtree`/`servers_subtree`/`config_parse_error` 标记 `#[cfg(test)]` 消除死代码告警。已重跑 `gen-ipc-contracts.mjs` 更新 `types.generated.ts`。
+  - `product/app/src-next/features/mcp/mcpConfig.ts` 与 `mcpStoreConfig.ts`：新增 `cloneMcpBaseDocument`、`resolveMcpServersKey`、`readRawMcpDisabled`、`patchMcpServerEntry`、`serializeMcpDocument`；`upsert`/`remove`/`setServerEnabled` 改为基于原始文档局部无损 patch，保留顶层未知字段、`servers` vs `mcpServers` 键名、其他服务（含桥接型 `stdio npx mcp-remote` 与非对象异常项）、目标服务未知元数据及 `disabled` 其他条目原顺序；顶层非对象、服务表非对象或 `disabled` 非数组时（非 `force`）fail-closed 拒写。
+  - `product/app/src-next/features/agent/priorityToolHandlers.ts`：`handleMcpServerConfigTool` 同样改为基于 `current.document` 无损 patch，覆写已有服务保留未知字段与 `__openlumind` 扩展子字段，切换 `command`/`url` 清理互斥字段，结构异常返回 `MCP_CONFIG_UNSUPPORTED_STRUCTURE` 且零写入。
+- **A4 Replay 附件与工具调用完整性（工作树未提交）**：
+  - `product/app/src-next/features/chat/engine/replayEngine.ts`：新增 `TranscriptEvent.attachments`、`ReplayedMessage.attachments`、`ReplayedToolCall.errors`；合并组内按事件顺序浅拷贝保留所有助手（及用户）附件（同名不同内容、同名同 `id` 均不去重），严格遵守 `isProtectedMessage`/`isHidden` 边界。
+  - `product/app/src-next/app/sessionHistory.ts`：`replaySessionHistory` 改由 `item.attachments` 恢复组内全部附件；多条助手消息合并组不再被锚点空 `toolCalls: []` 覆盖，并保留工具失败状态（`failed`）与单次回执。
+- **N5 深链静态复核**：确认 `confidential::deep_link_take` 在 `src-next` 中仅声明于 `core/ipc/domains/ai.ts`，尚无业务消费点（待按产品范围决定是否接入）。
+- **本轮实测验证**：
+  - `next-a3-a4-mcp-replay-integrity.test.mjs` **8/8** 通过；定向回归（含 R06 MCP、Replay、`audit-E2`、`plan-mode` 等）除新文件首次缺 `tsx` 注册外全部通过，修复后 `next-a3-a4` **8/8**、**3/3** 变异验证捕获并字节还原。
+  - Rust：`cargo test --locked --lib mcp::` **103 passed / 0 failed / 3 ignored**。
+  - 门禁：`typecheck:next` 0 错误、`verify:ipc` **559/559**、`verify:arch` **422 文件 0 违规**、`build:next`（`main-DEXJn08Z.js`）+ `verify-next-build` OK、`audit-next-ipc` **276/559（49.4%）**、`tool-contract-report` **92 = 25/25/42**、`git diff --check` 通过。
+  - 全量 `npm test`（与 `run_offline.sh` 并行）：**5612 通过 / 1 失败 / 1 跳过**（`ui7-interaction.test.mjs:203` 390px 4s 超时，单独复跑 **11/11** 通过）；`run_offline.sh` **105 文件 / 1093/1093 ALL GREEN**。
+- **待继续推进**：`ui1to1-v4` 真人体验验收（及 P0-6 签收）、提交本轮 A3/A4 修复后重编下一隔离候选，在同一候选上复验真实模型双布局全流程、Workflow/`test_flow`（含 >5MB 基准回归）、MCP/Replay 实机及原生窗口/多窗口异常恢复（N1–N7）。`product/scripts/next_acceptance.txt` 仍为 `pending`，未重装正式包。
+
+## 前一轮交接补充（2026-12-24，UI 1:1 复刻与第一阶段收尾）
 
 - **第一阶段已完成**：截图基准 >5 MiB 读取改走工作区内二进制读取（Retina 13.9 MB 实机基准保存与覆盖实测成功，不回读失败）；`build_next_app.sh` 修复 `pwd -P` 与增量 `tauri-codegen-assets` 传递，通过包扫描 0 阻断；Linux 独立虚拟机实测 bwrap 沙箱（允许写/越界拦截/断网/不可信启动器/缺失启动器/强杀重启恢复），检出并修复**跨根硬链接越界写入**（启动前检查项目可写范围硬链接别名，修复前后同一 VM 证据保留）。
 - **代码提交**：`c6d1f01f`（运行时/沙箱/journal 证据）、`eeedf57c`（构建脚本）、`bcc151ab`（工作流/测试流/审批前端与测试）已提交至本地 `feat/frontend-pure-source`（未推送）。UI 复刻改动待本轮实机对照后提交。

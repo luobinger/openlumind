@@ -20,6 +20,7 @@ export interface TranscriptEvent {
   role: string;
   content?: unknown;
   reasoning?: string;
+  attachments?: unknown[];
   tool_calls?: TranscriptToolCall[];
   tool_call_id?: string;
   model?: string;
@@ -42,6 +43,7 @@ export interface ReplayedToolCall {
   name: string;
   argumentsText: string;
   outputs: string[];
+  errors?: string[];
 }
 
 export interface ReplayedMessage {
@@ -52,6 +54,7 @@ export interface ReplayedMessage {
   lastSeq: number;
   textParts: string[];
   reasoningParts: string[];
+  attachments?: unknown[];
   toolCalls: ReplayedToolCall[];
   orphanToolOutputs: string[];
   errors: string[];
@@ -108,6 +111,18 @@ function isFinished(m: TranscriptEvent | undefined): boolean {
 
 function isBoundary(m: TranscriptEvent | undefined): boolean {
   return isRealUser(m) || isFinished(m) || isProtectedMessage(m);
+}
+
+function cloneAttachmentValue(value: unknown): unknown {
+  if (!value || typeof value !== "object") return value;
+  return Array.isArray(value) ? [...value] : { ...(value as Record<string, unknown>) };
+}
+
+function collectEventAttachments(event: TranscriptEvent, out: unknown[]): void {
+  if (!Array.isArray(event.attachments)) return;
+  for (const attachment of event.attachments) {
+    out.push(cloneAttachmentValue(attachment));
+  }
 }
 
 function formatText(value: unknown): string {
@@ -191,6 +206,8 @@ export async function recoverTranscriptWindow(
     if (isRealUser(event)) {
       flush();
       if (seq >= from && seq < to) {
+        const userAttachments: unknown[] = [];
+        collectEventAttachments(event, userAttachments);
         map.set(seq, {
           message: {
             role: "user",
@@ -200,6 +217,7 @@ export async function recoverTranscriptWindow(
             lastSeq: seq,
             textParts: [formatText(event.content)],
             reasoningParts: [],
+            ...(userAttachments.length > 0 ? { attachments: userAttachments } : {}),
             toolCalls: [],
             orphanToolOutputs: [],
             errors: event.error ? [event.error] : [],
@@ -262,6 +280,7 @@ function emitGroup(
 
   const textParts: string[] = [];
   const reasoningParts: string[] = [];
+  const attachments: unknown[] = [];
   const toolCalls: ReplayedToolCall[] = [];
   const toolById = new Map<string, ReplayedToolCall>();
   const orphanToolOutputs: string[] = [];
@@ -275,6 +294,8 @@ function emitGroup(
       if (typeof event.reasoning === "string" && event.reasoning) {
         reasoningParts.push(event.reasoning);
       }
+      // 保留组内所有助手消息的附件原始顺序与同名不同内容条目，绝不按 name/id 去重。
+      collectEventAttachments(event, attachments);
       if (event.error) errors.push(event.error);
       if (event.interrupted) interrupted = true;
       for (const call of getCalls(event)) {
@@ -294,6 +315,9 @@ function emitGroup(
       const target = event.tool_call_id ? toolById.get(event.tool_call_id) : undefined;
       if (target) {
         target.outputs.push(output);
+        if (event.error) {
+          target.errors = [...(target.errors ?? []), event.error];
+        }
       } else {
         orphanToolOutputs.push(output);
       }
@@ -317,6 +341,7 @@ function emitGroup(
       lastSeq,
       textParts,
       reasoningParts,
+      ...(attachments.length > 0 ? { attachments } : {}),
       toolCalls,
       orphanToolOutputs,
       errors,
