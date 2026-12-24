@@ -167,6 +167,81 @@ describe("ADR-003 modelStore & 0600 vault boundary", () => {
     assert.equal(store.resolveContextWindow("non-existent"), 128000);
     store.dispose();
   });
+
+  test("short local placeholder key matching group/url does not false-positive ADR-003", async () => {
+    const storage = new MemoryStorage();
+    const vaultPort = createSpyVaultPort();
+    const store = createModelStore({ storage, vaultPort, useGatewayCredentialVault: true });
+
+    const saved = await store.saveCustomModel({
+      id: "magpie-ds",
+      displayName: "auto/deepseek-v4.1-flash",
+      group: "magpie",
+      baseUrl: "http://127.0.0.1:3425/v1",
+      apiKey: "magpie",
+      reportedContext: 1048576,
+    });
+
+    assert.equal(saved.hasSecret, true);
+    assert.equal(store.getSnapshot().models.length, 1);
+    const cache = store.serializeForLocalCache();
+    assert.equal("apiKey" in cache.models[0], false);
+    assert.equal(cache.models[0].maskedPreview, STORED_IN_VAULT_PLACEHOLDER);
+    store.dispose();
+  });
+
+  test("high-confidence secret leaked into displayName fails closed and leaves zero ghost model", async () => {
+    const storage = new MemoryStorage();
+    const vaultPort = createSpyVaultPort();
+    const store = createModelStore({ storage, vaultPort });
+    const leaked = "sk-live-SHOULD-NOT-LEAK-1234";
+
+    await assert.rejects(
+      () =>
+        store.saveCustomModel({
+          id: "leak-check",
+          displayName: leaked,
+          group: "bad",
+          baseUrl: "https://api.example.com/v1",
+          apiKey: leaked,
+        }),
+      /ADR-003 violation/,
+    );
+
+    assert.equal(store.getSnapshot().models.length, 0, "must not leave ghost model in memory");
+    assert.equal(store.getSnapshot().activeModelId, null);
+    assert.equal(vaultPort.store.size, 0, "must roll back newly written vault secret");
+    assert.equal(storage.getItem(MODEL_REGISTRY_STORAGE_KEY), null);
+    store.dispose();
+  });
+
+  test("failed cache validation leaves in-memory models untouched (no duplicate ghost on retry)", async () => {
+    const storage = new MemoryStorage();
+    const store = createModelStore({ storage, useGatewayCredentialVault: true });
+
+    await assert.rejects(
+      () =>
+        store.saveCustomModel({
+          id: "retry-safe",
+          displayName: "sk-live-SHOULD-NOT-LEAK-9999",
+          group: "magpie",
+          baseUrl: "http://127.0.0.1:3425/v1",
+          apiKey: "sk-live-SHOULD-NOT-LEAK-9999",
+        }),
+      /ADR-003 violation/,
+    );
+    assert.equal(store.getSnapshot().models.length, 0);
+
+    await store.saveCustomModel({
+      id: "retry-safe",
+      displayName: "auto/deepseek-v4.1-flash",
+      group: "magpie",
+      baseUrl: "http://127.0.0.1:3425/v1",
+      apiKey: "magpie",
+    });
+    assert.equal(store.getSnapshot().models.length, 1);
+    store.dispose();
+  });
 });
 
 describe("modelDiscovery security & aggregation", () => {

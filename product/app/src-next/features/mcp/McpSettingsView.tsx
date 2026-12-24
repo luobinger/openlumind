@@ -251,12 +251,17 @@ export function McpSettingsView({
         </div>
       ) : null}
 
-      {snapshot.error ? (
+      {snapshot.error &&
+      !snapshot.servers.some(
+        (entry) =>
+          entry.lastError &&
+          snapshot.error!.includes(entry.lastError),
+      ) ? (
         <div
           role="alert"
           className="flex items-start justify-between gap-2 rounded-[12px] border border-[var(--ol-danger-border)] bg-[var(--ol-danger-bg)] px-3.5 py-2.5 text-[12.5px] text-[var(--ol-danger)]"
         >
-          <span className="min-w-0 break-words">{snapshot.error}</span>
+          <span className="max-h-24 min-w-0 overflow-y-auto whitespace-pre-wrap break-words">{snapshot.error}</span>
           <button
             type="button"
             onClick={() => store.clearMessages()}
@@ -535,9 +540,9 @@ export function McpSettingsView({
                       {endpointSummary || "未填写入口地址"}
                     </p>
                     {entry.lastError ? (
-                      <p className="mt-1.5 break-words text-[12px] text-[var(--ol-danger)]">
+                      <pre className="mt-1.5 max-h-28 overflow-y-auto whitespace-pre-wrap break-words rounded-[8px] border border-[var(--ol-danger-border)] bg-[var(--ol-danger-bg)] px-2.5 py-2 font-mono text-[11.5px] leading-relaxed text-[var(--ol-danger)]">
                         {entry.lastError}
-                      </p>
+                      </pre>
                     ) : null}
                   </div>
 

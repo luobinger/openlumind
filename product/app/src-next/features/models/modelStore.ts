@@ -45,6 +45,64 @@ const FORBIDDEN_SECRET_KEYS = [
   "password",
 ] as const;
 
+const PUBLIC_CACHE_TEXT_FIELDS = new Set([
+  "id",
+  "activeModelId",
+  "provider",
+  "displayName",
+  "baseUrl",
+  "upstreamBase",
+  "upstreamModel",
+  "protocol",
+  "source",
+  "group",
+  "proxy",
+  "credentialRef",
+]);
+
+const HIGH_CONFIDENCE_SECRET_PREFIX_RE = /^(?:sk-|pk-|rk-|ghp_|gho_|ghu_|ghs_|AIza|xoxb-|xoxp-)/;
+
+function isHighConfidenceSecret(secret: string): boolean {
+  return secret.length >= 16 || HIGH_CONFIDENCE_SECRET_PREFIX_RE.test(secret);
+}
+
+function assertSafeCacheValue(
+  value: unknown,
+  forbiddenSecrets: readonly string[],
+  keyName: string | null,
+): void {
+  if (typeof value === "string") {
+    if (keyName === "maskedPreview" && value !== "" && value !== STORED_IN_VAULT_PLACEHOLDER) {
+      throw new Error("ADR-003 violation: plaintext credential detected in local cache payload");
+    }
+    const isPublicField = keyName !== null && PUBLIC_CACHE_TEXT_FIELDS.has(keyName);
+    for (const secret of forbiddenSecrets) {
+      if (!secret || !value.includes(secret)) continue;
+      // 公开元字段（如分组名 magpie、地址 .../v1）可能与本地短占位密钥巧合重名；
+      // 仅对高置信度密钥（长串或常见密钥前缀）及所有非公开字段做值拦截，避免误杀。
+      if (!isPublicField || isHighConfidenceSecret(secret)) {
+        throw new Error("ADR-003 violation: plaintext credential detected in local cache payload");
+      }
+    }
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      assertSafeCacheValue(item, forbiddenSecrets, keyName);
+    }
+    return;
+  }
+  if (value && typeof value === "object") {
+    const forbiddenKeySet = new Set<string>(FORBIDDEN_SECRET_KEYS);
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (forbiddenKeySet.has(k)) {
+        throw new Error("ADR-003 violation: plaintext credential detected in local cache payload");
+      }
+      assertSafeCacheValue(v, forbiddenSecrets, k);
+    }
+  }
+}
+
 export type SecurityDomainPort = ReturnType<typeof createSecurityDomain>;
 
 /**
@@ -316,26 +374,36 @@ export class ModelStore implements Disposable {
     }
   }
 
+  private serializeModelsForLocalCache(
+    models: readonly ModelDefinition[],
+    activeModelId: string | null,
+  ): PersistedModelRegistryCache {
+    return {
+      version: 1,
+      activeModelId,
+      models: models.map((model) => sanitizeModelForCache(model)),
+    };
+  }
+
   /**
    * 序列化用于本地缓存 / localStorage 的注册表快照（ADR-003：零明文密钥）。
    */
   serializeForLocalCache(): PersistedModelRegistryCache {
-    return {
-      version: 1,
-      activeModelId: this.state.activeModelId,
-      models: this.state.models.map((model) => sanitizeModelForCache(model)),
-    };
+    return this.serializeModelsForLocalCache(this.state.models, this.state.activeModelId);
+  }
+
+  private writeCachePayload(
+    models: readonly ModelDefinition[],
+    activeModelId: string | null,
+    forbiddenSecrets: readonly string[] = [],
+  ): void {
+    const cache = this.serializeModelsForLocalCache(models, activeModelId);
+    assertSafeCacheValue(cache, forbiddenSecrets, null);
+    writeString(this.storage, this.storageKey, JSON.stringify(cache));
   }
 
   private persistToStorage(forbiddenSecrets: readonly string[] = []): void {
-    const cache = this.serializeForLocalCache();
-    const json = JSON.stringify(cache);
-    for (const secret of forbiddenSecrets) {
-      if (secret && json.includes(secret)) {
-        throw new Error("ADR-003 violation: plaintext credential detected in local cache payload");
-      }
-    }
-    writeString(this.storage, this.storageKey, json);
+    this.writeCachePayload(this.state.models, this.state.activeModelId, forbiddenSecrets);
   }
 
   private setState(patch: Partial<ModelStoreState>): void {
@@ -479,6 +547,7 @@ export class ModelStore implements Disposable {
     const hasNewPlaintextSecret = Boolean(rawSecret) && !isPlaceholderSecret(rawSecret);
 
     this.setState({ saving: true, error: null });
+    let wroteNewVaultSecret = false;
     try {
       let hasSecret = existing?.hasSecret ?? false;
 
@@ -501,6 +570,7 @@ export class ModelStore implements Disposable {
           rawSecret,
           `Model ${displayName} (${id})`,
         );
+        wroteNewVaultSecret = !existing;
         hasSecret = true;
       }
 
@@ -532,6 +602,12 @@ export class ModelStore implements Disposable {
         : [...this.state.models, nextModel];
 
       const nextActiveId = this.state.activeModelId ?? nextModel.id;
+      // 先完成 ADR-003 校验与本地持久化，再提交内存状态；避免落盘失败后残留幽灵模型导致重试重复。
+      this.writeCachePayload(
+        nextModels,
+        nextActiveId,
+        hasNewPlaintextSecret ? [rawSecret] : [],
+      );
       this.setState({
         models: nextModels,
         activeModelId: nextActiveId,
@@ -540,13 +616,19 @@ export class ModelStore implements Disposable {
         error: null,
       });
 
-      this.persistToStorage(hasNewPlaintextSecret ? [rawSecret] : []);
       this.events.emit("models:updated", { models: nextModels });
       if (nextActiveId === nextModel.id && !existing) {
         this.events.emit("model:selected", { modelId: nextModel.id, model: nextModel });
       }
       return nextModel;
     } catch (err) {
+      if (wroteNewVaultSecret) {
+        try {
+          await this.vaultPort.deleteSecret(credentialRef);
+        } catch {
+          // 最佳努力回收新建凭据；保留原始错误继续上抛。
+        }
+      }
       const message = err instanceof Error ? err.message : String(err);
       this.setState({ saving: false, error: message });
       this.events.emit("model:error", { message });
