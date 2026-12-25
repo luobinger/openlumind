@@ -1,4 +1,66 @@
 {
+  "archive_state": {
+    "status": "archived",
+    "archived_at": "2026-12-25",
+    "paused_at": "2026-12-24",
+    "reason": "user decision to temporarily archive project and stop further development",
+    "summary_doc": "ARCHIVE.md",
+    "branch": "feat/frontend-pure-source",
+    "product_commit": "658815bf7e7f35a6439b0b7e9c5901c7191244b8",
+    "head_before_archive_docs": "a27ad6a6fe5ad505dc5a8df6a3505b66562164e2",
+    "timeline": {
+      "first_commit_date": "2026-11-30",
+      "last_commit_date": "2026-12-24",
+      "total_commits": 1031,
+      "local_branch_count": 169
+    },
+    "unpushed_ahead_vs_tracking": 26,
+    "remote_refreshed": false,
+    "release_gate": "pending",
+    "release_gate_exit": 6,
+    "code_modified": false,
+    "destructive_cleanup_performed": false,
+    "pushed": false
+  },
+  "development_pause": {
+    "status": "paused",
+    "as_of": "2026-12-24",
+    "branch": "feat/frontend-pure-source",
+    "head_before_documentation": "a27ad6a6fe5ad505dc5a8df6a3505b66562164e2",
+    "product_commit": "658815bf7e7f35a6439b0b7e9c5901c7191244b8",
+    "tracking_ref": "origin/feat/frontend-pure-source",
+    "tracking_commit": "bb9be30cdc79f14b46ade52119573db628e3492b",
+    "ahead_at_snapshot": 26,
+    "remote_refreshed": false,
+    "installed_app_detected": false,
+    "checked_paths": [
+      "~/Applications/OpenLumind.app",
+      "/Applications/OpenLumind.app"
+    ],
+    "installed_fields_scope": "2026-12-19 rollback record only",
+    "candidate_key": "isolated_bundle_a3a4_658815bf",
+    "binary_hashes_verified": 4,
+    "evidence_entries_verified": 17,
+    "evidence_manifest_sha256": "83b1da6161b8b2122ad948371e0af3105902d0c3a9b8eabd9c9437cddd86726e",
+    "release_gate": "pending",
+    "release_gate_exit": 6,
+    "human_signoff": false,
+    "r07_accepted": false,
+    "r08_accepted": false,
+    "resume_order": [
+      "检查跨项目切换后会话显示、审批与实际读写根",
+      "A4 附件、失败工具与回放零执行实机复验",
+      "同包复跑 Workflow、test_flow、大图基准与中断恢复，完成 P0-6 真人审批和 UI 签收",
+      "R07 原生交互、配置异常与真实服务，R08 S01–S18 三列验收"
+    ],
+    "handoff": "design/status/HANDOFF.md",
+    "documentation_checks": {
+      "targeted_tests": "22/22 (A3, A4, models)",
+      "offline": "105 files, 1074 Python + 19 Node = 1093/1093 PASS outside sandbox. Initial sandbox run failed with PermissionError. No change to test scope or thresholds.",
+      "status_links_hygiene": "5/5 PASS",
+      "product_files_changed": false
+    }
+  },
   "version": "1.2.0",
   "website": {
     "entry": "website/src/App.tsx",
@@ -21,14 +83,14 @@
   "signing": "Authority=Lumind Local Signing",
   "data_backup_dir": "~/openlumind-backups/pre-cutover-20261219-075448",
   "rollback_backup": "~/Applications/OpenLumind.app.bak-20261219-080104",
-  "latest_session_log": "design/status/session_log_2026-12-21_独立化收口_隔离包构建与扫描门禁全链对齐.md",
-  "latest_session_title": "2026-12-24 5b50fbbd 实机通过 A3 MCP 无损往返，检出并修复 ADR-003 短密钥误报/幽灵重复模型/MCP 重复长错（658815bf），已重编并启动 parity-20261224-a3a4-658815bf",
+  "latest_session_log": "design/status/session_log_2026-12-24_Next阶段验收与开发暂停.md",
+  "latest_session_title": "2026-12-24 Next 阶段验收与开发暂停。双布局真实模型和 A3 配置往返已实测，A4 实机与整机签收待验。",
   "source_branch": "feat/frontend-pure-source",
   "active_worktree_branch": "feat/frontend-pure-source",
   "active_worktree_base_commit": "bb9be30c",
   "source_base_commit": "802732af",
   "latest_code_commit": "658815bf",
-  "status_closeout_commit": "feat/frontend-pure-source 代码提交为 658815bf（在 5b50fbbd A3/A4 之上修复实机捕获的 ADR-003 短密钥误报、缓存失败幽灵模型及 MCP 重复长错误横幅）；对应签名隔离候选 parity-20261224-a3a4-658815bf 已构建归档、扫描 0 blocking 并已隔离启动供实机复验。",
+  "status_closeout_commit": "a27ad6a6（暂停整理前的状态提交，产品代码 658815bf）",
   "isolated_bundle_a3a4_658815bf": {
     "built_from_commit": "658815bf",
     "built_from_clean_worktree": true,
@@ -78,7 +140,7 @@
     "human_signoff": false
   },
   "a3_a4_integrity_2026_12_24": {
-    "status": "committed_rebuilt_smoke_verified",
+    "status": "A3_device_roundtrip_passed_A4_automated_passed_native_pending",
     "base_head": "402794849da3c77cca144059ba4d0780ab6bac1a",
     "commit": "5b50fbbd",
     "a3_mcp_lossless": {
@@ -168,7 +230,7 @@
     "human_signoff": false
   },
   "working_tree_2026_12_24": {
-    "status": "in_progress_uncommitted",
+    "status": "historical_pre_commit_snapshot",
     "head_commit": "999de6d4b9ff8e487d24ea22e1f6293cec3d6c1e",
     "docs_commit": "999de6d4b9ff8e487d24ea22e1f6293cec3d6c1e",
     "docs_commit_title": "docs(next): add R07-R08 development and acceptance plan",
@@ -290,10 +352,10 @@
     "bundle_rebuilt": true,
     "desktop_accepted": false,
     "release_gate": "pending",
-    "note": "本对象只记录工作树事实；实现代码未提交，不得据此宣布 A1/A2 或 R07–R08 完成。"
+    "note": "以下为 999de6d4 上早期未提交工作树及分批实测记录。后续实现已提交，暂停基线见 development_pause。"
   },
-  "head_policy": "当前开发主线为 feat/frontend-pure-source（代码提交 5b50fbbd，未推送远端）；dev/origin/dev 维持 b46392ec，main/origin/main 维持冻结 6dc2a70e；正式验收标记 product/scripts/next_acceptance.txt 维持 pending（rc=6）。",
-  "source_delivery": "feat/frontend-pure-source 已提交至 658815bf（含 A1/A2/P0、非商业 1:1 UI 复刻、A3/A4 及 5b50fbbd 实机捕获的 ADR-003 短密钥误报/幽灵模型/MCP 重复长错修复）。5b50fbbd 已实机通过 A3 MCP 无损磁盘往返；新签名隔离候选 parity-20261224-a3a4-658815bf 已通过验签与 0 blocking 扫描并隔离启动。正式门禁 pending，未重装正式版。",
+  "head_policy": "开发暂停在 feat/frontend-pure-source。main 保持冻结，dev 未合入。未推送，正式验收标记 pending。",
+  "source_delivery": "658815bf 签名隔离包已完成双布局真实模型、冷重启和 MCP 配置往返专项，实测后已退出。A4 仅自动化验证。R07、R08 未验收，未正式放行。",
   "source_vs_installed": "代码提交 658815bf 对应签名隔离候选 parity-20261224-a3a4-658815bf（lumind-ide cb1c14a8…）；历史隔离包 5b50fbbd（6ae9b845…）、ui1to1-v4（55635a00…）、p0b2-188709eb、e9c255c1、ffa4e6e8、73c4aaa6 保留。正式包记录 83258131 在本机常用路径未检出；正式门禁 pending。",
   "branch_freeze": {
     "since": "2026-12-15",
@@ -338,13 +400,13 @@
   "archived_handoff_snapshot": "design/archive/status_snapshots/HANDOFF_pre_slim_2026-12-23.md",
   "latest_verified_measurements": {
     "verified_at": "2026-12-24",
-    "commit": "working tree on 999de6d4b9ff8e487d24ea22e1f6293cec3d6c1e (A1/A2 source and isolated tests uncommitted); latest committed product code remains e9c255c1e0d0a0b58bd9c12b833b70ee407411b5",
+    "commit": "658815bf7e7f35a6439b0b7e9c5901c7191244b8",
     "targeted_contract_tests": "R06 targeted coverage is recorded in design/frontend-next/r06-runtime-integrations-inventory.md; prior R05 15-file/127-case record is retained in previous_targeted_contract_tests.",
-    "npm_test": "395 files / 5587 tests / 167 suites: 5586 passed, 0 failed, 1 skipped, 0 cancelled",
-    "typecheck_next": "0 errors",
-    "verify_ipc": "559/559 (77 modules, 0 cycles, 0 drift)",
-    "verify_arch": "413 files / 0 violations; architecture maximum 1200 lines",
-    "build_next": "PASS; verify-next-build PASS; latest entry asset main-BOiQINGE.js",
+    "npm_test": "5617 total: 5616 passed / 0 failed / 1 skipped (170 suites, 61.5s, serial)",
+    "typecheck_next": "PASS",
+    "verify_ipc": "559/559",
+    "verify_arch": "422 files / 0 violations",
+    "build_next": "Signed isolated candidate built from 658815bf. See isolated_bundle_a3a4_658815bf.",
     "isolated_bundle_ffa4e6e8": {
       "built_from_commit": "eb64ae5e6bcc9f8808315ef722fd833acad74418",
       "bundle_path": "product/app/target-next/parity-20261223-ffa4e6e8/OpenLumind Next.app",
@@ -374,12 +436,12 @@
         "Switching workspace from sum-desktop to sum-ide kept sum-desktop/sum.mjs tab open until restart (fixed in source 2311a802 via editorStore.pruneWorkspaceTabs, pending next batched bundle rebuild)"
       ]
     },
-    "automation_framework_rust": "95 passed / 0 failed / 13 ignored",
+    "automation_framework_rust": "95 passed / 0 failed / 13 ignored (8.8s)",
     "lsp_initialize_probes": "5/5 OK (typescript, pyright, json, html, rust-analyzer)",
     "sqlite3_ro_probe": "OK",
-    "run_offline": "105 files / 1074 Python + 19 Node = 1093/1093 ALL GREEN (separate optional real-upstream probe skipped)",
+    "run_offline": "105 files / 1074 Python + 19 Node = 1093/1093 ALL GREEN",
     "next_acceptance_gate": "pending; product/scripts/next_acceptance.txt unchanged; formal entry refuses with rc=6",
-    "static_business_ipc": "276/559 (49.4%, 2 unresolved calls excluded) on the current R07–R08 working tree",
+    "static_business_ipc": "276/559 (2 unresolved calls excluded)",
     "tool_contract": "92 = 25 complete / 25 partial / 42 missing; Agent advertised 47 without interactive host / 48 with interactive host; Plan 25; Ask 0; loadable=0",
     "isolated_bundle_b6752198": {
       "built_from_commit": "130ec439",
@@ -527,11 +589,11 @@
         "remaining_note": "all 4 executables in OpenLumind Next.app have 0 blocking hits; only 6 gitignored repo-root .DS_Store hits remain in main checkout"
       }
     },
-    "targeted_contract_tests_current": "R07–R08 focused regression groups on the current working tree: 63/63 + 47/47 + 30/30 + 61/61 passed; these groups overlap the full npm test and are not additional totals.",
+    "targeted_contract_tests_current": "22/22 passed (next-a3-a4-mcp-replay-integrity and models-agentbar). Included in full suite.",
     "historical_custom_model_guard_mutations": "4/4 mutations rejected in separate fixture on 2026-12-21; retained as historical evidence.",
     "previous_targeted_contract_tests": "15 files (next-r05-editor-tools-parity 8 + editor-lsp-dap + workspace-store + search-workflow-tools + terminal-runtime + desktop-terminal-toggle + git-browser-bridge + db-workbench-* + p5-database + p4-lsp-git + ui-p2-fixes + next-ui-phase3 + next-lazy-chunks + ui7d-workbench): 127/127 passed; 3/3 isolated R05 mutations caught (prior R03: 165/165 & 3/3; R04+R02: 21/21 & 3/3; R01+vault: 58/58 & 5/5)",
-    "source_independence": "Standard invocation rc=1: 8477 files / 1343106313 bytes scanned, 70 blocking / 57 non-blocking / 2 exempted. All 70 blocking findings are existing ignored Cargo target artifacts under product/app/automation-framework/target/debug; active business source has 0 blocking. rules-v3.json SHA-256 44b661ec18941c456903f89205f9cd429f3fb8425ae2fb041929b6366d9e756f unchanged.",
-    "src_tauri_rust": "1105 passed / 0 failed / 27 ignored",
+    "source_independence": "No new source scan during pause. Prior R07 working-tree scan retained under working_tree_2026_12_24. Bundle scan applies only to the signed candidate.",
+    "src_tauri_rust": "1107 passed / 0 failed / 27 ignored (19.8s)",
     "rustfmt_check": "not run: rustfmt is absent from the current stable toolchain",
     "static_business_ipc_scope": "Current measurement is 276/559 (49.4%, 2 unresolved excluded). Older 270/557 values and per-bundle measurements retained elsewhere in this file are historical snapshots.",
     "isolated_bundle_e9c255c1": {
@@ -1509,7 +1571,7 @@
     "r06_e2e_completed_at": "2026-12-24",
     "r06_e2e_evidence_root": "/private/tmp/openlumind-next-r06-e2e-zzRxLX",
     "r06_e2e_evidence_manifest_sha256": "c78a48a7ff8cd206f4d8ab97d8cb4fd0432de9f5e1824f6b0c00746c2d9c6e3f",
-    "historical_round_fields_note": "The r05_editor_tools, r03_chat_agent, r04_settings_inventory and r02_window_layout objects retain their original round snapshots (bundle_rebuilt=false at that time); the new e9c255c1 bundle is rebuilt after all of them.",
+    "historical_round_fields_note": "以下字段为 R06 等早期候选快照。最新结果见 development_pause 指向的独立候选。 The r05_editor_tools, r03_chat_agent, r04_settings_inventory and r02_window_layout objects retain their original round snapshots (bundle_rebuilt=false at that time); the new e9c255c1 bundle is rebuilt after all of them.",
     "r06_runtime_integrations": {
       "doc": "design/frontend-next/r06-runtime-integrations-inventory.md",
       "source_commit": "e9c255c1e0d0a0b58bd9c12b833b70ee407411b5",

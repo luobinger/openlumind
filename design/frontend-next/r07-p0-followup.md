@@ -6,7 +6,7 @@ source_of_truth: design/status/current.json
 
 # R07 四项 P0 复验与下一阶段计划
 
-**四项专项复验通过。R07、R08 仍待验收，正式门禁保持 `pending`。** 下阶段先让用户在审批前看见未决运行，并能准确判断是否可以重试。本文细化[开发验收书](r07-r08-development-and-acceptance.md)中的 A1、A2 与原生验收，原工单和场景编号继续使用。
+**本文记录早期专项。** 后续已修复超过 5 MB 的截图基准读取与跨根硬链接问题，完成大图保存、覆盖和 Linux 虚拟机沙箱专项。下表状态仅适用于各自候选。项目已暂时封存（2026-12-25），总览见 [ARCHIVE.md](../../ARCHIVE.md)，当前缺口及复工顺序见[交接看板](../status/HANDOFF.md)与[验收书](r07-r08-development-and-acceptance.md)。
 
 ## 1. 本轮完成范围
 
@@ -45,7 +45,7 @@ source_of_truth: design/status/current.json
 | 真人审批 | 两入口分别辨认发起方、本次授权范围、读写路径、完整命令、实际沙箱和网络权限。键盘执行拒绝、Esc、返回核查 | 面板不误标 Agent，长命令可完整查看，焦点可返回。体验者能独立解释授权和中断后果并完成拒绝与核查，记录逐项结论及失败截图 | 🟡 **新候选 `p0b2-188709eb` 客观取证完成，待真人签收**：四类发起方 AX 快照准确区分（面板顶层+二次步骤及 `test_flow` 均不含 Agent），初始焦点落「拒绝 (Esc)」，长命令折叠/展开切换「收起」，真实 Esc 关闭零写入（`AXPress`/点击触发后落回 `AXWebArea`，待真人以 `Tab+Enter` 验收）。详见 `product/app/target-next/parity-20261224-p0b2-188709eb/evidence/REPORT.md` |
 | Linux 实机（可并行准备） | 记录发行版、内核、bwrap 版本。验证允许写、越界写、断网、启动器缺失或不可信、预存跨根硬链接、强杀与冷启动 | 允许项按预期生效，禁止项无外部变化，隔离失败不得静默降级。保留退出码、文件摘要和进程证据。无环境记阻塞，硬链接仍能越界则记失败 | ⏳ 待执行 |
 
-## 4. 新签名隔离候选 `parity-20261224-p0b2-188709eb` 实机复验摘要（2026-12-24）
+## 3. 新签名隔离候选 `parity-20261224-p0b2-188709eb` 实机复验摘要（2026-12-24）
 
 - **候选与签名**：`product/app/target-next/parity-20261224-p0b2-188709eb/OpenLumind Next.app`（基于 `HEAD=999de6d4`、`tree_files=4825`、`tree_sha256=188709eb…`、`diff_sha256=65912881…`），`Authority=Lumind Local Signing`、`codesign --verify --deep --strict` 通过；独立性扫描 `phase=source` / `phase=bundle`（显式传入复用 `dd9d03252a2fb245/out/tauri-codegen-assets`）均为 PASS / 0 blocking；证据清单 `510` 份（69.5 MB）`evidence_manifest.py --verify` 通过（`manifest_sha256=04b8b6c1…`）；停机后端口 `18787/13037/18630` 释放，真实 HOME 仅生成系统文件面板偏好 `ai.openlumind.next.plist` 并已备份恢复（`home-restored.json` 全部洁净）。
 - **结论汇总**：原四项 P0 专项回归 **PASS**、P0-1 **PASS**、P0-2 **PASS**、P0-3 **PASS**（改写 A→B/删 YAML 均拦截 `WORKFLOW_SOURCE_CHANGED` 且零写入，切会话受模态框隔离无绕过）、P0-4 **部分通过（`baseline > 5 MB` 缺陷）**、P0-5 **PASS**、P0-6 **客观取证完成，真人签收待 lumind 确认**、P0-7 **待执行**。
@@ -58,7 +58,7 @@ source_of_truth: design/status/current.json
 - 重建签名隔离候选，记录源码清单、包与侧车摘要、签名及两类扫描。复跑旧 16 组，保留原编号并单列新增用例。更换候选重新取证，禁止跨包拼接通过结果。
 - R08 使用同一候选完成 S01–S18 的外观、交互、实际效果三列对照，每格附同场景图片或运行证据。真人签收、环境阻塞、未决范围及风险分别列明。正式放行需用户另行确认。
 
-## 3. 开发回归与交付
+## 4. 开发回归与交付
 
 修改前补失败用例，修复后先跑对应测试。候选构建前在仓库根目录执行以下检查，记录版本、退出码、跳过和忽略项。
 

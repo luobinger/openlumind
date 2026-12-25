@@ -1,5 +1,7 @@
 # OpenLumind 开发文档集（v1.2.0 基线）
 
+> **项目状态：已暂时封存（2026-12-25）**。封存总览与经验沉淀见 [ARCHIVE.md](../../ARCHIVE.md)。
+>
 > 当前产品是 `~/Applications/OpenLumind.app`，基线版本 `1.2.0`（在完整对齐 0.14.31 的 v1.1.0 基础上合入调研前置行为双层驱动与可选 REA 取证模块；实时已装包 SHA 与工具/测试计数见 [current.json](../status/current.json) 与 [HANDOFF.md](../status/HANDOFF.md)，当前随包网关下发聚合工具 `tools: 92`，`tools_legacy_v3: 144`、`tools_v2: 142`）。正式前端为 `product/app/src-next/` 纯源码（`npm run build:next` 输出 `product/app/dist-next/`）；旧补丁链（`prepare_dist.sh`、`frontend-baseline.zip`、`patch_*.py`、`ol_*.js`）与极简 `source-release/` 已归档退役，不再参与构建。01–09 是各主题的设计与沿革，其中旧补丁链相关描述与命令为历史沿革；历史描述与 [10](10_OpenLumind_1.0.md)、[15 号文档的现状纠偏](15_前端纯源码化重构架构与开发指南.md) 或实际脚本冲突时，以 `current.json`、实际脚本和 [构建与运行状态](../status/构建与运行状态.md) 为准。旧逆向证据仅作外部归档，不作为构建/运行/开发输入。
 
 ## 阅读顺序

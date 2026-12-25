@@ -6,7 +6,7 @@ source_of_truth: product/app/src-next/
 
 # OpenLumind 原版界面复刻方案与执行交接
 
-**下一位执行者先做 R00 和 R01。** 用日常正式版的同场景证据校准两种布局，优先走通对话布局下的智能体自定义模型。每完成一个界面，分别核对外观、操作和真实效果。所有保留的界面、设置项、快捷入口和隐藏状态均在范围内。新增设计、入口重排和工具扩展后置。
+**项目已暂时封存（2026-12-25，2026-12-24 先行暂停）。** 封存总结与经验沉淀见 [ARCHIVE.md](../../ARCHIVE.md)，复工顺序见[交接看板](../status/HANDOFF.md)。按 [ADR-010](../decisions/ADR-010_main-parity-noncommercial-ui.md) 使用本地 main 的指定实机窗口作为非商业 UI 基准。逐屏核对外观、操作和实际结果。本文较早的排期和商业功能范围以该决策及最新交接为准。
 
 本方案细化 [U0–U6 计划](ui-refactor-plan.md) 的基准、分工与验收。动态结果见[交接看板](../status/HANDOFF.md)、[机器状态](../status/current.json)和[实测记录](../status/session_log_2026-12-21_独立化收口_隔离包构建与扫描门禁全链对齐.md)。**当前没有全量原版对照证据，整机复刻未验收。** 接手时先查工作树与 `current.json`，以最新提交为准；R06 源码已提交于 `e9c255c1`。
 
@@ -15,7 +15,7 @@ source_of_truth: product/app/src-next/
 | 证据 | 已核对的事实 | 使用范围 |
 |---|---|---|
 | 用户指定的 [OpenLumind main](https://github.com/luobinger/openlumind/tree/main) | 本机 main、origin/main 均为 `6dc2a70e8ca07cc82ccf044cbe9f8b25e1e6aa42`。GitHub main 的[模型弹窗](https://github.com/luobinger/openlumind/blob/6dc2a70e8ca07cc82ccf044cbe9f8b25e1e6aa42/product/release/frontend/ol_model_dialog.js)与本机该文件 blob 同为 `86957ace069225565644af02d126eb9ce8f6dda6` | 锁定该提交作本轮静态参照。只核对过远端该文件，后续记录远端 SHA 和差异，禁止随 main 漂移自动刷新预期 |
-| 日常正式版 | 历史登记源 `10dc9af1`、主程序 `83258131…`。本轮未在本机常用安装目录找到该包 | 若取得原包，在隔离环境核验版本、签名、摘要和操作录像。用户确认的日常版本实机画面优先，和 main 冲突的项逐条记差异 |
+| 日常正式版 | 历史登记源 `10dc9af1`、主程序 `83258131…`。本轮未在本机常用安装目录找到该包 | 若取得原包，在隔离环境核验版本、签名、摘要和操作录像。仅作历史比较，界面取舍遵循 ADR-010 |
 | 前端基线 | 锁定提交的 frontend-baseline.zip SHA-256 为 `2779a64dce9b1c6f03ffb66e6adce8aac6e7801fbef3c12f8af71d8ddcfce8a6`，与本机旧 dist 的提取标记一致。旧 dist 的弹窗脚本与上述 main 文件有版本差异 | 用于追踪布局来源。提取标记不能证明补丁、运行态与成品画面相同 |
 
 **已纠正的错误基准**　`product/app/src/main.js` 中的单列表单、切流失败包 `42dfeb99…`、早期 Next 包均不能充当原版。原版由基础界面、主题、注入和宿主行为共同决定。仅读取锁定提交中的参照信息，禁止把旧 dist、旧脚本、安装包资源或压缩代码接入 Next。保持 `src-next → dist-next → Tauri` 纯源码路径。无需切换当前分支或访问归档区。

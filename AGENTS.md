@@ -1,5 +1,7 @@
 # OpenLumind — 仓库级 Agent 工作指南
 
+> **项目状态：已暂时封存（2026-12-25）**。不再继续开发、验收、安装或发布；任何 Agent 接手时请先读 [ARCHIVE.md](ARCHIVE.md) 与 [HANDOFF.md](design/status/HANDOFF.md)，未获用户明确指令不得复工改动代码、安装或推送。
+
 > 本文件面向所有进入本仓库的 AI Agent 与开发者（工作区由多个 Agent 协同接力维护）。子目录 [`product/app/AGENTS.md`](product/app/AGENTS.md) 中的编码与测试铁律继续有效，本文件补充全仓权威入口、四层文档生命周期、多 Agent 无缝交接协议与交付硬边界。
 
 ## 一、接手工作区的 10 秒对齐顺序（多 Agent 无缝衔接）
