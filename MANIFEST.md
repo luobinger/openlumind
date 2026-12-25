@@ -1,6 +1,6 @@
 # MANIFEST — 全量文件清单（自动生成，勿手改）
 
-> 生成 2026-12-25T15:14:46 · git 跟踪 **4852** 个文件 · 未跟踪/在办 **2** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
+> 生成 2026-12-25T15:27:29 · git 跟踪 **4853** 个文件 · 未跟踪/在办 **0** 项。重生成：`python3 product/scripts/gen_manifest.py`。说明与用途见根级 [INDEX.md](INDEX.md)。
 
 
 ## A. 按目录分组（git 跟踪文件数 / 体量）
@@ -35,13 +35,13 @@
 | `product/tools` | 28 | 136 KiB |
 | `tools` | 3 | 15 KiB |
 | `website` | 60 | 4105 KiB |
-| `（根目录文件）` | 11 | 388 KiB |
+| `（根目录文件）` | 12 | 408 KiB |
 
 ## B. 按扩展名（git 跟踪）
 
 | 扩展名 | 数量 |
 |---|---:|
-| `.md` | 1405 |
+| `.md` | 1406 |
 | `.mjs` | 486 |
 | `.py` | 483 |
 | `.ts` | 376 |
@@ -150,6 +150,12 @@
 
 ```
      6689  AGENTS.md
+```
+
+### ARCHIVE.md/  (1 files)
+
+```
+    20858  ARCHIVE.md
 ```
 
 ### INDEX.md/  (1 files)
@@ -512,9 +518,9 @@
       938  design/ops/README.md
      4478  design/ops/交付说明_OpenLumind.md
      4471  design/ops/发布与回滚清单.md
-     4063  design/status/HANDOFF.md
+     4026  design/status/HANDOFF.md
      1351  design/status/README.md
-   113304  design/status/current.json
+   113569  design/status/current.json
       930  design/status/doc_coverage_baseline.md
     30214  design/status/evidence/OL与MDO记忆系统对照分析及整改建议_2026-12-18.md
     19077  design/status/evidence/agent_resources_20261213.json
@@ -5038,6 +5044,4 @@
 ## D. 未跟踪 / 在办（工作区存在但未版本化）
 
 ```
-      128  10.openlumind-worktrees/
-    20701  ARCHIVE.md
 ```

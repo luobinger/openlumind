@@ -18,17 +18,17 @@ source_of_truth: design/status/current.json
 | 项目周期 | `2026-11-30` → `2026-12-24`（跨度 25 天，共 **1,031** 次 Git 提交） |
 | 仓库与远端 | `/Users/luobinger/projects/10.openlumind` · `origin: git@github.com:luobinger/openlumind.git` |
 | 主开发分支 | `feat/frontend-pure-source`（整理前 HEAD `a27ad6a6`，产品代码停在 **`658815bf`**） |
-| 远端同步差 | `feat/frontend-pure-source` 较本地跟踪引用 `origin/feat/frontend-pure-source`（`bb9be30c`）**领先 26 笔，未推送**；`dev` / `origin/dev` 同为 `b46392ec`；`main` / `origin/main` 冻结于 `6dc2a70e`（均未联网刷新） |
+| 远端同步差 | `feat/frontend-pure-source` 已推送至 `origin/feat/frontend-pure-source`（与远端同步）；`dev` / `origin/dev` 同为 `b46392ec`；`main` / `origin/main` 冻结于 `6dc2a70e` |
 | 标签 | `openlumind-baseline`、`archive/self-improve-6bb178a` |
 | 正式发布门禁 | `product/scripts/next_acceptance.txt` 保持 **`pending`**（`next_acceptance_gate.sh` 预期退出码 **6**，拒绝正式构建与安装） |
 | 正式已装包 | `~/Applications/OpenLumind.app` 与 `/Applications/OpenLumind.app` 均**未检出**；`current.json` 中登记的正式包 SHA 仅为 2026-12-19 安全回滚历史记录 |
 | 最新隔离候选 | `product/app/target-next/parity-20261224-a3a4-658815bf/OpenLumind Next.app`（`ai.openlumind.next`，v1.2.0，83M，`Authority=Lumind Local Signing`，实测结束已退出） |
 | 源码规模（实测） | `src-next/` 451 文件 · `src-tauri/src/` 117 `.rs` 文件 · `local_brain_gateway/` 38 `.py` 文件 · `product/server/` 677 文件 |
 | 资源与契约规模 | 559 条强类型 IPC 契约 · 92 工具目录 · 116 内置技能 · 510 知识块（Next 隔离资源口径） |
-| 工作区体量 | 主仓约 **3.4 GiB**（含 `.git` 与依赖）；本地分支 **169** 个；无 stash |
+| 工作区体量 | 主仓约 **3.2 GiB**（含 `.git` 与保留资产）；本地分支 **35** 个（含 `feat/frontend-pure-source`、`dev`、`main` 及 32 个未合入 `kettu/*`）；无 stash |
 
 > [!IMPORTANT]
-> 本次封存仅整理与沉淀文档，**未执行**任何代码改动、应用重装、正式门禁放行、`git commit`、`git push`、分支删除或本地资产清理。
+> 封存阶段未执行任何代码改动、应用重装或正式门禁放行；随后经用户明确授权，已完成文档提交推送及第一档本地残留/失效 worktree/134 个已合入分支清理。
 
 ---
 
@@ -126,24 +126,23 @@ flowchart LR
 | P1 | 工具契约缺口 | 92 项目录中 **25 完整 / 25 部分 / 42 缺失**（`loadable=0`）；`task_create.scope` 待产品决策；`confidential::deep_link_take` 仅声明无消费点 |
 | P1 | R07 & R08 整机验收 | 缺异常 MCP 配置恢复/并发/失败写入、原生拖放/通知/深链/真实 MCP/Skills/Extensions/SSH/系统代理恢复，以及 S01–S18 三列验收 |
 | P2 | 次要已知缺陷与平台限制 | 设置关闭按钮 `AXHelp` 重复 `(Esc) (Esc)`；智能体首页吉祥物与问候语间距偏宽；Linux `bwrap` 跨根预存硬链接边界未根治；`rustfmt` 未安装未做格式检查 |
-| 风险 | 26 笔本地提交未推送 | `feat/frontend-pure-source` 领先本地跟踪引用 `origin/feat/frontend-pure-source` 26 笔，若本地磁盘损坏有丢失风险 |
+| 风险 | 历史未推送提交 | 已于 2026-12-25 推送至 `origin/feat/frontend-pure-source`（原 26 笔 + 封存文档提交均已异地备份） |
 
 ---
 
-## 8. 本地资产与封存核查清单（本次未删除/未推送）
+## 8. 本地资产与封存核查清单（已完成第一档清理与远端备份）
 
-封存前实查到的本地状态，供用户决定是否备份或释放空间：
+经用户授权，2026-12-25 已清理第一档冗余目录与缓存（`10.openlumind-worktrees/` 124M、`product/app/dist/` 59M、`product/app/dist-src/` 24M、`website/dist/` 3.7M、`product/app/dist-release-source/` 20K、`product/app/src-tauri/target/`、`product/` 下 `__pycache__/` 及项目内 `.DS_Store`），执行 `git worktree prune` 并以 `git branch -d` 删除 134 个已合入历史分支；主仓体量由 **3.4G** 降至 **3.2G**，当前保留状态如下：
 
-| 对象 | 路径 / 规模 | 说明与建议 |
+| 对象 | 路径 / 规模 | 说明 |
 | :--- | :--- | :--- |
-| 未推送分支 | `feat/frontend-pure-source`（领先 26 笔） | 如需异地冷备，建议用户确认后执行 `git push` 或打归档 tag；本文整理未执行推送 |
-| 本地工作树残留 | `10.openlumind-worktrees/kettu-10-openlumind-555149c7`（**124M**，`prunable`） | 已标记为 `prunable`；确认无独有未提交文件后可用 `git worktree prune` 清理元数据 |
-| 隔离候选包 | `product/app/target-next/parity-20261224-a3a4-658815bf/`（**83M**） | 含签名包与 17 份实测证据；长期封存可保留或外置归档 |
+| 远端备份 | `origin/feat/frontend-pure-source` | 已与本地同步，历史提交与封存文档已异地备份 |
+| 隔离候选包 | `product/app/target-next/parity-20261224-a3a4-658815bf/`（**83M**） | 含签名包（79M）与 17 份实测证据（4.0M）；长期封存保留 |
 | 前端构建产物 | `product/app/dist-next/`（**33M**） | 可由 `npm run build:next` 随时重建 |
-| 分支堆积 | 本地共 **169** 个分支（大量 `audit-*` 历史候选分支） | 不影响只读封存；如要精简须先核对是否含独有提交 |
-| 构建缓存 / 依赖 | `product/app/node_modules`、`product/app/target`、`product/local_brain_gateway/.venv` 当前已不在工作区 | 已处于轻量化状态；复工跑测试前需重建依赖 |
-| 历史旧构建残留 | `product/app/dist/`（2026-12-19 旧目录） | 已退役并被 `run_offline.sh` 静态忽略，不影响纯源码链 |
-| 禁动保留项 | `reverse-engineering/`、`.zcode-site.json`、`website/tutorial/*` | 依仓库规范原样保留，未修改、未纳入提交 |
+| 本地分支 | 共 **35** 个 | `feat/frontend-pure-source`、`dev`、`main` + 32 个未合入 `kettu/*` 分支 |
+| 构建缓存 / 依赖 | `product/app/node_modules`、`product/app/target`、`product/local_brain_gateway/.venv` 不在工作区 | 已处于轻量化状态；复工跑测试前需重建依赖 |
+| 未跟踪资产 | `product/reference/office-templates/`（580M）、`mdo/`（142M）、`product/app/src-tauri/binaries/`（84M） | 非 Git 完整托管，原样保留 |
+| 禁动保留项 | `reverse-engineering/`（855M）、`.zcode-site.json`、`website/tutorial/*` | 依仓库规范原样保留，未修改、未纳入提交 |
 
 ---
 

@@ -6,7 +6,7 @@
 
 | 对象 | 暂停时的状态 |
 |---|---|
-| 分支 | `feat/frontend-pure-source`。整理前 HEAD `a27ad6a6`，较本地跟踪引用 `bb9be30c` 领先 26 笔（**未推送**，封存前建议确认是否异地备份）。未联网刷新 |
+| 分支 | `feat/frontend-pure-source`。产品代码 `658815bf`，已推送至 `origin/feat/frontend-pure-source`（与远端同步；`dev`/`main` 未动） |
 | 产品代码 | `658815bf`。之后两笔提交仅更新状态文档。未合入 dev，main 仍冻结 |
 | 签名隔离候选 | `product/app/target-next/parity-20261224-a3a4-658815bf/OpenLumind Next.app`。回归结束后正常退出，释放 18787。四个二进制摘要与 17 份实测材料校验一致 |
 | 正式包 | `83258131…` 仅为 12 月 19 日回滚记录。本次未在 `~/Applications` 或 `/Applications` 检出正式应用。门禁返回 6，未重装 |
